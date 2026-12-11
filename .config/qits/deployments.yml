@@ -6,6 +6,7 @@
 # `http://<env>-qits-idp:8080`) forwarding unknown secrets to Java until the ad-hoc DB migration
 # completes and legacy Java qits-idp is retired.
 
+application: qits-idp-goservice
 host: idp
 takes_host_from: qits-idp
 routes: /idp
