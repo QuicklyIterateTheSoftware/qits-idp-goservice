@@ -112,16 +112,13 @@ func parseBearerHeader(auth string) (token string, present bool) {
 	return "", false
 }
 
-// authStatus distinguishes a local credential miss (candidate for upstream proxy)
-// from a definite auth failure.
 type callerResult struct {
-	client       *domain.Client
-	account      *domain.Account
-	session      *domain.LiveSession
-	opaqueToken  *domain.CommissionedTokenRecord
-	jwtClaims    jwt.MapClaims
-	proxyUnknown bool // true when credential wasn't known locally and upstream may know it
-	err          error
+	client      *domain.Client
+	account     *domain.Account
+	session     *domain.LiveSession
+	opaqueToken *domain.CommissionedTokenRecord
+	jwtClaims   jwt.MapClaims
+	err         error
 }
 
 // authenticateBasicClient validates Basic credentials against ClientRegistry.
@@ -131,14 +128,9 @@ func (h *Handler) authenticateBasicClient(ctx context.Context, r *http.Request) 
 	if !present || !ok {
 		return callerResult{err: idpcrypto.InvalidClient("client authentication required")}
 	}
-	client, known, matched := h.Clients.Authenticate(ctx, id, sec)
+	client, _, matched := h.Clients.Authenticate(ctx, id, sec)
 	if !matched {
-		// If unknown locally OR secret mismatched locally while upstream is active, let upstream try
-		// (in case a secret was rotated on Java before DB sync).
-		return callerResult{
-			proxyUnknown: !known || h.Upstream != nil,
-			err:          idpcrypto.InvalidClient("invalid client credentials"),
-		}
+		return callerResult{err: idpcrypto.InvalidClient("invalid client credentials")}
 	}
 	return callerResult{client: &client}
 }
@@ -177,16 +169,12 @@ func (h *Handler) readSession(ctx context.Context, r *http.Request) (domain.Live
 }
 
 func (h *Handler) requireBrowserSession(ctx context.Context, r *http.Request) callerResult {
-	sess, known, live, err := h.readSession(ctx, r)
+	sess, _, live, err := h.readSession(ctx, r)
 	if err != nil {
 		return callerResult{err: err}
 	}
 	if !live {
-		val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
-		return callerResult{
-			proxyUnknown: present && !dup && val != "" && !known,
-			err:          idpcrypto.AuthInvalidCredentials("session required"),
-		}
+		return callerResult{err: idpcrypto.AuthInvalidCredentials("session required")}
 	}
 	return callerResult{session: &sess, account: &sess.Account}
 }
@@ -195,16 +183,12 @@ func (h *Handler) requireBrowserSession(ctx context.Context, r *http.Request) ca
 func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfiguring bool) callerResult {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	if auth == "" {
-		sess, known, live, err := h.readSession(ctx, r)
+		sess, _, live, err := h.readSession(ctx, r)
 		if err != nil {
 			return callerResult{err: err}
 		}
 		if !live {
-			val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
-			return callerResult{
-				proxyUnknown: present && !dup && val != "" && !known,
-				err:          idpcrypto.AuthInvalidCredentials("session required"),
-			}
+			return callerResult{err: idpcrypto.AuthInvalidCredentials("session required")}
 		}
 		if !sess.Account.HasRole(idpcrypto.RoleAdmin) {
 			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
@@ -227,7 +211,7 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 				return callerResult{err: err}
 			}
 			if !found {
-				return callerResult{proxyUnknown: true, err: idpcrypto.InvalidToken("invalid bearer token")}
+				return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 			}
 			roles := idpcrypto.CommissionRoles(rec.ContextKind)
 			for _, role := range roles {
@@ -237,9 +221,9 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 			}
 			return callerResult{err: idpcrypto.AccessDenied("qits:admin, qits:desk-admin, or qits:system required")}
 		}
-		claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+		claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 		if err != nil {
-			return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+			return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 		}
 		groups := claimStringSlice(claims["groups"])
 		if allowConfiguring {
@@ -260,7 +244,7 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 			return callerResult{err: err}
 		}
 		if !found {
-			return callerResult{proxyUnknown: true, err: idpcrypto.AccessDenied("user not found")}
+			return callerResult{err: idpcrypto.AccessDenied("user not found")}
 		}
 		if !acct.HasRole(idpcrypto.RoleAdmin) {
 			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
@@ -294,7 +278,7 @@ func (h *Handler) requireServiceClientReader(ctx context.Context, r *http.Reques
 				return callerResult{err: err}
 			}
 			if !found {
-				return callerResult{proxyUnknown: true, err: idpcrypto.InvalidToken("invalid bearer token")}
+				return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 			}
 			roles := idpcrypto.CommissionRoles(rec.ContextKind)
 			for _, role := range allowed {
@@ -304,9 +288,9 @@ func (h *Handler) requireServiceClientReader(ctx context.Context, r *http.Reques
 			}
 			return callerResult{err: idpcrypto.AccessDenied("insufficient role")}
 		}
-		claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+		claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 		if err != nil {
-			return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+			return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 		}
 		groups := claimStringSlice(claims["groups"])
 		for _, role := range allowed {
@@ -332,9 +316,9 @@ func (h *Handler) requireSessionOrCLIBearer(ctx context.Context, r *http.Request
 	if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
 		return callerResult{err: idpcrypto.AccessDenied("commissioned token cannot access remembered devices")}
 	}
-	claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 	if err != nil {
-		return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+		return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 	}
 	credType, _ := claims["credential_type"].(string)
 	if credType != "cli" {
@@ -350,7 +334,7 @@ func (h *Handler) requireSessionOrCLIBearer(ctx context.Context, r *http.Request
 		return callerResult{err: err}
 	}
 	if !found {
-		return callerResult{proxyUnknown: true, err: idpcrypto.AccessDenied("user not found")}
+		return callerResult{err: idpcrypto.AccessDenied("user not found")}
 	}
 	return callerResult{account: &acct, jwtClaims: claims}
 }

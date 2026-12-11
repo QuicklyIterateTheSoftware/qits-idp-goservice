@@ -62,10 +62,6 @@ type Config struct {
 	SelfClientID     string
 	SelfClientSecret string
 
-	// Temporary cutover proxy to legacy Java qits-idp (QITS_IDP_JAVA_ORIGIN).
-	// Default: "http://<env>-qits-idp:8080". Set to "off" or "" to disable.
-	JavaOrigin string
-
 	// HTTP / TLS / Direct ingress
 	PlainAddr     string
 	TLSAddr       string
@@ -174,15 +170,6 @@ func Load() (Config, error) {
 		}
 	}
 
-	javaOrigin, javaOriginSet := os.LookupEnv("QITS_IDP_JAVA_ORIGIN")
-	if !javaOriginSet {
-		javaOrigin = fmt.Sprintf("http://%s-qits-idp:8080", env)
-	}
-	javaOrigin = strings.TrimRight(strings.TrimSpace(javaOrigin), "/")
-	if strings.EqualFold(javaOrigin, "off") || strings.EqualFold(javaOrigin, "none") {
-		javaOrigin = ""
-	}
-
 	certFile := strings.TrimSpace(os.Getenv("QITS_TLS_CERT_FILE"))
 	keyFile := strings.TrimSpace(os.Getenv("QITS_TLS_KEY_FILE"))
 	tlsEnabled := certFile != "" || keyFile != ""
@@ -262,7 +249,6 @@ func Load() (Config, error) {
 		AdoptSecrets:         adoptSecrets,
 		SelfClientID:         strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
 		SelfClientSecret:     os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
-		JavaOrigin:           javaOrigin,
 		PlainAddr:            envOr("QITS_HTTP_ADDR", ":8080"),
 		TLSAddr:              envOr("QITS_TLS_ADDR", ":443"),
 		TLSEnabled:           tlsEnabled,

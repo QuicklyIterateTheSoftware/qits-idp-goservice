@@ -1,16 +1,15 @@
 # How qits-idp-goservice releases: the packaged go-service recipe (qits-3710).
 #
-# During cutover (before retiring Java qits-idp-service), contracts.provider stays qits-idp-service
-# so all 30 deployed consumer pacts verify against this Go service. Once Java is retired, a
-# cleanup release takes over @apidocs/qits-idp and contracts.application: qits-idp.
+# The Go service now owns the `idp` host, @apidocs/qits-idp, and qits-idp contracts; `provider`
+# remains qits-idp-service so every deployed consumer pact continues to be verified without renaming.
 archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-idp-goservice, sbom: .sbom/sbom.json }
-  - { type: docs, name: "@apidocs/qits-idp-goservice", path: docs/openapi.yml }
+  - { type: docs, name: "@apidocs/qits-idp", path: docs/openapi.yml }
 
 contracts:
-  application: qits-idp-goservice
+  application: qits-idp
   provider: qits-idp-service
   golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   entities: docs/entities.json

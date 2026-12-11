@@ -15,7 +15,6 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/docs"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
-	"qits.wohlben.eu/qits-idp-goservice/internal/upstream"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
 	"qits.wohlben.eu/qits-integrations-golib/apidocs"
 	"qits.wohlben.eu/qits-integrations-golib/cors"
@@ -44,7 +43,6 @@ type Handler struct {
 	Devices            *domain.Devices
 	Workstations       *domain.WorkstationCredentials
 	WebAuthn           *webauthn.Service
-	Upstream           *upstream.Client
 	Probes             *health.Registry
 	WellProbes         *health.Registry
 	WebUIFS            fs.FS // optional; if nil and Cfg.WebUIDir exists, loaded from disk

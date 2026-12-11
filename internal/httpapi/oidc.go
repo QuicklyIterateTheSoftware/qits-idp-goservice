@@ -94,20 +94,6 @@ func (h *Handler) matchesCanonicalAuthority(host string) bool {
 
 func (h *Handler) handleJWKS(w http.ResponseWriter, r *http.Request) {
 	keys := h.Keys.JWKS()
-	if h.Upstream != nil {
-		if extra, err := h.Upstream.FetchJWKS(r.Context()); err == nil && len(extra) > 0 {
-			seen := make(map[string]bool, len(keys))
-			for _, k := range keys {
-				seen[k.Kid] = true
-			}
-			for _, k := range extra {
-				if !seen[k.Kid] {
-					seen[k.Kid] = true
-					keys = append(keys, k)
-				}
-			}
-		}
-	}
 	writeJSON(w, http.StatusOK, struct {
 		Keys []idpcrypto.RSAJWK `json:"keys"`
 	}{Keys: keys})
@@ -132,13 +118,13 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	switch grantType {
 	case GrantTypeClientCredentials:
-		h.handleClientCredentials(w, r, form, body)
+		h.handleClientCredentials(w, r, form)
 	case GrantTypeTokenExchange:
-		h.handleTokenExchange(w, r, form, body)
+		h.handleTokenExchange(w, r, form)
 	case GrantTypeAuthorizationCode:
-		h.handleAuthorizationCodeGrant(w, r, form, body)
+		h.handleAuthorizationCodeGrant(w, r, form)
 	case GrantTypeRefreshToken:
-		h.handleRefreshTokenGrant(w, r, form, body)
+		h.handleRefreshTokenGrant(w, r, form)
 	default:
 		writeOAuthError(w, idpcrypto.UnsupportedGrantType("unsupported grant_type"))
 	}
@@ -169,19 +155,14 @@ func (h *Handler) extractConfidentialClient(r *http.Request, form url.Values) (c
 	return formID, formSec, nil
 }
 
-func (h *Handler) handleClientCredentials(w http.ResponseWriter, r *http.Request, form url.Values, rawBody []byte) {
+func (h *Handler) handleClientCredentials(w http.ResponseWriter, r *http.Request, form url.Values) {
 	clientID, secret, oauthErr := h.extractConfidentialClient(r, form)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	client, known, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
+	client, _, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
 	if !matched {
-		if h.Upstream != nil && (!known || h.Upstream != nil) {
-			if h.Upstream.Forward(w, r, rawBody, "token:client_credentials:"+idpcrypto.LoggableClientID(clientID)) {
-				return
-			}
-		}
 		writeOAuthError(w, idpcrypto.InvalidClient("invalid client credentials"))
 		return
 	}
@@ -202,19 +183,14 @@ func (h *Handler) handleClientCredentials(w http.ResponseWriter, r *http.Request
 	})
 }
 
-func (h *Handler) handleTokenExchange(w http.ResponseWriter, r *http.Request, form url.Values, rawBody []byte) {
+func (h *Handler) handleTokenExchange(w http.ResponseWriter, r *http.Request, form url.Values) {
 	clientID, secret, oauthErr := h.extractConfidentialClient(r, form)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	actor, known, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
+	actor, _, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
 	if !matched {
-		if h.Upstream != nil && (!known || h.Upstream != nil) {
-			if h.Upstream.Forward(w, r, rawBody, "token:exchange:actor:"+idpcrypto.LoggableClientID(clientID)) {
-				return
-			}
-		}
 		writeOAuthError(w, idpcrypto.InvalidClient("invalid client credentials"))
 		return
 	}
@@ -228,13 +204,8 @@ func (h *Handler) handleTokenExchange(w http.ResponseWriter, r *http.Request, fo
 		writeOAuthError(w, idpcrypto.InvalidRequest("unsupported subject_token_type"))
 		return
 	}
-	issued, subjectKnown, err := h.Tokens.Exchanged(r.Context(), actor, subjectToken, h.CommissionedTokens)
+	issued, _, err := h.Tokens.Exchanged(r.Context(), actor, subjectToken, h.CommissionedTokens)
 	if err != nil {
-		if !subjectKnown && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, rawBody, "token:exchange:unknown_subject") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -267,7 +238,7 @@ func (h *Handler) extractPublicClient(r *http.Request, form url.Values) (config.
 	return pc, nil
 }
 
-func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Request, form url.Values, rawBody []byte) {
+func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Request, form url.Values) {
 	pc, oauthErr := h.extractPublicClient(r, form)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
@@ -280,20 +251,15 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 		writeOAuthError(w, idpcrypto.InvalidRequest("code, redirect_uri, and code_verifier are required"))
 		return
 	}
-	grant, known, err := h.Workstations.ExchangeCode(r.Context(), pc, code, redirectURI, verifier)
+	grant, _, err := h.Workstations.ExchangeCode(r.Context(), pc, code, redirectURI, verifier)
 	if err != nil {
-		if !known && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, rawBody, "token:authorization_code") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
 	h.mintPublicTokenResponse(w, r, pc, grant)
 }
 
-func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, form url.Values, rawBody []byte) {
+func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, form url.Values) {
 	pc, oauthErr := h.extractPublicClient(r, form)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
@@ -304,13 +270,8 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 		writeOAuthError(w, idpcrypto.InvalidRequest("refresh_token is required"))
 		return
 	}
-	grant, known, err := h.Workstations.Refresh(r.Context(), pc, refresh)
+	grant, _, err := h.Workstations.Refresh(r.Context(), pc, refresh)
 	if err != nil {
-		if !known && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, rawBody, "token:refresh_token") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -370,18 +331,12 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Browser session check
-	sess, known, live, err := h.readSession(r.Context(), r)
+	sess, _, live, err := h.readSession(r.Context(), r)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	if !live {
-		val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
-		if present && !dup && val != "" && !known && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "authorize:unknown_session") {
-				return
-			}
-		}
 		// Bounce to login page with return_host and return_path
 		loginURL := fmt.Sprintf("%s/idp/login?return_host=%s&return_path=%s",
 			h.Cfg.CanonicalOrigin(),

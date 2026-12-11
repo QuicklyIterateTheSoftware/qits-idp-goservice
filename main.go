@@ -20,7 +20,6 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
-	"qits.wohlben.eu/qits-idp-goservice/internal/upstream"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
 	"qits.wohlben.eu/qits-idp-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/db"
@@ -163,11 +162,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		return fmt.Errorf("init webauthn: %w", err)
 	}
 
-	up := upstream.New(cfg.JavaOrigin, log)
-	if up != nil {
-		log.Info("cutover proxy to legacy java idp enabled", "origin", up.Origin())
-	}
-
 	certificate, err := certificateFromEnv(cfg, selfTokens)
 	if err != nil {
 		return fmt.Errorf("init tls certificate holder: %w", err)
@@ -210,7 +204,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
-		Upstream:           up,
 		Probes:             &probes,
 		WellProbes:         &wellProbes,
 		Log:                log,

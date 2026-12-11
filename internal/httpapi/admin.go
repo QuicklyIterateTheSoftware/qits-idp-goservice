@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -17,9 +16,6 @@ import (
 func (h *Handler) handleMintRegisterToken(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireAdmin(r.Context(), r, false)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "register-tokens:mint") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -51,9 +47,6 @@ func (h *Handler) handleMintRegisterToken(w http.ResponseWriter, r *http.Request
 func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireAdmin(r.Context(), r, false)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "users:list") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -82,9 +75,6 @@ func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireAdmin(r.Context(), r, false)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "users:delete") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -95,12 +85,6 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	username := r.PathValue("username")
 	if err := h.Users.Delete(r.Context(), username, selfID); err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "users:delete:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -110,9 +94,6 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleListUserSubjects(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireAdmin(r.Context(), r, true)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "user-subjects:list") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -146,9 +127,6 @@ func (h *Handler) handleIntrospectSession(w http.ResponseWriter, r *http.Request
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "sessions:introspect:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -159,15 +137,12 @@ func (h *Handler) handleIntrospectSession(w http.ResponseWriter, r *http.Request
 		writeOAuthError(w, idpcrypto.InvalidRequest("token is required"))
 		return
 	}
-	sess, known, live, err := h.Sessions.Introspect(r.Context(), req.Token)
+	sess, _, live, err := h.Sessions.Introspect(r.Context(), req.Token)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	if !live {
-		if !known && h.Upstream != nil && h.Upstream.Forward(w, r, body, "sessions:introspect:unknown") {
-			return
-		}
 		writeOAuthError(w, idpcrypto.NotFound("no live session"))
 		return
 	}
@@ -211,9 +186,6 @@ func (h *Handler) handleCommissionClient(w http.ResponseWriter, r *http.Request)
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "clients:commission:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -248,9 +220,6 @@ func (h *Handler) handleCommissionClient(w http.ResponseWriter, r *http.Request)
 func (h *Handler) handleListClients(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBasicRoles(r.Context(), r, idpcrypto.RoleSystem, idpcrypto.RoleAgent)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "clients:list:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -282,9 +251,6 @@ func (h *Handler) handleReplaceClientGitRefs(w http.ResponseWriter, r *http.Requ
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "clients:git-refs:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -298,12 +264,6 @@ func (h *Handler) handleReplaceClientGitRefs(w http.ResponseWriter, r *http.Requ
 	clientID := r.PathValue("clientId")
 	rec, err := h.DynamicClients.ReplaceGitRefs(r.Context(), caller.client.ClientID, clientID, req.GitRefs)
 	if err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, body, "clients:git-refs:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -321,9 +281,6 @@ func (h *Handler) handleReplaceClientGitRefs(w http.ResponseWriter, r *http.Requ
 func (h *Handler) handleDecommissionClient(w http.ResponseWriter, r *http.Request) {
 	caller := h.authenticateBasicClient(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "clients:delete:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -333,12 +290,6 @@ func (h *Handler) handleDecommissionClient(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := h.DynamicClients.Decommission(r.Context(), caller.client.ClientID, clientID); err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "clients:delete:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -380,9 +331,6 @@ func (h *Handler) handleCommissionToken(w http.ResponseWriter, r *http.Request) 
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "tokens:commission:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -430,9 +378,6 @@ func (h *Handler) handleIntrospectToken(w http.ResponseWriter, r *http.Request) 
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "tokens:introspect:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -449,9 +394,6 @@ func (h *Handler) handleIntrospectToken(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !found {
-		if h.Upstream != nil && h.Upstream.Forward(w, r, body, "tokens:introspect:unknown") {
-			return
-		}
 		writeOAuthError(w, idpcrypto.NotFound("no live token"))
 		return
 	}
@@ -461,9 +403,6 @@ func (h *Handler) handleIntrospectToken(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !ok {
-		if h.Upstream != nil && h.Upstream.Forward(w, r, body, "tokens:introspect:owner_missing") {
-			return
-		}
 		writeOAuthError(w, idpcrypto.NotFound("no live token"))
 		return
 	}
@@ -505,9 +444,6 @@ func (h *Handler) handleIntrospectToken(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) handleListTokens(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBasicRoles(r.Context(), r, idpcrypto.RoleSystem, idpcrypto.RoleAgent)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "tokens:list:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -531,9 +467,6 @@ func (h *Handler) handleReplaceTokenGitRefs(w http.ResponseWriter, r *http.Reque
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "tokens:git-refs:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -551,12 +484,6 @@ func (h *Handler) handleReplaceTokenGitRefs(w http.ResponseWriter, r *http.Reque
 	}
 	rec, err := h.CommissionedTokens.ReplaceGitRefs(r.Context(), caller.client.ClientID, tokenID, req.GitRefs)
 	if err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, body, "tokens:git-refs:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -578,9 +505,6 @@ func (h *Handler) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !found {
-			if h.Upstream != nil && h.Upstream.Forward(w, r, nil, "tokens:delete:self_unknown") {
-				return
-			}
 			writeOAuthError(w, idpcrypto.InvalidClient("invalid bearer token"))
 			return
 		}
@@ -592,9 +516,6 @@ func (h *Handler) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 	} else {
 		caller := h.requireStaticSystem(r.Context(), r)
 		if caller.err != nil {
-			if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "tokens:delete:caller") {
-				return
-			}
 			writeError(w, caller.err)
 			return
 		}
@@ -606,12 +527,6 @@ func (h *Handler) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.CommissionedTokens.Delete(r.Context(), callerID, tokenID); err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "tokens:delete:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -668,9 +583,6 @@ func (h *Handler) handleCreateServiceClient(w http.ResponseWriter, r *http.Reque
 	}
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "service-clients:create:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -703,21 +615,12 @@ func (h *Handler) handleCreateServiceClient(w http.ResponseWriter, r *http.Reque
 func (h *Handler) handleRotateServiceClientSecret(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "service-clients:rotate:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
 	clientID := r.PathValue("clientId")
 	rot, err := h.ServiceClients.Rotate(r.Context(), clientID)
 	if err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "service-clients:rotate:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -736,9 +639,6 @@ func (h *Handler) handleRotateServiceClientSecret(w http.ResponseWriter, r *http
 func (h *Handler) handleListServiceClients(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireServiceClientReader(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "service-clients:list:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -757,21 +657,12 @@ func (h *Handler) handleListServiceClients(w http.ResponseWriter, r *http.Reques
 func (h *Handler) handleGetServiceClient(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireServiceClientReader(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "service-clients:get:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
 	clientID := r.PathValue("clientId")
 	rec, err := h.ServiceClients.Get(r.Context(), clientID)
 	if err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "service-clients:get:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -781,20 +672,11 @@ func (h *Handler) handleGetServiceClient(w http.ResponseWriter, r *http.Request)
 func (h *Handler) handleDeleteServiceClient(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireStaticSystem(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "service-clients:delete:caller") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
 	clientID := r.PathValue("clientId")
 	if err := h.ServiceClients.Delete(r.Context(), clientID, caller.client.ClientID); err != nil {
-		var oerr *idpcrypto.OAuthError
-		if errors.As(err, &oerr) && oerr.Code == "not_found" && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "service-clients:delete:not_found") {
-				return
-			}
-		}
 		writeError(w, err)
 		return
 	}
@@ -816,11 +698,8 @@ func (h *Handler) handleCollectServiceClients(w http.ResponseWriter, r *http.Req
 			writeOAuthError(w, idpcrypto.AccessDenied("service client required"))
 			return
 		}
-		claims, kidKnown, err := h.Keys.VerifyJWT(r.Context(), tok)
+		claims, _, err := h.Keys.VerifyJWT(r.Context(), tok)
 		if err != nil {
-			if !kidKnown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "gc:unknown_kid") {
-				return
-			}
 			writeOAuthError(w, idpcrypto.InvalidToken("invalid bearer token"))
 			return
 		}
@@ -834,9 +713,6 @@ func (h *Handler) handleCollectServiceClients(w http.ResponseWriter, r *http.Req
 	} else {
 		caller := h.requireStaticSystem(r.Context(), r)
 		if caller.err != nil {
-			if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "gc:caller") {
-				return
-			}
 			writeError(w, caller.err)
 			return
 		}

@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,18 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
-	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
 
@@ -269,138 +263,4 @@ func TestUserDeletePublishesUserDeletedAndClearsChildren(t *testing.T) {
 	if !strings.Contains(string(rawPayload), `"username":"dave"`) {
 		t.Fatalf("unexpected UserDeleted payload: %s", string(rawPayload))
 	}
-}
-
-func TestCutoverProxyForwardsUnknownSecretsAndMergesJWKS(t *testing.T) {
-	// Mock legacy Java qits-idp
-	var proxiedPaths []string
-	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		proxiedPaths = append(proxiedPaths, r.Method+" "+r.URL.Path)
-		switch r.URL.Path {
-		case "/idp/jwks":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"legacy-java-kid","n":"AQAB","e":"AQAB"}]}`))
-		case "/idp/token":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"legacy-jwt","token_type":"Bearer","expires_in":3600}`))
-		case "/idp/api/tokens/introspect":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"tokenId":"00000000-0000-4000-8000-000000000001","subject":"tok-legacy","roles":["qits:agent"],"claims":{},"gitRefs":null,"contextKind":"workspace","contextId":"1","accessToken":"legacy-introspect-jwt","expiresIn":300,"expiresAt":null}`))
-		case "/idp/api/sessions/introspect":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"userId":"00000000-0000-4000-8000-000000000002","username":"legacy-user","roles":["qits:admin"],"expiresAt":"2026-12-12T00:00:00Z"}`))
-		case "/idp/api/auth/resume":
-			w.Header().Add("Set-Cookie", "qits-session=legacy-resumed-session; Path=/; HttpOnly; SameSite=Lax")
-			w.WriteHeader(http.StatusNoContent)
-		case "/idp/api/auth/login":
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Add("Set-Cookie", "qits-session=legacy-login-session; Path=/; HttpOnly; SameSite=Lax")
-			_, _ = w.Write([]byte(`{"userId":"00000000-0000-4000-8000-000000000002","username":"legacy-user","roles":["qits:admin"],"expiresAt":"2026-12-12T00:00:00Z"}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer legacy.Close()
-
-	env := testkit.Start(t, testkit.Options{
-		JavaOrigin: legacy.URL,
-		Adopt:      map[string]string{"local-svc": "local-secret"},
-	})
-
-	// 1. JWKS merges Go active key + legacy Java key
-	resp, err := http.Get(env.URL + "/idp/jwks")
-	if err != nil {
-		t.Fatalf("GET jwks: %v", err)
-	}
-	var jwks struct {
-		Keys []struct {
-			Kid string `json:"kid"`
-		} `json:"keys"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&jwks)
-	resp.Body.Close()
-	if len(jwks.Keys) != 2 {
-		t.Fatalf("expected 2 merged JWKS keys, got %+v", jwks.Keys)
-	}
-
-	// 2. Unknown client_credentials -> proxied to legacy Java
-	form := url.Values{"grant_type": {"client_credentials"}}.Encode()
-	req, _ := http.NewRequest(http.MethodPost, env.URL+"/idp/token", strings.NewReader(form))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", basicHeader("legacy-only-client", "legacy-secret"))
-	resp, _ = http.DefaultClient.Do(req)
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "legacy-jwt") {
-		t.Fatalf("expected legacy proxy for unknown client, got %d %s", resp.StatusCode, string(body))
-	}
-
-	// 3. Local caller introspecting unknown qits_tok_ -> proxied to legacy Java
-	req, _ = http.NewRequest(http.MethodPost, env.URL+"/idp/api/tokens/introspect", bytes.NewBufferString(`{"token":"qits_tok_only_in_java"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", basicHeader("local-svc", "local-secret"))
-	resp, _ = http.DefaultClient.Do(req)
-	body, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "legacy-introspect-jwt") {
-		t.Fatalf("expected legacy proxy for unknown token, got %d %s", resp.StatusCode, string(body))
-	}
-
-	// 4. Local caller introspecting unknown session -> proxied to legacy Java
-	req, _ = http.NewRequest(http.MethodPost, env.URL+"/idp/api/sessions/introspect", bytes.NewBufferString(`{"token":"only-in-java-session"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", basicHeader("local-svc", "local-secret"))
-	resp, _ = http.DefaultClient.Do(req)
-	body, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "legacy-user") {
-		t.Fatalf("expected legacy proxy for unknown session, got %d %s", resp.StatusCode, string(body))
-	}
-
-	// 5. Unknown remembered device resume -> proxied and relays Set-Cookie
-	req, _ = http.NewRequest(http.MethodPost, env.URL+"/idp/api/auth/resume", nil)
-	req.Header.Set("Cookie", "qits-device=java-only-device-secret")
-	req.Header.Set("Origin", env.Cfg.CanonicalOrigin())
-	resp, _ = http.DefaultClient.Do(req)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent || !strings.Contains(resp.Header.Get("Set-Cookie"), "legacy-resumed-session") {
-		t.Fatalf("expected legacy resume proxy, got %d cookies=%v", resp.StatusCode, resp.Header.Values("Set-Cookie"))
-	}
-
-	// 6. Unknown user password login -> proxied
-	req, _ = http.NewRequest(http.MethodPost, env.URL+"/idp/api/auth/login", bytes.NewBufferString(`{"username":"legacy-user","password":"secret"}`))
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
-	body, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "legacy-user") {
-		t.Fatalf("expected legacy login proxy, got %d %s", resp.StatusCode, string(body))
-	}
-
-	// 7. Ad-hoc DB migration test: inserting a service client directly into Postgres
-	// makes it immediately authenticate locally WITHOUT calling legacy proxy!
-	migratedSecret := "migrated-secret-value"
-	_, err = store.New(env.Pool).InsertServiceClient(context.Background(), store.InsertServiceClientParams{
-		ClientID:   "migrated-svc",
-		SecretHash: idpcrypto.HashSecret(migratedSecret),
-		CreatedBy:  "migration",
-		CreatedAt:  pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("insert migrated service client: %v", err)
-	}
-	beforeProxyCount := len(proxiedPaths)
-	req, _ = http.NewRequest(http.MethodPost, env.URL+"/idp/token", strings.NewReader(form))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", basicHeader("migrated-svc", migratedSecret))
-	resp, _ = http.DefaultClient.Do(req)
-	body, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "legacy-jwt") {
-		t.Fatalf("expected local Go JWT for DB-migrated client, got %d %s", resp.StatusCode, string(body))
-	}
-	if len(proxiedPaths) != beforeProxyCount {
-		t.Fatalf("migrated client should not have hit legacy proxy (hits=%d -> %d)", beforeProxyCount, len(proxiedPaths))
-	}
-	_ = uuid.Nil
 }

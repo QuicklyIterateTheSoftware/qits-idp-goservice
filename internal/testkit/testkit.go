@@ -18,7 +18,6 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
-	"qits.wohlben.eu/qits-idp-goservice/internal/upstream"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
 	"qits.wohlben.eu/qits-idp-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/db"
@@ -33,9 +32,8 @@ func Main(m *testing.M) {
 
 // Options customizes a test environment.
 type Options struct {
-	Domain     string
-	JavaOrigin string
-	Adopt      map[string]string
+	Domain string
+	Adopt  map[string]string
 }
 
 // FakePublisher records UserDeleted events published during tests.
@@ -178,7 +176,6 @@ func Start(t testing.TB, opts Options) *Env {
 		ChallengeCookieName: "_quarkus_webauthn_challenge",
 		AdoptClientIDs:      adoptIDs,
 		AdoptSecrets:        adoptSecrets,
-		JavaOrigin:          opts.JavaOrigin,
 	}
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -229,7 +226,6 @@ func Start(t testing.TB, opts Options) *Env {
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
-		Upstream:           upstream.New(opts.JavaOrigin, log),
 		Probes:             &probes,
 		Log:                log,
 	}

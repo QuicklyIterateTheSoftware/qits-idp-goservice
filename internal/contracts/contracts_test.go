@@ -93,8 +93,6 @@ func TestEveryCallHasAPact(t *testing.T) {
 		Pacts: ownPacts(t),
 		Excluded: map[string]string{
 			"internal/httpapi.AnonymousSurfaceCheck": "Self loopback readiness probe (GET 127.0.0.1/idp/.well-known/openid-configuration and /idp/jwks), not an outbound call to another service",
-			"internal/upstream.Client.FetchJWKS":     "Temporary cutover proxy reading legacy Java qits-idp JWKS during qits-3710 migration; removed after retirement",
-			"internal/upstream.Client.Forward":       "Temporary cutover proxy forwarding unknown secrets to legacy Java qits-idp during qits-3710 migration; removed after retirement",
 		},
 	})
 }

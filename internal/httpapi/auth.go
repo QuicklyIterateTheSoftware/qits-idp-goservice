@@ -89,9 +89,6 @@ func (h *Handler) handleRegisterOptions(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !known {
-			if h.Upstream != nil && h.Upstream.Forward(w, r, body, "register-options:unknown_token") {
-				return
-			}
 			writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid register token"))
 			return
 		}
@@ -110,9 +107,6 @@ func (h *Handler) handleRegisterOptions(w http.ResponseWriter, r *http.Request) 
 	} else {
 		caller := h.requireBrowserSession(r.Context(), r)
 		if caller.err != nil {
-			if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "register-options:unknown_session") {
-				return
-			}
 			writeError(w, caller.err)
 			return
 		}
@@ -168,9 +162,6 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 			}
 			verified, err := h.WebAuthn.VerifyRegistration(validUser, chalVal, req.Attestation)
 			if err != nil {
-				if h.Upstream != nil && h.Upstream.Forward(w, r, body, "register:webauthn_upstream") {
-					return
-				}
 				writeAuthError(w, idpcrypto.AuthInvalidCredentials("passkey verification failed"))
 				return
 			}
@@ -182,11 +173,8 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 				Counter:            verified.Counter,
 			}
 		}
-		res, tokenKnown, err := h.Registrations.WithToken(r.Context(), strings.TrimSpace(req.Token), validUser, newPK)
+		res, _, err := h.Registrations.WithToken(r.Context(), strings.TrimSpace(req.Token), validUser, newPK)
 		if err != nil {
-			if !tokenKnown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "register:unknown_token") {
-				return
-			}
 			writeError(w, err)
 			return
 		}
@@ -205,9 +193,6 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 	// Session path: adding a passkey to the signed-in account.
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "register:unknown_session") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -222,9 +207,6 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	verified, err := h.WebAuthn.VerifyRegistration(caller.account.Username, chalVal, req.Attestation)
 	if err != nil {
-		if h.Upstream != nil && h.Upstream.Forward(w, r, body, "register:session_webauthn_upstream") {
-			return
-		}
 		writeAuthError(w, idpcrypto.AuthInvalidCredentials("passkey verification failed"))
 		return
 	}
@@ -305,17 +287,13 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-		var (
-			pkRec         domain.PasskeyRecord
-			credNotFound  bool
-		)
+		var pkRec domain.PasskeyRecord
 		credID, newCounter, err := h.WebAuthn.VerifyAssertion(chalVal, req.Assertion, func(id string) (webauthn.StoredCredential, error) {
 			rec, found, lookupErr := h.Users.GetPasskey(r.Context(), id)
 			if lookupErr != nil {
 				return webauthn.StoredCredential{}, lookupErr
 			}
 			if !found {
-				credNotFound = true
 				return webauthn.StoredCredential{}, idpcrypto.AuthInvalidCredentials("no such credential")
 			}
 			pkRec = rec
@@ -327,11 +305,6 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 			}, nil
 		})
 		if err != nil {
-			if (credNotFound || h.Upstream != nil) && h.Upstream != nil {
-				if h.Upstream.Forward(w, r, body, "login:passkey_upstream") {
-					return
-				}
-			}
 			if h.Log != nil {
 				h.Log.Warn("webauthn assertion failed", "error", err)
 			}
@@ -350,17 +323,12 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		_ = h.Users.RecordPasskeyCounter(r.Context(), credID, newCounter)
 		acct = loaded
 	} else {
-		loaded, userKnown, ok, err := h.Users.AuthenticatePassword(r.Context(), req.Username, req.Password)
+		loaded, _, ok, err := h.Users.AuthenticatePassword(r.Context(), req.Username, req.Password)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 		if !ok {
-			if !userKnown && h.Upstream != nil {
-				if h.Upstream.Forward(w, r, body, "login:unknown_user") {
-					return
-				}
-			}
 			writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid credentials"))
 			return
 		}
@@ -406,17 +374,12 @@ func (h *Handler) handleResume(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid device cookie"))
 		return
 	}
-	res, known, ok, err := h.Devices.Resume(r.Context(), val)
+	res, _, ok, err := h.Devices.Resume(r.Context(), val)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	if !ok {
-		if !known && h.Upstream != nil {
-			if h.Upstream.Forward(w, r, nil, "resume:unknown_device") {
-				return
-			}
-		}
 		clearDeviceCookie(w, r, h.Cfg)
 		writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid device cookie"))
 		return
@@ -432,9 +395,6 @@ func (h *Handler) handleResume(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "logout:unknown_session") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -458,9 +418,6 @@ func (h *Handler) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, body, "password:unknown_session") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -493,9 +450,6 @@ func (h *Handler) handleListPasskeys(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "passkeys:list") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -523,9 +477,6 @@ func (h *Handler) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "passkeys:delete") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -552,9 +503,6 @@ type rememberedDeviceView struct {
 func (h *Handler) handleListRememberedDevices(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireSessionOrCLIBearer(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "remembered-devices:list") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -591,9 +539,6 @@ func (h *Handler) handleListRememberedDevices(w http.ResponseWriter, r *http.Req
 func (h *Handler) handleRevokeRememberedDevice(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireSessionOrCLIBearer(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "remembered-devices:revoke") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -608,9 +553,6 @@ func (h *Handler) handleRevokeRememberedDevice(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !found {
-		if h.Upstream != nil && h.Upstream.Forward(w, r, nil, "remembered-devices:revoke:not_found") {
-			return
-		}
 		writeOAuthError(w, idpcrypto.NotFound("no such device"))
 		return
 	}
@@ -631,9 +573,6 @@ type oauthDeviceView struct {
 func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "devices:list") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -664,9 +603,6 @@ func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		if caller.proxyUnknown && h.Upstream != nil && h.Upstream.Forward(w, r, nil, "devices:revoke") {
-			return
-		}
 		writeError(w, caller.err)
 		return
 	}
@@ -681,9 +617,6 @@ func (h *Handler) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		if h.Upstream != nil && h.Upstream.Forward(w, r, nil, "devices:revoke:not_found") {
-			return
-		}
 		writeOAuthError(w, idpcrypto.NotFound("no such device"))
 		return
 	}
