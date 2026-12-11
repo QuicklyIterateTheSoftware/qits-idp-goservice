@@ -13,6 +13,7 @@ artifacts:
   - { type: docker, name: qits/qits-idp-goservice, sbom: .sbom/sbom.json }
 
 contracts:
+  application: qits-idp-goservice
   provider: qits-idp-service
   entities: docs/entities.json
   database: docs/database/

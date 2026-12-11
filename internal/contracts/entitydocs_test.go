@@ -9,9 +9,8 @@ import (
 )
 
 var entityDocs = entitydocs.Options{
-	Application: "qits-idp-goservice",
-	Units:       []entitydocs.Unit{{Name: "idp", Schema: "migrations"}},
-	OpenAPI:     contracts.OpenAPIFile,
+	Units:   []entitydocs.Unit{{Name: "idp", Schema: "migrations"}},
+	OpenAPI: contracts.OpenAPIFile,
 	Tables: map[string]entitydocs.Marking{
 		"idp_adoption":                  entitydocs.Technical("One-row marker that environment client adoption has run"),
 		"idp_seed":                      entitydocs.Technical("One-row marker that first-boot seed client creation has run"),
