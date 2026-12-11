@@ -11,10 +11,12 @@ archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-idp-goservice, sbom: .sbom/sbom.json }
+  - { type: docs, name: "@apidocs/qits-idp-goservice", path: docs/openapi.yml }
 
 contracts:
   application: qits-idp-goservice
   provider: qits-idp-service
+  golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   entities: docs/entities.json
   database: docs/database/
   pacts:
