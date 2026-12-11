@@ -1,0 +1,24 @@
+# How qits-deployments deploys qits-idp-goservice (qits-3710, cutover phase).
+#
+# Runs beside legacy Java qits-idp during cutover (`takes_host_from: qits-idp`), with its own
+# fresh Postgres databases (`qits_idp_goservice` and `qits_idp_goservice_eventstream`), own
+# `idp:client`, and temporary cutover proxy (`QITS_IDP_JAVA_ORIGIN`, default
+# `http://<env>-qits-idp:8080`) forwarding unknown secrets to Java until the ad-hoc DB migration
+# completes and legacy Java qits-idp is retired.
+
+host: idp
+takes_host_from: qits-idp
+routes: /idp
+exposure: private
+
+health_path: /idp/q/health/ready
+
+tls: wildcard
+ingress: direct
+certificate_reload: memory
+
+update_order: start-first
+
+memory: 256m
+
+resources: postgresql:db, postgresql:eventstream:qits_idp_goservice_eventstream, idp:client

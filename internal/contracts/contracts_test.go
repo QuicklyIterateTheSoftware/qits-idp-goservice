@@ -1,0 +1,100 @@
+// Package contracts_test holds qits-idp-goservice to every platform contract check:
+//   - TestOpenAPI: docs/openapi.yml against registered routes
+//   - TestGoldenMasters: golden-masters/ replayed against this service
+//   - TestConsumerPacts: every deployed consumer pact against qits-idp-service
+//   - TestOwnPacts: pacts/ for qits-certificates-service and qits-events-service
+//   - TestEveryCallHasAPact: call guard ensuring no unpacted outbound HTTP call
+//   - TestEntityDiagram & TestEntityExposure: docs/database/ and docs/entities.json
+package contracts_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/pact-foundation/pact-go/v2/models"
+	"github.com/pact-foundation/pact-go/v2/provider"
+
+	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
+	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/contracts"
+	"qits.wohlben.eu/qits-integrations-golib/tlscert"
+)
+
+func TestMain(m *testing.M) { testkit.Main(m) }
+
+func start(t *testing.T) (*testkit.Env, *states) {
+	env := testkit.Start(t, testkit.Options{
+		Adopt: adoptedClients(),
+	})
+	return env, newStates(t, env)
+}
+
+func TestOpenAPI(t *testing.T) {
+	env, _ := start(t)
+	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{
+		Register: func(m contracts.Mux) {
+			env.Handler.RegisterDocumented(m)
+		},
+	})
+}
+
+func TestConsumerPacts(t *testing.T) {
+	env, s := start(t)
+	handlers := models.StateHandlers{}
+	for name, fn := range s.pactHandlers() {
+		fn := fn
+		handlers[name] = func(setUp bool, ps models.ProviderState) (models.ProviderStateResponse, error) {
+			if !setUp {
+				return nil, nil
+			}
+			params := fn(ps.Parameters)
+			resp := make(models.ProviderStateResponse, len(params))
+			for k, v := range params {
+				resp[k] = v
+			}
+			return resp, nil
+		}
+	}
+	contracts.Verify(t, contracts.Options{
+		Request: provider.VerifyRequest{
+			ProviderBaseURL: env.URL,
+			StateHandlers:   handlers,
+			RequestFilter: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					next.ServeHTTP(w, r)
+				})
+			},
+		},
+	})
+}
+
+func ownPacts(t *testing.T) []contracts.ConsumerPact {
+	return []contracts.ConsumerPact{
+		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{
+			Fetch: tlscert.PactFetch,
+		}),
+		contracts.EventsPact(t, eventsgoldenmasters.FS, contracts.EventsCalls{
+			Publish: eventstream.PactPublish,
+			Body:    eventstream.PactEventBody,
+		}),
+	}
+}
+
+func TestOwnPacts(t *testing.T) {
+	for _, p := range ownPacts(t) {
+		p.Run(t)
+	}
+}
+
+func TestEveryCallHasAPact(t *testing.T) {
+	contracts.Guard(t, contracts.GuardOptions{
+		Pacts: ownPacts(t),
+		Excluded: map[string]string{
+			"internal/httpapi.AnonymousSurfaceCheck": "Self loopback readiness probe (GET 127.0.0.1/idp/.well-known/openid-configuration and /idp/jwks), not an outbound call to another service",
+			"internal/upstream.Client.FetchJWKS":     "Temporary cutover proxy reading legacy Java qits-idp JWKS during qits-3710 migration; removed after retirement",
+			"internal/upstream.Client.Forward":       "Temporary cutover proxy forwarding unknown secrets to legacy Java qits-idp during qits-3710 migration; removed after retirement",
+		},
+	})
+}

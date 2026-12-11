@@ -1,0 +1,6 @@
+[submodule "qits-idp-frontend"]
+	path = webui
+	url = ../qits-idp-frontend.git
+	ignore = all
+	update = merge
+	branch = main

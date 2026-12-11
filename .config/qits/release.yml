@@ -1,0 +1,182 @@
+# How qits-idp-goservice releases (qits-3710).
+#
+# Uses archetype: go-service with explicit release-request and release slots so CI initializes
+# and builds the qits-idp-frontend submodule (webui/) before invoking buildctl, matching the
+# Java service's frontend bundle step.
+#
+# During cutover (before retiring Java qits-idp-service), contracts.provider stays qits-idp-service
+# so all 30 deployed consumer pacts verify against this Go service. Once Java is retired, a
+# cleanup release takes over @apidocs/qits-idp and contracts.application: qits-idp.
+archetype: go-service
+
+artifacts:
+  - { type: docker, name: qits/qits-idp-goservice, sbom: .sbom/sbom.json }
+
+contracts:
+  provider: qits-idp-service
+  entities: docs/entities.json
+  database: docs/database/
+  pacts:
+    qits-events-service: { packages: [maven] }
+    qits-certificates-service: { packages: [maven] }
+
+release-request:
+
+  - name: build image
+    build: true
+    timeout-seconds: 3600
+    script: |
+      echo "verifying $QITS_CI_BRANCH at $QITS_CI_SHA"
+      qits_domain=${QITS_DOMAIN:?this step was told no QITS_DOMAIN}
+
+      origin_parent="${QITS_CI_REPOSITORY_URL%/*}"
+      webui_dirs=""
+      if [ -f .gitmodules ]; then
+        for key in $(git config -f .gitmodules --name-only --get-regexp '^submodule\..*\.path$'); do
+          name=${key#submodule.}
+          name=${name%.path}
+          path=$(git config -f .gitmodules --get "$key")
+          git -c "submodule.$name.url=$origin_parent/$name" submodule update --init "$path"
+          if [ -f "$path/package.json" ]; then
+            webui_dirs="$webui_dirs $path"
+          fi
+        done
+      fi
+      if [ -f /tmp/qits-lockfile-origins.sh ]; then sh /tmp/qits-lockfile-origins.sh; fi
+
+      npm_hosted_origin="https://registry.qits.$qits_domain"
+      npm_proxy_origin="https://mirror.qits.$qits_domain"
+      npm_hosted_path=/artifacts/npm/npm/
+      case "${QITS_NPM_PROXY_URL:-$npm_proxy_origin/}" in
+        "$npm_proxy_origin"/*) npm_replace_host=npmjs ;;
+        *) npm_replace_host=always ;;
+      esac
+      for dir in $webui_dirs; do
+        (
+          cd "$dir"
+          env npm_config_registry="${QITS_NPM_PROXY_URL:-$npm_proxy_origin/npm/npmjs/}" \
+              "npm_config_@qits:registry=${QITS_NPM_REGISTRY_URL:-$npm_hosted_origin$npm_hosted_path}" \
+              npm_config_replace_registry_host="$npm_replace_host" \
+              npm ci --no-audit --no-fund
+          npm run build
+        )
+      done
+
+      buildctl build --frontend dockerfile.v0 \
+        --local context=. --local dockerfile=docker \
+        --opt build-arg:QITS_DOMAIN="$qits_domain" \
+        --opt build-arg:GOPROXY="${GOPROXY:-}" \
+        --opt build-arg:GONOSUMDB="${GONOSUMDB:-}" \
+        --secret id=qits-client-id,src=/tmp/qits-client-id \
+        --secret id=qits-client-secret,src=/tmp/qits-client-secret
+
+  - name: build and test
+    timeout-seconds: 2400
+    qits-cli: true
+    script: |
+      export CGO_ENABLED=1
+      reports="$PWD/.qits-reports"
+      mkdir -p "$reports/pact-verification"
+      export QITS_PACT_VERIFICATION_DIR="$reports/pact-verification"
+
+      modules=$(find . \( -name .git -o -name node_modules -o -name target -o -name vendor \
+        -o -name testdata -o -name webui \) -prune -o -type f -name go.mod -print | sed 's#/go\.mod$##' | sort)
+      : "${modules:?this repository has no go.mod}"
+
+      status=0
+      sqlc_configs=$(find . \( -name .git -o -name node_modules -o -name target -o -name vendor \
+        -o -name testdata -o -name webui \) -prune -o -type f \( -name sqlc.yaml -o -name sqlc.yml \
+        -o -name sqlc.json \) -print | sort)
+      for config in $sqlc_configs; do
+        echo "sqlc diff and sqlc vet for $config"
+        if ! (cd "${config%/*}" && sqlc diff -f "${config##*/}"); then
+          echo "sqlc: generated code is stale — run sqlc generate" >&2
+          status=1
+        fi
+        if ! (cd "${config%/*}" && sqlc vet -f "${config##*/}"); then
+          echo "sqlc: sqlc vet refused $config" >&2
+          status=1
+        fi
+      done
+
+      for dir in $modules; do
+        if [ "$dir" = . ]; then
+          tag=root
+          cover=go-cover.out
+        else
+          tag=$(printf '%s' "${dir#./}" | tr -c 'A-Za-z0-9._-' '-')
+          cover=go-cover-$tag.out
+        fi
+        echo "go vet and go test in $dir"
+        (cd "$dir" && go vet ./...) || status=1
+        (cd "$dir" && gotestsum --junitfile "$reports/go-$tag.xml" -- \
+          -coverprofile="$reports/$cover" ./...) || status=1
+      done
+      exit "$status"
+
+release:
+
+  - name: publish image
+    build: true
+    timeout-seconds: 3600
+    script: |
+      qits_domain=${QITS_DOMAIN:?this step was told no QITS_DOMAIN}
+
+      origin_parent="${QITS_CI_REPOSITORY_URL%/*}"
+      webui_dirs=""
+      if [ -f .gitmodules ]; then
+        for key in $(git config -f .gitmodules --name-only --get-regexp '^submodule\..*\.path$'); do
+          name=${key#submodule.}
+          name=${name%.path}
+          path=$(git config -f .gitmodules --get "$key")
+          git -c "submodule.$name.url=$origin_parent/$name" submodule update --init "$path"
+          if [ -f "$path/package.json" ]; then
+            webui_dirs="$webui_dirs $path"
+          fi
+        done
+      fi
+      if [ -f /tmp/qits-lockfile-origins.sh ]; then sh /tmp/qits-lockfile-origins.sh; fi
+
+      npm_hosted_origin="https://registry.qits.$qits_domain"
+      npm_proxy_origin="https://mirror.qits.$qits_domain"
+      npm_hosted_path=/artifacts/npm/npm/
+      case "${QITS_NPM_PROXY_URL:-$npm_proxy_origin/}" in
+        "$npm_proxy_origin"/*) npm_replace_host=npmjs ;;
+        *) npm_replace_host=always ;;
+      esac
+      for dir in $webui_dirs; do
+        (
+          cd "$dir"
+          env npm_config_registry="${QITS_NPM_PROXY_URL:-$npm_proxy_origin/npm/npmjs/}" \
+              "npm_config_@qits:registry=${QITS_NPM_REGISTRY_URL:-$npm_hosted_origin$npm_hosted_path}" \
+              npm_config_replace_registry_host="$npm_replace_host" \
+              npm ci --no-audit --no-fund
+          npm run build
+        )
+      done
+
+      ref="registry.qits.$qits_domain/$QITS_IMAGE_REPOSITORY/qits-idp-goservice:$QITS_VERSION"
+      echo "releasing $ref"
+      buildctl build --frontend dockerfile.v0 \
+        --local context=. --local dockerfile=docker \
+        --opt build-arg:QITS_DOMAIN="$qits_domain" \
+        --opt build-arg:GOPROXY="${GOPROXY:-}" \
+        --opt build-arg:GONOSUMDB="${GONOSUMDB:-}" \
+        --secret id=qits-client-id,src=/tmp/qits-client-id \
+        --secret id=qits-client-secret,src=/tmp/qits-client-secret \
+        --output "type=image,name=$ref,push=true"
+
+      year=${QITS_VERSION%%.*}
+      month_day=${QITS_VERSION#*.}
+      time=${month_day#*.}
+      month_day=${month_day%%.*}
+      case "$month_day" in ???) month_day=0$month_day ;; esac
+      go_version=v0.$year$month_day.$time
+      tree=$(pwd -P)
+      sbom_tree=$(mktemp -d)/tree
+      git -c advice.detachedHead=false clone --quiet --no-tags --depth 1 \
+        --branch "$QITS_VERSION" "file://$tree" "$sbom_tree"
+      git -C "$sbom_tree" tag "$go_version"
+      mkdir -p .sbom
+      cyclonedx-gomod app -json -output "$tree/.sbom/sbom.json" -main . "$sbom_tree"
+      echo "wrote .sbom/sbom.json at $go_version"

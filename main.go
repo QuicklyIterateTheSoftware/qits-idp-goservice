@@ -1,0 +1,267 @@
+// Command qits-idp-goservice is the platform identity provider in Go,
+// replacing native Quarkus qits-idp-service (qits-3710).
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-idp-goservice/internal/config"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
+	"qits.wohlben.eu/qits-idp-goservice/internal/upstream"
+	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
+	"qits.wohlben.eu/qits-idp-goservice/migrations"
+	"qits.wohlben.eu/qits-integrations-golib/db"
+	"qits.wohlben.eu/qits-integrations-golib/health"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-integrations-golib/telemetry"
+	"qits.wohlben.eu/qits-integrations-golib/tlscert"
+	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
+)
+
+const Publisher = "qits-idp-goservice"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, nil)
+	stop()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "qits-idp-goservice stopped: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	// Open and migrate primary IDP database first so SigningKeys can mint our own in-process JWTs.
+	pool, err := db.OpenFromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	pool.Patience = cfg.DBRetryDeadline
+	if _, err := migrations.Apply(ctx, pool); err != nil {
+		return fmt.Errorf("apply idp migrations: %w", err)
+	}
+
+	bootLog := newLogger(Publisher, false, os.Stderr)
+	keys := domain.NewSigningKeys(pool, cfg, bootLog)
+	if err := keys.EnsureLoaded(ctx); err != nil {
+		return fmt.Errorf("load signing keys: %w", err)
+	}
+	serviceClients := domain.NewServiceClients(pool, cfg, bootLog)
+	if err := serviceClients.Start(ctx); err != nil {
+		return fmt.Errorf("start service clients: %w", err)
+	}
+	tokenSvc := domain.NewTokenService(keys, serviceClients, cfg)
+
+	// In-process TokenSource avoids loopback HTTP calls and satisfies contracts.Guard with no self-pact.
+	selfClientID := cfg.SelfClientID
+	if selfClientID == "" {
+		selfClientID = cfg.Environment + "-qits-idp-goservice"
+	}
+	selfTokens := domain.NewSelfTokenSource(tokenSvc, selfClientID)
+
+	shutdown, err := telemetry.Setup(ctx, telemetry.Options{Tokens: selfTokens})
+	exporting := true
+	switch {
+	case errors.Is(err, telemetry.ErrNoEndpoint):
+		shutdown, exporting = func(context.Context) error { return nil }, false
+	case err != nil:
+		return err
+	}
+	defer shutdown(context.Background())
+
+	log := newLogger(Publisher, exporting, os.Stderr)
+	slog.SetDefault(log)
+	defer func() {
+		if err != nil {
+			log.Error("qits-idp-goservice stopped", "error", err)
+		}
+	}()
+
+	// Optional eventstream outbox for UserDeleted (publish-only; no listeners).
+	var (
+		esPool *db.Pool
+		bus    *eventstream.Bus
+		bgWG   sync.WaitGroup
+	)
+	bgCtx, bgCancel := context.WithCancel(ctx)
+	defer func() {
+		bgCancel()
+		bgWG.Wait()
+	}()
+
+	if cfg.EventstreamEnabled && strings.TrimSpace(os.Getenv("QITS_RESOURCE_EVENTSTREAM_URL")) != "" {
+		esCfg, err := db.ConfigFromPrefix("QITS_RESOURCE_EVENTSTREAM")
+		if err != nil {
+			return fmt.Errorf("eventstream db config: %w", err)
+		}
+		esPool, err = db.Open(ctx, esCfg)
+		if err != nil {
+			return fmt.Errorf("open eventstream db: %w", err)
+		}
+		defer esPool.Close()
+		esPool.Patience = cfg.DBRetryDeadline
+		if _, err := db.Migrate(ctx, esPool, eventstream.Migrations, db.MigrateOptions{}); err != nil {
+			return fmt.Errorf("apply eventstream migrations: %w", err)
+		}
+		bus, err = eventstream.New(eventstream.Options{
+			Tokens:        selfTokens,
+			Client:        httpx.NewClient(nil),
+			DB:            esPool,
+			Publisher:     Publisher,
+			Causation:     func(ctx context.Context) string { return httpx.From(ctx).CausationID },
+			WithCausation: httpx.WithCausation,
+			OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
+			OriginTraceID: func(ctx context.Context) string { return httpx.From(ctx).OriginTraceID },
+			Logger:        log,
+		})
+		if err != nil {
+			return fmt.Errorf("init eventstream bus: %w", err)
+		}
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			bus.Run(bgCtx)
+		}()
+	}
+
+	var publisher domain.EventPublisher
+	if bus != nil {
+		publisher = bus
+	}
+
+	dynamicClients := domain.NewDynamicClients(pool)
+	clients := &domain.ClientRegistry{Service: serviceClients, Dynamic: dynamicClients}
+	commissionedTokens := domain.NewCommissionedTokens(pool, cfg)
+	users := domain.NewUsers(pool, publisher, log)
+	registerTokens := domain.NewRegisterTokens(pool)
+	registrations := domain.NewRegistrations(pool, cfg.SessionTTL)
+	sessions := domain.NewSessions(pool, users, cfg.SessionTTL)
+	devices := domain.NewDevices(pool, users, cfg, log)
+	workstations := domain.NewWorkstationCredentials(pool, cfg, users)
+
+	wa, err := webauthn.New(cfg.Domain, cfg.WebAuthnRPName, cfg.CanonicalOrigin(), cfg.ChallengeCookieName, cfg.WebAuthnChallengeKey)
+	if err != nil {
+		return fmt.Errorf("init webauthn: %w", err)
+	}
+
+	up := upstream.New(cfg.JavaOrigin, log)
+	if up != nil {
+		log.Info("cutover proxy to legacy java idp enabled", "origin", up.Origin())
+	}
+
+	certificate, err := certificateFromEnv(cfg, selfTokens)
+	if err != nil {
+		return fmt.Errorf("init tls certificate holder: %w", err)
+	}
+
+	var plainBase atomic.Value
+	plainBase.Store("")
+
+	var probes health.Registry
+	probes.AddReadiness("database", pool.Ping)
+	probes.AddReadiness("idp anonymous surface", httpapi.AnonymousSurfaceCheck(func() string {
+		v, _ := plainBase.Load().(string)
+		return v
+	}))
+
+	var wellProbes health.Registry
+	if certificate != nil {
+		// Certificate status is wellness-only for qits-idp (any-deployer-pair=true)
+		// so bootstrap/start never deadlocks waiting on qits-certificates.
+		wellProbes.AddReadiness("public-certificate-held", func(context.Context) error {
+			if !certificate.Ready() {
+				return errors.New("no public certificate yet")
+			}
+			return nil
+		})
+	}
+
+	h := &httpapi.Handler{
+		Cfg:                cfg,
+		Keys:               keys,
+		ServiceClients:     serviceClients,
+		DynamicClients:     dynamicClients,
+		Clients:            clients,
+		CommissionedTokens: commissionedTokens,
+		Tokens:             tokenSvc,
+		Users:              users,
+		RegisterTokens:     registerTokens,
+		Registrations:      registrations,
+		Sessions:           sessions,
+		Devices:            devices,
+		Workstations:       workstations,
+		WebAuthn:           wa,
+		Upstream:           up,
+		Probes:             &probes,
+		WellProbes:         &wellProbes,
+		Log:                log,
+	}
+
+	plain, err := net.Listen("tcp", cfg.PlainAddr)
+	if err != nil {
+		return err
+	}
+	if tcpAddr, ok := plain.Addr().(*net.TCPAddr); ok {
+		plainBase.Store(fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port))
+	} else {
+		plainBase.Store("http://" + plain.Addr().String())
+	}
+
+	opts := tlsserve.Options{
+		PlainListener: plain,
+		Log:           log,
+		Linger:        15 * time.Second,
+		ShutdownDelay: -1,
+	}
+	var secure net.Addr
+	if certificate != nil {
+		tl, err := net.Listen("tcp", cfg.TLSAddr)
+		if err != nil {
+			plain.Close()
+			return err
+		}
+		opts.Source = certificate
+		opts.TLSListener = tl
+		opts.ShutdownDelay = cfg.ShutdownDelay
+		secure = tl.Addr()
+	}
+
+	log.Info("qits-idp-goservice listening",
+		"addr", plain.Addr().String(),
+		"tls", secure != nil,
+		"issuer", cfg.Issuer,
+	)
+	if listening != nil {
+		listening(plain.Addr(), secure)
+	}
+	return tlsserve.Serve(ctx, h.Build(), opts)
+}
+
+func certificateFromEnv(cfg config.Config, tokens tlscert.TokenSource) (*tlscert.Holder, error) {
+	if !cfg.TLSEnabled {
+		return nil, nil
+	}
+	if strings.TrimSpace(os.Getenv(tlscert.EnvCertFile)) == "" && strings.TrimSpace(os.Getenv(tlscert.EnvKeyFile)) == "" {
+		return nil, nil
+	}
+	return tlscert.New(tlscert.Options{Tokens: tokens})
+}

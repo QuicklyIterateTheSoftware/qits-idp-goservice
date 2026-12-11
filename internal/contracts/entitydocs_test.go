@@ -1,0 +1,44 @@
+package contracts_test
+
+import (
+	"testing"
+
+	"qits.wohlben.eu/qits-integrations-golib/contracts"
+	"qits.wohlben.eu/qits-integrations-golib/entitydocs"
+	"qits.wohlben.eu/qits-integrations-golib/pgtest"
+)
+
+var entityDocs = entitydocs.Options{
+	Application: "qits-idp-goservice",
+	Units:       []entitydocs.Unit{{Name: "idp", Schema: "migrations"}},
+	OpenAPI:     contracts.OpenAPIFile,
+	Tables: map[string]entitydocs.Marking{
+		"idp_adoption":                  entitydocs.Technical("One-row marker that environment client adoption has run"),
+		"idp_seed":                      entitydocs.Technical("One-row marker that first-boot seed client creation has run"),
+		"idp_signing_key":               entitydocs.Domain("getJwks", "getOpenIdConfiguration", "issueToken"),
+		"idp_service_client":            entitydocs.Domain("createServiceClient", "getServiceClient", "listServiceClients", "rotateServiceClientSecret", "deleteServiceClient", "collectServiceClients", "issueToken"),
+		"idp_client":                    entitydocs.Domain("commissionClient", "listClients", "replaceClientGitRefs", "decommissionClient", "issueToken"),
+		"idp_token":                     entitydocs.Domain("commissionToken", "listTokens", "replaceTokenGitRefs", "deleteToken", "introspectToken", "issueToken"),
+		"idp_user":                      entitydocs.Domain("register", "login", "setPassword", "listUsers", "deleteUser", "listUserSubjects"),
+		"idp_user_role":                 entitydocs.Domain("register", "login", "listUsers", "introspectSession"),
+		"idp_register_token":            entitydocs.Domain("mintRegisterToken", "getRegisterOptions", "register"),
+		"idp_webauthn_credential":       entitydocs.Domain("getRegisterOptions", "register", "getLoginOptions", "login", "listPasskeys", "deletePasskey"),
+		"idp_session":                   entitydocs.Domain("login", "register", "resume", "logout", "introspectSession", "authorize"),
+		"idp_device":                    entitydocs.Domain("login", "resume", "logout", "listRememberedDevices", "revokeRememberedDevice"),
+		"idp_device_secret":             entitydocs.Domain("login", "resume", "logout"),
+		"idp_authorization_code":        entitydocs.Domain("authorize", "issueToken"),
+		"idp_workstation_refresh_token": entitydocs.Domain("issueToken", "listDevices", "revokeDevice", "listWorkstations", "revokeWorkstation"),
+	},
+}
+
+func TestEntityDiagram(t *testing.T) {
+	o := entityDocs
+	o.DSN = pgtest.DSN(t)
+	entitydocs.CheckDiagrams(t, o)
+}
+
+func TestEntityExposure(t *testing.T) {
+	o := entityDocs
+	o.DSN = pgtest.DSN(t)
+	entitydocs.CheckExposure(t, o)
+}

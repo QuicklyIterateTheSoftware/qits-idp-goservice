@@ -1,0 +1,382 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+
+	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+)
+
+const (
+	MaxBodyBytes = 1 << 20 // 1 MiB
+	BasicRealm   = `Basic realm="qits-platform-idp"`
+)
+
+type errorBody struct {
+	Error            string `json:"error"`
+	ErrorDescription string `json:"error_description"`
+}
+
+func setNoStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func writeOAuthError(w http.ResponseWriter, err *idpcrypto.OAuthError) {
+	setNoStore(w)
+	if err.Status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", BasicRealm)
+	}
+	writeJSON(w, err.Status, errorBody{
+		Error:            err.Code,
+		ErrorDescription: err.Description,
+	})
+}
+
+func writeAuthError(w http.ResponseWriter, err *idpcrypto.AuthError) {
+	setNoStore(w)
+	writeJSON(w, err.Status, errorBody{
+		Error:            err.Code,
+		ErrorDescription: err.Description,
+	})
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	var oerr *idpcrypto.OAuthError
+	if errors.As(err, &oerr) {
+		writeOAuthError(w, oerr)
+		return
+	}
+	var aerr *idpcrypto.AuthError
+	if errors.As(err, &aerr) {
+		writeAuthError(w, aerr)
+		return
+	}
+	setNoStore(w)
+	writeJSON(w, http.StatusInternalServerError, errorBody{
+		Error:            "server_error",
+		ErrorDescription: "internal server error",
+	})
+}
+
+func readBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil {
+		return nil, nil
+	}
+	return io.ReadAll(io.LimitReader(r.Body, MaxBodyBytes))
+}
+
+// parseBasicHeader extracts (clientID, secret, present, ok) from Authorization: Basic ...
+func parseBasicHeader(auth string) (clientID, secret string, present, ok bool) {
+	if auth == "" {
+		return "", "", false, false
+	}
+	if len(auth) < 6 || !strings.EqualFold(auth[:6], "Basic ") {
+		return "", "", false, false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(auth[6:]))
+	if err != nil {
+		return "", "", true, false
+	}
+	id, sec, found := strings.Cut(string(decoded), ":")
+	if !found || id == "" {
+		return "", "", true, false
+	}
+	return id, sec, true, true
+}
+
+func parseBearerHeader(auth string) (token string, present bool) {
+	if len(auth) >= 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		tok := strings.TrimSpace(auth[7:])
+		if tok != "" {
+			return tok, true
+		}
+	}
+	return "", false
+}
+
+// authStatus distinguishes a local credential miss (candidate for upstream proxy)
+// from a definite auth failure.
+type callerResult struct {
+	client       *domain.Client
+	account      *domain.Account
+	session      *domain.LiveSession
+	opaqueToken  *domain.CommissionedTokenRecord
+	jwtClaims    jwt.MapClaims
+	proxyUnknown bool // true when credential wasn't known locally and upstream may know it
+	err          error
+}
+
+// authenticateBasicClient validates Basic credentials against ClientRegistry.
+func (h *Handler) authenticateBasicClient(ctx context.Context, r *http.Request) callerResult {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	id, sec, present, ok := parseBasicHeader(auth)
+	if !present || !ok {
+		return callerResult{err: idpcrypto.InvalidClient("client authentication required")}
+	}
+	client, known, matched := h.Clients.Authenticate(ctx, id, sec)
+	if !matched {
+		// If unknown locally OR secret mismatched locally while upstream is active, let upstream try
+		// (in case a secret was rotated on Java before DB sync).
+		return callerResult{
+			proxyUnknown: !known || h.Upstream != nil,
+			err:          idpcrypto.InvalidClient("invalid client credentials"),
+		}
+	}
+	return callerResult{client: &client}
+}
+
+func (h *Handler) requireStaticSystem(ctx context.Context, r *http.Request) callerResult {
+	res := h.authenticateBasicClient(ctx, r)
+	if res.err != nil {
+		return res
+	}
+	if res.client.Commissioned || !res.client.HasRole(idpcrypto.RoleSystem) {
+		return callerResult{err: idpcrypto.AccessDenied("service client with qits:system required")}
+	}
+	return res
+}
+
+func (h *Handler) requireBasicRoles(ctx context.Context, r *http.Request, roles ...string) callerResult {
+	res := h.authenticateBasicClient(ctx, r)
+	if res.err != nil {
+		return res
+	}
+	for _, role := range roles {
+		if res.client.HasRole(role) {
+			return res
+		}
+	}
+	return callerResult{err: idpcrypto.AccessDenied("insufficient role")}
+}
+
+// readSession resolves the qits-session cookie strictly.
+func (h *Handler) readSession(ctx context.Context, r *http.Request) (domain.LiveSession, bool, bool, error) {
+	val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
+	if !present || dup || val == "" {
+		return domain.LiveSession{}, false, false, nil
+	}
+	return h.Sessions.Introspect(ctx, val)
+}
+
+func (h *Handler) requireBrowserSession(ctx context.Context, r *http.Request) callerResult {
+	sess, known, live, err := h.readSession(ctx, r)
+	if err != nil {
+		return callerResult{err: err}
+	}
+	if !live {
+		val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
+		return callerResult{
+			proxyUnknown: present && !dup && val != "" && !known,
+			err:          idpcrypto.AuthInvalidCredentials("session required"),
+		}
+	}
+	return callerResult{session: &sess, account: &sess.Account}
+}
+
+// requireAdmin implements AdminCaller.require (or requireConfiguring when allowConfiguring is true).
+func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfiguring bool) callerResult {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		sess, known, live, err := h.readSession(ctx, r)
+		if err != nil {
+			return callerResult{err: err}
+		}
+		if !live {
+			val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), SessionCookieName)
+			return callerResult{
+				proxyUnknown: present && !dup && val != "" && !known,
+				err:          idpcrypto.AuthInvalidCredentials("session required"),
+			}
+		}
+		if !sess.Account.HasRole(idpcrypto.RoleAdmin) {
+			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
+		}
+		return callerResult{session: &sess, account: &sess.Account}
+	}
+
+	if _, _, present, _ := parseBasicHeader(auth); present {
+		return h.requireStaticSystem(ctx, r)
+	}
+
+	if tok, ok := parseBearerHeader(auth); ok {
+		if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
+			if !allowConfiguring {
+				return callerResult{err: idpcrypto.AccessDenied("commissioned token cannot access admin endpoint")}
+			}
+			// Opaque token for configuring endpoint: check qits:desk-admin
+			rec, found, err := h.CommissionedTokens.Introspect(ctx, tok)
+			if err != nil {
+				return callerResult{err: err}
+			}
+			if !found {
+				return callerResult{proxyUnknown: true, err: idpcrypto.InvalidToken("invalid bearer token")}
+			}
+			roles := idpcrypto.CommissionRoles(rec.ContextKind)
+			for _, role := range roles {
+				if role == idpcrypto.RoleDeskAdmin || role == idpcrypto.RoleSystem {
+					return callerResult{opaqueToken: &rec}
+				}
+			}
+			return callerResult{err: idpcrypto.AccessDenied("qits:admin, qits:desk-admin, or qits:system required")}
+		}
+		claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+		if err != nil {
+			return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+		}
+		groups := claimStringSlice(claims["groups"])
+		if allowConfiguring {
+			if containsStr(groups, idpcrypto.RoleDeskAdmin) || containsStr(groups, idpcrypto.RoleSystem) {
+				return callerResult{jwtClaims: claims}
+			}
+		}
+		if !containsStr(groups, idpcrypto.RoleAdmin) {
+			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
+		}
+		sub, _ := claims["sub"].(string)
+		uid, err := uuid.Parse(sub)
+		if err != nil {
+			return callerResult{err: idpcrypto.AccessDenied("person qits:admin bearer required")}
+		}
+		acct, found, err := h.Users.ByID(ctx, uid)
+		if err != nil {
+			return callerResult{err: err}
+		}
+		if !found {
+			return callerResult{proxyUnknown: true, err: idpcrypto.AccessDenied("user not found")}
+		}
+		if !acct.HasRole(idpcrypto.RoleAdmin) {
+			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
+		}
+		return callerResult{account: &acct, jwtClaims: claims}
+	}
+
+	return callerResult{err: idpcrypto.InvalidClient("unsupported authorization scheme")}
+}
+
+// requireServiceClientReader implements IdpServiceClientsController.requireReader.
+func (h *Handler) requireServiceClientReader(ctx context.Context, r *http.Request) callerResult {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		return h.requireAdmin(ctx, r, false)
+	}
+	if _, _, present, _ := parseBasicHeader(auth); present {
+		return h.requireStaticSystem(ctx, r)
+	}
+	if tok, ok := parseBearerHeader(auth); ok {
+		allowed := []string{
+			idpcrypto.RoleAgent,
+			idpcrypto.RoleSystem,
+			idpcrypto.RoleAdmin,
+			idpcrypto.RoleAdminAgent,
+			idpcrypto.RoleDeskAdmin,
+		}
+		if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
+			rec, found, err := h.CommissionedTokens.Introspect(ctx, tok)
+			if err != nil {
+				return callerResult{err: err}
+			}
+			if !found {
+				return callerResult{proxyUnknown: true, err: idpcrypto.InvalidToken("invalid bearer token")}
+			}
+			roles := idpcrypto.CommissionRoles(rec.ContextKind)
+			for _, role := range allowed {
+				if containsStr(roles, role) {
+					return callerResult{opaqueToken: &rec}
+				}
+			}
+			return callerResult{err: idpcrypto.AccessDenied("insufficient role")}
+		}
+		claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+		if err != nil {
+			return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+		}
+		groups := claimStringSlice(claims["groups"])
+		for _, role := range allowed {
+			if containsStr(groups, role) {
+				return callerResult{jwtClaims: claims}
+			}
+		}
+		return callerResult{err: idpcrypto.AccessDenied("insufficient role")}
+	}
+	return callerResult{err: idpcrypto.InvalidClient("unsupported authorization scheme")}
+}
+
+// requireSessionOrCLIBearer implements IdpRememberedDevicesController auth.
+func (h *Handler) requireSessionOrCLIBearer(ctx context.Context, r *http.Request) callerResult {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		return h.requireBrowserSession(ctx, r)
+	}
+	tok, ok := parseBearerHeader(auth)
+	if !ok {
+		return callerResult{err: idpcrypto.AccessDenied("bearer or browser session required")}
+	}
+	if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
+		return callerResult{err: idpcrypto.AccessDenied("commissioned token cannot access remembered devices")}
+	}
+	claims, kidKnown, err := h.Keys.VerifyJWT(ctx, tok)
+	if err != nil {
+		return callerResult{proxyUnknown: !kidKnown, err: idpcrypto.InvalidToken("invalid bearer token")}
+	}
+	credType, _ := claims["credential_type"].(string)
+	if credType != "cli" {
+		return callerResult{err: idpcrypto.AccessDenied("cli credential required")}
+	}
+	sub, _ := claims["sub"].(string)
+	uid, err := uuid.Parse(sub)
+	if err != nil {
+		return callerResult{err: idpcrypto.AccessDenied("invalid user subject")}
+	}
+	acct, found, err := h.Users.ByID(ctx, uid)
+	if err != nil {
+		return callerResult{err: err}
+	}
+	if !found {
+		return callerResult{proxyUnknown: true, err: idpcrypto.AccessDenied("user not found")}
+	}
+	return callerResult{account: &acct, jwtClaims: claims}
+}
+
+func claimStringSlice(v any) []string {
+	switch s := v.(type) {
+	case []string:
+		return s
+	case []any:
+		out := make([]string, 0, len(s))
+		for _, item := range s {
+			if str, ok := item.(string); ok {
+				out = append(out, str)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func containsStr(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}

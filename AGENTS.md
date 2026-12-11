@@ -1,0 +1,16 @@
+# qits-idp-goservice
+
+Go service replacing native Quarkus `qits-idp-service` (ticket `qits-3710`).
+
+## Invariants
+
+- **Database**: Owns its own Postgres database (`qits_idp_goservice`) with 4-digit migrations (`migrations/V0001__init.sql`) and `sqlc` on `pgx/v5`. Never reuse the Java Flyway table directly.
+- **Cryptographic wire & DB compatibility**:
+  - Signing keys: RSA PKCS#8 PEM (`PRIVATE KEY`) and X.509 SPKI PEM (`PUBLIC KEY`), RS256.
+  - Passwords: `bcrypt:$2a$10$...` (cost 10).
+  - Secrets/tokens/codes/sessions: `sha-256:<unpadded base64url SHA-256>`.
+  - WebAuthn credentials: `credential_id` unpadded base64url, `public_key` X.509 SPKI DER bytes, `public_key_algorithm` signed COSE algorithm ID (`-7`, `-257`, `-8`, `-35`, `-36`).
+- **Self-issued outbound tokens**: Uses an in-process `TokenSource` (`domain.NewSelfTokenSource`) for telemetry, `tlscert`, and `eventstream` so there is no loopback HTTP self-call and no self-pact.
+- **Anonymous surface readiness**: `/idp/q/health/ready` performs real anonymous loopback GETs to `/idp/.well-known/openid-configuration` and `/idp/jwks`; both must answer 200.
+- **Protocol-prefix isolation**: `/idp/api`, `/idp/q`, `/idp/.well-known`, `/idp/token`, `/idp/jwks`, and `/idp/authorize` never fall back to `index.html`.
+- **Contracts**: Verify with `go test -race ./internal/contracts` (OpenAPI, all deployed consumer pacts for `qits-idp-service`, 94 golden masters, own pacts for `qits-certificates-service` and `qits-events-service`, call guard, entity diagram, entity exposure).

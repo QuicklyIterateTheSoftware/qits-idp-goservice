@@ -1,0 +1,657 @@
+{
+  "formatVersion": 2,
+  "application": "qits-idp-goservice",
+  "entities": [
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpAdoption",
+      "table": "idp_adoption",
+      "marking": "technical",
+      "reason": "One-row marker that environment client adoption has run",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpAuthorizationCode",
+      "table": "idp_authorization_code",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "authorize",
+          "method": "GET",
+          "path": "/idp/authorize",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpClient",
+      "table": "idp_client",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "commissionClient",
+          "method": "POST",
+          "path": "/idp/api/clients",
+          "dto": "CommissionResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "decommissionClient",
+          "method": "DELETE",
+          "path": "/idp/api/clients/{clientId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listClients",
+          "method": "GET",
+          "path": "/idp/api/clients",
+          "dto": "CommissionView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "replaceClientGitRefs",
+          "method": "PUT",
+          "path": "/idp/api/clients/{clientId}/git-refs",
+          "dto": "CommissionView",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpDevice",
+      "table": "idp_device",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "listRememberedDevices",
+          "method": "GET",
+          "path": "/idp/api/remembered-devices",
+          "dto": "RememberedDevice",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "logout",
+          "method": "POST",
+          "path": "/idp/api/auth/logout",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resume",
+          "method": "POST",
+          "path": "/idp/api/auth/resume",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "revokeRememberedDevice",
+          "method": "DELETE",
+          "path": "/idp/api/remembered-devices/{id}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpDeviceSecret",
+      "table": "idp_device_secret",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "logout",
+          "method": "POST",
+          "path": "/idp/api/auth/logout",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resume",
+          "method": "POST",
+          "path": "/idp/api/auth/resume",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpRegisterToken",
+      "table": "idp_register_token",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "getRegisterOptions",
+          "method": "POST",
+          "path": "/idp/api/auth/register-options",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "mintRegisterToken",
+          "method": "POST",
+          "path": "/idp/api/register-tokens",
+          "dto": "MintResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "dto": "RegisteredView",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpSeed",
+      "table": "idp_seed",
+      "marking": "technical",
+      "reason": "One-row marker that first-boot seed client creation has run",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpServiceClient",
+      "table": "idp_service_client",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "collectServiceClients",
+          "method": "POST",
+          "path": "/idp/api/gc/service-clients",
+          "dto": "CollectReport",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "createServiceClient",
+          "method": "POST",
+          "path": "/idp/api/service-clients",
+          "dto": "CreatedResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "deleteServiceClient",
+          "method": "DELETE",
+          "path": "/idp/api/service-clients/{clientId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getServiceClient",
+          "method": "GET",
+          "path": "/idp/api/service-clients/{clientId}",
+          "dto": "ServiceClientView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listServiceClients",
+          "method": "GET",
+          "path": "/idp/api/service-clients",
+          "dto": "ServiceClientView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "rotateServiceClientSecret",
+          "method": "POST",
+          "path": "/idp/api/service-clients/{clientId}/secret",
+          "dto": "RotatedResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpSession",
+      "table": "idp_session",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "authorize",
+          "method": "GET",
+          "path": "/idp/authorize",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "introspectSession",
+          "method": "POST",
+          "path": "/idp/api/sessions/introspect",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "logout",
+          "method": "POST",
+          "path": "/idp/api/auth/logout",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "dto": "RegisteredView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resume",
+          "method": "POST",
+          "path": "/idp/api/auth/resume",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpSigningKey",
+      "table": "idp_signing_key",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "getJwks",
+          "method": "GET",
+          "path": "/idp/jwks",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getOpenIdConfiguration",
+          "method": "GET",
+          "path": "/idp/.well-known/openid-configuration",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpToken",
+      "table": "idp_token",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "commissionToken",
+          "method": "POST",
+          "path": "/idp/api/tokens",
+          "dto": "CommissionResponse1",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "deleteToken",
+          "method": "DELETE",
+          "path": "/idp/api/tokens/{tokenId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "introspectToken",
+          "method": "POST",
+          "path": "/idp/api/tokens/introspect",
+          "dto": "IntrospectionResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listTokens",
+          "method": "GET",
+          "path": "/idp/api/tokens",
+          "dto": "TokenView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "replaceTokenGitRefs",
+          "method": "PUT",
+          "path": "/idp/api/tokens/{tokenId}/git-refs",
+          "dto": "TokenView",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpUser",
+      "table": "idp_user",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "deleteUser",
+          "method": "DELETE",
+          "path": "/idp/api/users/{username}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listUserSubjects",
+          "method": "GET",
+          "path": "/idp/api/user-subjects",
+          "dto": "SubjectView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "listUsers",
+          "method": "GET",
+          "path": "/idp/api/users",
+          "dto": "UserView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "dto": "RegisteredView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setPassword",
+          "method": "POST",
+          "path": "/idp/api/auth/password",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpUserRole",
+      "table": "idp_user_role",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "introspectSession",
+          "method": "POST",
+          "path": "/idp/api/sessions/introspect",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listUsers",
+          "method": "GET",
+          "path": "/idp/api/users",
+          "dto": "UserView",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "dto": "RegisteredView",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpWebauthnCredential",
+      "table": "idp_webauthn_credential",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "deletePasskey",
+          "method": "DELETE",
+          "path": "/idp/api/passkeys/{credentialId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getLoginOptions",
+          "method": "POST",
+          "path": "/idp/api/auth/login-options",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getRegisterOptions",
+          "method": "POST",
+          "path": "/idp/api/auth/register-options",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listPasskeys",
+          "method": "GET",
+          "path": "/idp/api/passkeys",
+          "dto": "Passkey",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "login",
+          "method": "POST",
+          "path": "/idp/api/auth/login",
+          "dto": "SessionView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "dto": "RegisteredView",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpWorkstationRefreshToken",
+      "table": "idp_workstation_refresh_token",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "issueToken",
+          "method": "POST",
+          "path": "/idp/token",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listDevices",
+          "method": "GET",
+          "path": "/idp/api/devices",
+          "dto": "Device",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "listWorkstations",
+          "method": "GET",
+          "path": "/idp/api/workstations",
+          "dto": "Device",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "revokeDevice",
+          "method": "DELETE",
+          "path": "/idp/api/devices/{familyId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "revokeWorkstation",
+          "method": "DELETE",
+          "path": "/idp/api/workstations/{familyId}",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        }
+      ]
+    }
+  ]
+}

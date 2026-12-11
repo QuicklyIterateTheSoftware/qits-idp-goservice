@@ -1,0 +1,7 @@
+.git
+.qits-reports
+.sbom
+webui/node_modules
+webui/.git
+webui/src
+webui/public
