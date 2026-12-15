@@ -625,6 +625,9 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		"a ci run's token being commissioned without a Git scope": func(_ map[string]any) stateResult {
 			return s.commissioning("runId", uuid.New().String())
 		},
+		"a release checkout's read token being commissioned": func(_ map[string]any) stateResult {
+			return s.commissioning("contextId", stateReleaseCtxID, "projectId", uuid.New().String(), "repositoryId", uuid.New().String())
+		},
 		"a release step's token being commissioned to read one repository": func(_ map[string]any) stateResult {
 			return s.commissioning("contextId", stateReleaseCtxID, "projectId", uuid.New().String(), "repositoryId", uuid.New().String())
 		},

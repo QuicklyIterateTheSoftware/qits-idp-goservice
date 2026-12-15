@@ -526,6 +526,10 @@ func (d *DynamicClients) Commission(
 	if !idpcrypto.ValidContextKind(contextKind) {
 		return CommissionedClientRecord{}, idpcrypto.InvalidRequest("invalid contextKind")
 	}
+	if contextKind == idpcrypto.ContextKindRepoRead {
+		// A client never ends; a repo-read credential must (qits-3509).
+		return CommissionedClientRecord{}, idpcrypto.InvalidRequest("repo-read is commissioned as a token, never as a client")
+	}
 	if contextID == "" || len(contextID) > idpcrypto.MaxContextIDLength {
 		return CommissionedClientRecord{}, idpcrypto.InvalidRequest("invalid contextId")
 	}

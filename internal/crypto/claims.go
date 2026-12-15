@@ -18,6 +18,7 @@ const (
 	RoleTargetRunner     = "qits:target-runner"
 	RoleTargetRunnerReg  = "qits:target-runner-registration"
 	RoleGitExternal      = "qits:git:external"
+	RoleGitRead          = "qits:git:read"
 	SelfRolePrefix       = "clients/"
 	DynamicClientPrefix  = "dyn-"
 	TokenSubjectPrefix   = "tok-"
@@ -29,6 +30,42 @@ const (
 	MaxSlugLength        = 24
 	MaxDeviceLabelLength = 200
 )
+
+// ContextKindRepoRead is a token that may read one repository and do
+// nothing else (qits-3509). Its only role is RoleGitRead, which the githost
+// admits on info/refs and upload-pack of the repository the token's project
+// and repository claims name, and which no other door admits; it states exactly
+// the project and repository claims, it pushes nothing, and it always ends,
+// at most RepoReadMaxExpiresInSeconds after it is commissioned. A release
+// checkout fetches with one.
+const ContextKindRepoRead = "repo-read"
+
+// RepoReadMaxExpiresInSeconds is the longest a repo-read token lives (2 h).
+const RepoReadMaxExpiresInSeconds int64 = 7200
+
+var reRepositoryID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// ValidateRepoRead checks what a repo-read commission must state on top of
+// the checks every commission gets (claims already validated): exactly the
+// project and repository claims, the repository a githost repositoryId (a
+// UUID); no git ref (it pushes nothing, so the answer is the empty list);
+// and an expiresIn of at most RepoReadMaxExpiresInSeconds (and maxExpiresIn).
+func ValidateRepoRead(claims map[string]string, gitRefs []string, expiresIn *int64, maxExpiresIn int64) ([]string, error) {
+	if claims["project"] == "" || claims["repository"] == "" || len(claims) != 2 {
+		return nil, InvalidRequest("a repo-read token states exactly the project and repository claims")
+	}
+	if !reRepositoryID.MatchString(claims["repository"]) {
+		return nil, InvalidRequest("a repo-read token's repository claim is a repository id")
+	}
+	if len(gitRefs) > 0 {
+		return nil, InvalidRequest("a repo-read token pushes nothing: gitRefs must be empty")
+	}
+	limit := min(RepoReadMaxExpiresInSeconds, maxExpiresIn)
+	if expiresIn == nil || *expiresIn < 1 || *expiresIn > limit {
+		return nil, InvalidRequest(fmt.Sprintf("a repo-read token needs an expiresIn of 1 to %d seconds", limit))
+	}
+	return []string{}, nil
+}
 
 // GrantableClaimNames is the exact ordered list of claims a commission may state.
 var GrantableClaimNames = []string{
@@ -122,6 +159,8 @@ func CommissionRoles(contextKind string) []string {
 		return []string{RoleAgent, RoleDesk, RoleDeskAdmin}
 	case "ci-run", "bootstrap-publish":
 		return []string{RoleCIRun}
+	case ContextKindRepoRead:
+		return []string{RoleGitRead}
 	case "target-runner":
 		return []string{RoleTargetRunner}
 	case "target-runner-registration":

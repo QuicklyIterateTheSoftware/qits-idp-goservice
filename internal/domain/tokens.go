@@ -69,6 +69,11 @@ func (c *CommissionedTokens) Commission(
 	if err != nil {
 		return CommissionedTokenRecord{}, err
 	}
+	if contextKind == idpcrypto.ContextKindRepoRead {
+		if validRefs, err = idpcrypto.ValidateRepoRead(validClaims, validRefs, expiresIn, c.cfg.TokenMaxExpiresInSeconds); err != nil {
+			return CommissionedTokenRecord{}, err
+		}
+	}
 	var expiresAt pgtype.Timestamptz
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	if expiresIn != nil {
@@ -241,6 +246,11 @@ func (c *CommissionedTokens) ReplaceGitRefs(ctx context.Context, owner string, t
 	validRefs, err := idpcrypto.ValidateGitRefs(gitRefs)
 	if err != nil {
 		return CommissionedTokenRecord{}, err
+	}
+	// A repo-read token pushes nothing, for its whole life.
+	if existing, err := store.New(c.pool).GetCommissionedTokenByID(ctx, toPGUUID(tokenID)); err == nil &&
+		existing.Owner == owner && existing.ContextKind == idpcrypto.ContextKindRepoRead && len(validRefs) > 0 {
+		return CommissionedTokenRecord{}, idpcrypto.InvalidRequest("a repo-read token pushes nothing: gitRefs must be empty")
 	}
 	row, err := store.New(c.pool).UpdateCommissionedTokenGitRefs(ctx, store.UpdateCommissionedTokenGitRefsParams{
 		ID:      toPGUUID(tokenID),

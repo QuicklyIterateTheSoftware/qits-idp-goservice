@@ -1084,6 +1084,56 @@
       ]
     },
     {
+      "name": "a release checkout's read token being commissioned",
+      "slug": "a-release-checkout-s-read-token-being-commissioned",
+      "params": {
+        "authorization": "Basic dGVzdC1icm9hZDp0ZXN0LWJyb2FkLXNlY3JldA==",
+        "callerClientId": "test-broad",
+        "contextId": "rel-qits-idp-service-rr-268-step-9-1",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "commissionToken",
+          "method": "POST",
+          "path": "/idp/api/tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "contextKind": "repo-read",
+            "contextId": "{contextId}",
+            "claims": {
+              "project": "{projectId}",
+              "repository": "{repositoryId}"
+            },
+            "expiresIn": 3600
+          },
+          "status": 201,
+          "file": "a-release-checkout-s-read-token-being-commissioned/commissionToken.json",
+          "frozen": {
+            "ids": [
+              "$.tokenId",
+              "$.claims.project",
+              "$.claims.repository"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.expiresAt"
+            ],
+            "strings": [
+              "$.token",
+              "$.subject"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a release step's token being commissioned to expire",
       "slug": "a-release-step-s-token-being-commissioned-to-expire",
       "params": {

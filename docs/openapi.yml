@@ -59,6 +59,12 @@ components:
       properties:
         contextKind:
           type: string
+          description: >-
+            The token's kind, which fixes its roles. repo-read (qits-3509) may
+            only fetch one repository: its one role is qits:git:read, it states
+            exactly the project and repository claims (the repository a githost
+            repositoryId), its gitRefs are empty and its expiresIn is required,
+            at most 7200.
         contextId:
           type: string
         claims:
@@ -72,6 +78,10 @@ components:
         expiresIn:
           type: integer
           format: int64
+          description: >-
+            Seconds the token lives; omitted, it lives until deleted. At most
+            qits.idp.token-max-expires-in-seconds, and 7200 for repo-read, which
+            requires it.
     CommissionResponse:
       type: object
       properties:
