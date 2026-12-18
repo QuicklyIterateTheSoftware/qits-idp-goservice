@@ -4,11 +4,25 @@ Go implementation of the qits platform identity provider (`qits-idp`), replacing
 
 ## Responsibilities
 
-- OIDC discovery (`GET /idp/.well-known/openid-configuration`), JWKS (`GET /idp/jwks`), RS256 signing keys, `/idp/authorize` (PKCE S256 for `qits-git-workstation`, `qits-cli`, `qits-landing-dev`, `qits-spa`), and `/idp/token` (`client_credentials`, `authorization_code`, rotating `refresh_token`, RFC 8693 `token-exchange`).
+- OIDC discovery (`GET /idp/.well-known/openid-configuration`), JWKS (`GET /idp/jwks`), RS256 signing keys, `/idp/authorize` (PKCE S256 for the public clients below), and `/idp/token` (`client_credentials`, `authorization_code`, rotating `refresh_token`, RFC 8693 `token-exchange`).
 - Service clients (`/idp/api/service-clients`), commissioned clients (`/idp/api/clients`), opaque `qits_tok_*` commissioned tokens (`/idp/api/tokens`, `/idp/api/tokens/introspect`), session introspection (`/idp/api/sessions/introspect`), and unclaimed service client GC (`/idp/api/gc/service-clients`).
 - User accounts (`/idp/api/users`, `/idp/api/user-subjects`, `UserDeleted` eventstream publish), invite/register tokens (`/idp/api/register-tokens`), passwords (`bcrypt:$2a$10$...`), WebAuthn passkeys (X.509 SPKI DER + COSE alg ID), opaque `qits-session` cookies, remembered devices (`__Host-qits-device`), and workstation refresh-token families.
 - Serves `qits-idp-frontend` at `/idp/` with strict protocol-prefix isolation and `StaticCacheControl` headers.
 - Direct ingress TLS on `:443` with in-memory certificate reload (`tlscert.Holder`), plain HTTP on `:8080`, and `AnonymousSurfaceReadiness` on `/idp/q/health/ready`.
+
+## Public clients
+
+Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reused one revokes its whole family.
+
+| Client (env override) | Kind | `redirect_uri` | Refresh family lifetime | `peer_id` |
+|---|---|---|---|---|
+| `qits-git-workstation` (`QITS_IDP_WORKSTATION_CLIENT_ID`) | `workstation` | `http://127.0.0.1:<port>/<path>` or `[::1]` | `QITS_IDP_WORKSTATION_REFRESH_TOKEN_TTL` (720h) per rotation | refused |
+| `qits-cli` (`QITS_IDP_CLI_CLIENT_ID`) | `cli` | loopback with port, or `/idp/connect/cli` | same | refused |
+| `qits-landing-dev` (`QITS_IDP_DEV_SPA_CLIENT_ID`) | `dev_spa` | `http://localhost:<port>/auth/callback` (or loopback IP) | same | refused |
+| `qits-spa` (`QITS_IDP_SPA_CLIENT_ID`) | `spa` | `https://<platform host>/auth/callback` | same | refused |
+| `qits-android` (`QITS_IDP_ANDROID_CLIENT_ID`) | `android` | exactly `http://127.0.0.1/qits-android/callback` (no port) | the remembered device's: `QITS_IDP_DEVICE_IDLE_TTL` (720h) after the last rotation, never past `QITS_IDP_DEVICE_ABSOLUTE_TTL` (2160h) after first issue | required (UUID) |
+
+`qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
 ## Cutover Proxy (`QITS_IDP_JAVA_ORIGIN`)
 

@@ -298,11 +298,11 @@ UPDATE idp_device_secret SET superseded_at = $2 WHERE token_hash = $1;
 
 -- Authorization codes
 -- name: InsertAuthorizationCode :exec
-INSERT INTO idp_authorization_code (id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL);
+INSERT INTO idp_authorization_code (id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at, peer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9);
 
 -- name: GetAuthorizationCodeByHashForUpdate :one
-SELECT id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at
+SELECT id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at, peer_id
 FROM idp_authorization_code
 WHERE code_hash = $1
 FOR UPDATE;
@@ -315,11 +315,11 @@ DELETE FROM idp_authorization_code WHERE user_id = $1;
 
 -- Workstation / public-client refresh tokens
 -- name: InsertRefreshToken :exec
-INSERT INTO idp_workstation_refresh_token (id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL);
+INSERT INTO idp_workstation_refresh_token (id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9);
 
 -- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE token_hash = $1
 FOR UPDATE;
@@ -333,14 +333,19 @@ SET revoked_at = $2
 WHERE family_id = $1 AND revoked_at IS NULL;
 
 -- name: ListRefreshTokensByUser :many
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE user_id = $1;
 
 -- name: ListRefreshTokensByFamilyAndUser :many
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE family_id = $1 AND user_id = $2;
+
+-- name: ListRefreshFamiliesByPeer :many
+SELECT DISTINCT family_id, user_id
+FROM idp_workstation_refresh_token
+WHERE peer_id = $1 AND revoked_at IS NULL;
 
 -- name: DeleteRefreshTokensByUser :exec
 DELETE FROM idp_workstation_refresh_token WHERE user_id = $1;

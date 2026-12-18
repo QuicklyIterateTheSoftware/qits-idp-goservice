@@ -19,6 +19,7 @@ erDiagram
     timestamptz consumed_at
     timestamptz created_at "not null"
     timestamptz expires_at "not null"
+    uuid peer_id
     varchar redirect_uri "not null, length 2048"
     uuid user_id FK "not null"
   }
@@ -135,10 +136,12 @@ erDiagram
   %% idp_workstation_refresh_token: qits.wohlben.eu/qits-idp-goservice/internal/store.IdpWorkstationRefreshToken (service)
   idp_workstation_refresh_token {
     uuid id PK "not null"
+    timestamptz absolute_expires_at
     varchar client_id "not null, length 255"
     timestamptz created_at "not null"
     timestamptz expires_at "not null"
     uuid family_id "not null"
+    uuid peer_id
     timestamptz revoked_at
     varchar token_hash UK "not null, length 255"
     timestamptz used_at

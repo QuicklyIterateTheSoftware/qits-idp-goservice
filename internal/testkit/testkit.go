@@ -172,6 +172,12 @@ func Start(t testing.TB, opts Options) *Env {
 			CodeTTL:        2 * time.Minute,
 			AccessTokenTTL: 900 * time.Second,
 		},
+		AndroidClient: config.PublicClient{
+			ID:             "qits-android",
+			Kind:           config.PublicClientAndroid,
+			CodeTTL:        5 * time.Minute,
+			AccessTokenTTL: 900 * time.Second,
+		},
 		WebAuthnRPName:      "qits platform",
 		ChallengeCookieName: "_quarkus_webauthn_challenge",
 		AdoptClientIDs:      adoptIDs,

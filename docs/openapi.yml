@@ -184,6 +184,9 @@ components:
           $ref: "#/components/schemas/Instant"
         revokedAt:
           $ref: "#/components/schemas/Instant"
+        peerId:
+          description: "The qits-network-access peer a qits-android session is bound to; null for every other client."
+          $ref: "#/components/schemas/UUID"
     GitRefsRequest:
       type: object
       properties:
@@ -1117,6 +1120,11 @@ paths:
         in: query
         schema:
           type: string
+      - name: peer_id
+        in: query
+        description: "The qits-network-access peer the phone enrolled as. Required for qits-android (whose only redirect_uri is http://127.0.0.1/qits-android/callback), refused with 400 for every other client."
+        schema:
+          $ref: "#/components/schemas/UUID"
       - name: redirect_uri
         in: query
         schema:

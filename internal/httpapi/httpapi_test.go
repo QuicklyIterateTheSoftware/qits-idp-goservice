@@ -218,7 +218,7 @@ func TestWorkstationPKCEAndRefreshReplayFamilyRevocation(t *testing.T) {
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
-	code, err := env.Workstations.Authorize(ctx, env.Cfg.CLIClient, reg.Account.UserID, "http://127.0.0.1:9999/cb", challenge)
+	code, err := env.Workstations.Authorize(ctx, env.Cfg.CLIClient, reg.Account.UserID, "http://127.0.0.1:9999/cb", challenge, nil)
 	if err != nil {
 		t.Fatalf("authorize: %v", err)
 	}

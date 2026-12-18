@@ -568,6 +568,8 @@ type oauthDeviceView struct {
 	CreatedAt string  `json:"createdAt"`
 	ExpiresAt string  `json:"expiresAt"`
 	RevokedAt *string `json:"revokedAt"`
+	// PeerID is the network-access peer a qits-android session is bound to; null for every other client.
+	PeerID *string `json:"peerId"`
 }
 
 func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
@@ -588,6 +590,11 @@ func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 			s := formatInstant(*d.RevokedAt)
 			rev = &s
 		}
+		var peer *string
+		if d.PeerID != nil {
+			p := d.PeerID.String()
+			peer = &p
+		}
 		out = append(out, oauthDeviceView{
 			ID:        d.ID.String(),
 			ClientID:  d.ClientID,
@@ -595,6 +602,7 @@ func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: formatInstant(d.CreatedAt),
 			ExpiresAt: formatInstant(d.ExpiresAt),
 			RevokedAt: rev,
+			PeerID:    peer,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -517,6 +517,8 @@ type DeviceFamilyView struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	RevokedAt *time.Time
+	// PeerID is the network-access peer a qits-android family is bound to; nil for every other client.
+	PeerID *uuid.UUID
 }
 
 // WorkstationCredentials manages PKCE authorization codes and rotating refresh-token families.
@@ -530,9 +532,19 @@ func NewWorkstationCredentials(pool *db.Pool, cfg config.Config, users *Users) *
 	return &WorkstationCredentials{pool: pool, cfg: cfg, users: users}
 }
 
-func (w *WorkstationCredentials) Authorize(ctx context.Context, pc config.PublicClient, userID uuid.UUID, redirectURI, codeChallenge string) (string, error) {
+// Authorize issues a PKCE authorization code. peerID binds the code (and the
+// refresh family it is exchanged for) to a network-access peer: it is required
+// for the qits-android client and refused for every other one.
+func (w *WorkstationCredentials) Authorize(ctx context.Context, pc config.PublicClient, userID uuid.UUID, redirectURI, codeChallenge string, peerID *uuid.UUID) (string, error) {
 	if !idpcrypto.ValidCodeChallenge(codeChallenge) {
 		return "", idpcrypto.InvalidRequest("invalid code_challenge")
+	}
+	if err := CheckPeerBinding(pc, peerID); err != nil {
+		return "", err
+	}
+	var pgPeer pgtype.UUID
+	if peerID != nil {
+		pgPeer = toPGUUID(*peerID)
 	}
 	rawCode, err := idpcrypto.RandomCredential()
 	if err != nil {
@@ -548,11 +560,46 @@ func (w *WorkstationCredentials) Authorize(ctx context.Context, pc config.Public
 		CodeChallenge: codeChallenge,
 		CreatedAt:     pgtype.Timestamptz{Time: now, Valid: true},
 		ExpiresAt:     pgtype.Timestamptz{Time: now.Add(pc.CodeTTL), Valid: true},
+		PeerID:        pgPeer,
 	})
 	if err != nil {
 		return "", err
 	}
 	return rawCode, nil
+}
+
+// CheckPeerBinding answers whether peerID suits pc: the qits-android client
+// must name the peer the phone enrolled as, every other client must not.
+func CheckPeerBinding(pc config.PublicClient, peerID *uuid.UUID) error {
+	if pc.Kind == config.PublicClientAndroid {
+		if peerID == nil || *peerID == uuid.Nil {
+			return idpcrypto.InvalidRequest("peer_id is required for " + pc.ID)
+		}
+		return nil
+	}
+	if peerID != nil {
+		return idpcrypto.InvalidRequest("peer_id is not accepted for " + pc.ID)
+	}
+	return nil
+}
+
+// familyExpiry is when a refresh token issued at now expires, and the family's
+// absolute expiry (invalid when the family has none). A qits-android family
+// lives like a remembered browser device: DeviceIdleTTL after its last
+// rotation, and never past DeviceAbsoluteTTL after its first issue. Every
+// other family gets RefreshTokenTTL per rotation and no absolute bound.
+func (w *WorkstationCredentials) familyExpiry(pc config.PublicClient, now time.Time, absolute pgtype.Timestamptz) (time.Time, pgtype.Timestamptz) {
+	if pc.Kind != config.PublicClientAndroid {
+		return now.Add(w.cfg.RefreshTokenTTL), pgtype.Timestamptz{}
+	}
+	if !absolute.Valid {
+		absolute = pgtype.Timestamptz{Time: now.Add(w.cfg.DeviceAbsoluteTTL), Valid: true}
+	}
+	exp := now.Add(w.cfg.DeviceIdleTTL)
+	if exp.After(absolute.Time) {
+		exp = absolute.Time
+	}
+	return exp, absolute
 }
 
 // ExchangeCode validates and consumes an authorization code and creates a new refresh token family.
@@ -594,15 +641,17 @@ func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.Pub
 		return RefreshGrant{}, true, err
 	}
 	familyID := newUUID()
-	refreshExp := now.Add(w.cfg.RefreshTokenTTL)
+	refreshExp, absolute := w.familyExpiry(pc, now, pgtype.Timestamptz{})
 	if err := q.InsertRefreshToken(ctx, store.InsertRefreshTokenParams{
-		ID:        toPGUUID(newUUID()),
-		FamilyID:  toPGUUID(familyID),
-		ClientID:  pc.ID,
-		TokenHash: idpcrypto.HashSecret(rawRefresh),
-		UserID:    row.UserID,
-		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt: pgtype.Timestamptz{Time: refreshExp, Valid: true},
+		ID:                toPGUUID(newUUID()),
+		FamilyID:          toPGUUID(familyID),
+		ClientID:          pc.ID,
+		TokenHash:         idpcrypto.HashSecret(rawRefresh),
+		UserID:            row.UserID,
+		CreatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
+		ExpiresAt:         pgtype.Timestamptz{Time: refreshExp, Valid: true},
+		AbsoluteExpiresAt: absolute,
+		PeerID:            row.PeerID,
 	}); err != nil {
 		return RefreshGrant{}, true, err
 	}
@@ -613,7 +662,7 @@ func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.Pub
 	return RefreshGrant{
 		UserID:           fromPGUUID(row.UserID),
 		RefreshToken:     rawRefresh,
-		RefreshExpiresIn: int64(w.cfg.RefreshTokenTTL.Seconds()),
+		RefreshExpiresIn: int64(refreshExp.Sub(now).Seconds()),
 	}, true, nil
 }
 
@@ -645,7 +694,8 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 			return RefreshGrant{}, true, idpcrypto.InvalidGrant("invalid refresh token")
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		if row.UsedAt.Valid || row.RevokedAt.Valid || !row.ExpiresAt.Time.After(now) {
+		if row.UsedAt.Valid || row.RevokedAt.Valid || !row.ExpiresAt.Time.After(now) ||
+			(row.AbsoluteExpiresAt.Valid && !row.AbsoluteExpiresAt.Time.After(now)) {
 			fid := fromPGUUID(row.FamilyID)
 			replayFamily = &fid
 			return RefreshGrant{}, true, nil
@@ -662,15 +712,17 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 		if err != nil {
 			return RefreshGrant{}, true, err
 		}
-		refreshExp := now.Add(w.cfg.RefreshTokenTTL)
+		refreshExp, absolute := w.familyExpiry(pc, now, row.AbsoluteExpiresAt)
 		if err := q.InsertRefreshToken(ctx, store.InsertRefreshTokenParams{
-			ID:        toPGUUID(newUUID()),
-			FamilyID:  row.FamilyID,
-			ClientID:  pc.ID,
-			TokenHash: idpcrypto.HashSecret(nextRefresh),
-			UserID:    row.UserID,
-			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-			ExpiresAt: pgtype.Timestamptz{Time: refreshExp, Valid: true},
+			ID:                toPGUUID(newUUID()),
+			FamilyID:          row.FamilyID,
+			ClientID:          pc.ID,
+			TokenHash:         idpcrypto.HashSecret(nextRefresh),
+			UserID:            row.UserID,
+			CreatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt:         pgtype.Timestamptz{Time: refreshExp, Valid: true},
+			AbsoluteExpiresAt: absolute,
+			PeerID:            row.PeerID,
 		}); err != nil {
 			return RefreshGrant{}, true, err
 		}
@@ -680,7 +732,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 		return RefreshGrant{
 			UserID:           fromPGUUID(row.UserID),
 			RefreshToken:     nextRefresh,
-			RefreshExpiresIn: int64(w.cfg.RefreshTokenTTL.Seconds()),
+			RefreshExpiresIn: int64(refreshExp.Sub(now).Seconds()),
 		}, true, nil
 	}()
 
@@ -720,6 +772,11 @@ func (w *WorkstationCredentials) List(ctx context.Context, userID uuid.UUID) ([]
 			t := r.RevokedAt.Time.UTC()
 			rev = &t
 		}
+		var peer *uuid.UUID
+		if r.PeerID.Valid {
+			p := fromPGUUID(r.PeerID)
+			peer = &p
+		}
 		out = append(out, DeviceFamilyView{
 			ID:        fid,
 			ClientID:  r.ClientID,
@@ -727,6 +784,7 @@ func (w *WorkstationCredentials) List(ctx context.Context, userID uuid.UUID) ([]
 			CreatedAt: r.CreatedAt.Time.UTC(),
 			ExpiresAt: r.ExpiresAt.Time.UTC(),
 			RevokedAt: rev,
+			PeerID:    peer,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
@@ -750,4 +808,33 @@ func (w *WorkstationCredentials) Revoke(ctx context.Context, userID, familyID uu
 		RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
 	})
 	return true, err
+}
+
+// RevokedFamily names one refresh family RevokeByPeer ended.
+type RevokedFamily struct {
+	FamilyID uuid.UUID
+	UserID   uuid.UUID
+}
+
+// RevokeByPeer revokes every live refresh family bound to peerID, each by the
+// same path as DELETE /idp/api/devices/{familyId} (Revoke). It is what
+// qits-network-access' PeerRevoked means to the idp: the phone that peer was
+// is no longer trusted, so its session ends. Repeating it is harmless.
+func (w *WorkstationCredentials) RevokeByPeer(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
+	rows, err := store.New(w.pool).ListRefreshFamiliesByPeer(ctx, toPGUUID(peerID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RevokedFamily, 0, len(rows))
+	for _, r := range rows {
+		fam := RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)}
+		found, err := w.Revoke(ctx, fam.UserID, fam.FamilyID)
+		if err != nil {
+			return out, err
+		}
+		if found {
+			out = append(out, fam)
+		}
+	}
+	return out, nil
 }

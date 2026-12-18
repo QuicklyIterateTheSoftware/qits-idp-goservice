@@ -30,6 +30,7 @@ const (
 	stateCodeVerifier    = "contract-verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
 	stateRedirectURI     = "http://127.0.0.1:53682/callback"
 	stateCLIPageURI      = "http://dev-qits-idp:8080/idp/connect/cli"
+	statePeerID          = "00000000-0000-4000-8000-0000000000aa"
 	stateRefusedGitRef   = "refs/tags/contract"
 	stateGitRef          = "refs/heads/ticket/contract"
 	stateReleaseAutoRef  = "refs/heads/rel/qits-idp-service-rr-268/auto/openapi"
@@ -450,19 +451,48 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			}}
 		},
 		"an authorization code issued to the CLI": func(stated map[string]any) stateResult {
-			return s.authCodeState(true, stateRedirectURI, stated)
+			return s.authCodeState(s.env.Cfg.CLIClient, stateRedirectURI, stated)
 		},
 		"an authorization code issued to the CLI for the connect page": func(stated map[string]any) stateResult {
-			return s.authCodeState(true, stateCLIPageURI, stated)
+			return s.authCodeState(s.env.Cfg.CLIClient, stateCLIPageURI, stated)
 		},
 		"an authorization code issued to the git client": func(stated map[string]any) stateResult {
-			return s.authCodeState(false, stateRedirectURI, stated)
+			return s.authCodeState(s.env.Cfg.WorkstationClient, stateRedirectURI, stated)
+		},
+		"an authorization code issued to the android app": func(stated map[string]any) stateResult {
+			return s.authCodeState(s.env.Cfg.AndroidClient, config.AndroidRedirectURI, stated)
 		},
 		"a session to refresh": func(stated map[string]any) stateResult {
-			return s.refreshState(true, stated)
+			return s.refreshState(s.env.Cfg.CLIClient, stated)
 		},
 		"a git session to refresh": func(stated map[string]any) stateResult {
-			return s.refreshState(false, stated)
+			return s.refreshState(s.env.Cfg.WorkstationClient, stated)
+		},
+		"an android app session to refresh": func(stated map[string]any) stateResult {
+			return s.refreshState(s.env.Cfg.AndroidClient, stated)
+		},
+		"a signed-in person opening the android app": func(stated map[string]any) stateResult {
+			return s.openingAndroid(stated)
+		},
+		"a signed-in person opening the android app without a peer id": func(stated map[string]any) stateResult {
+			return s.openingAndroid(stated)
+		},
+		"a person signed in on the android app": func(_ map[string]any) stateResult {
+			acct := s.person(true)
+			family := s.signInPublic(s.env.Cfg.AndroidClient, acct.UserID)
+			opened, err := s.env.Sessions.Open(s.ctx(), acct, nil)
+			if err != nil {
+				s.t.Fatalf("open session: %v", err)
+			}
+			return stateResult{
+				params: map[string]string{
+					"sessionToken": opened.Token,
+					"familyId":     family.String(),
+					"peerId":       statePeerID,
+					"userId":       acct.UserID.String(),
+				},
+				uniqueTokens: []string{opened.Token},
+			}
 		},
 		"no session with the given refresh token": func(_ map[string]any) stateResult {
 			return stateResult{params: map[string]string{
@@ -736,12 +766,40 @@ func (s *states) unclaimedServiceClients(withBearer bool) stateResult {
 	return stateResult{params: params, uniqueTokens: unique}
 }
 
-func (s *states) authCodeState(cli bool, fallbackURI string, stated map[string]any) stateResult {
-	pc := s.env.Cfg.WorkstationClient
-	if cli {
-		pc = s.env.Cfg.CLIClient
+// peerFor is the peer a state binds pc's sign-in to: statePeerID for
+// qits-android (or the peerId a pact states), nil for every other client.
+func (s *states) peerFor(pc config.PublicClient, stated map[string]any) *uuid.UUID {
+	if pc.Kind != config.PublicClientAndroid {
+		return nil
 	}
+	raw := statePeerID
+	if v, ok := statedStr(stated, "peerId"); ok {
+		raw = v
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		s.t.Fatalf("stated peerId %q: %v", raw, err)
+	}
+	return &id
+}
+
+func peerParam(params map[string]string, peer *uuid.UUID) map[string]string {
+	if peer != nil {
+		params["peerId"] = peer.String()
+	}
+	return params
+}
+
+func pgPeer(peer *uuid.UUID) pgtype.UUID {
+	if peer == nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: *peer, Valid: true}
+}
+
+func (s *states) authCodeState(pc config.PublicClient, fallbackURI string, stated map[string]any) stateResult {
 	acct := s.person(true)
+	peer := s.peerFor(pc, stated)
 	if code, ok := statedStr(stated, "code"); ok {
 		redir := fallbackURI
 		if v, ok := statedStr(stated, "redirectUri"); ok {
@@ -762,59 +820,67 @@ func (s *states) authCodeState(cli bool, fallbackURI string, stated map[string]a
 			CodeChallenge: s256(verifier),
 			CreatedAt:     pgtype.Timestamptz{Time: now, Valid: true},
 			ExpiresAt:     pgtype.Timestamptz{Time: now.Add(pc.CodeTTL), Valid: true},
+			PeerID:        pgPeer(peer),
 		}); err != nil {
 			s.t.Fatalf("seed stated auth code: %v", err)
 		}
-		return stateResult{params: map[string]string{
+		return stateResult{params: peerParam(map[string]string{
 			"clientId":     pc.ID,
 			"code":         code,
 			"codeVerifier": verifier,
 			"redirectUri":  redir,
-		}}
+		}, peer)}
 	}
-	code, err := s.env.Workstations.Authorize(s.ctx(), pc, acct.UserID, fallbackURI, s256(stateCodeVerifier))
+	code, err := s.env.Workstations.Authorize(s.ctx(), pc, acct.UserID, fallbackURI, s256(stateCodeVerifier), peer)
 	if err != nil {
 		s.t.Fatalf("authorize code: %v", err)
 	}
 	return stateResult{
-		params: map[string]string{
+		params: peerParam(map[string]string{
 			"clientId":     pc.ID,
 			"code":         code,
 			"codeVerifier": stateCodeVerifier,
 			"redirectUri":  fallbackURI,
-		},
+		}, peer),
 		uniqueTokens: []string{code},
 	}
 }
 
-func (s *states) refreshState(cli bool, stated map[string]any) stateResult {
-	pc := s.env.Cfg.WorkstationClient
-	if cli {
-		pc = s.env.Cfg.CLIClient
-	}
+func (s *states) refreshState(pc config.PublicClient, stated map[string]any) stateResult {
 	acct := s.person(true)
+	peer := s.peerFor(pc, stated)
+	redirect := stateRedirectURI
+	if pc.Kind == config.PublicClientAndroid {
+		redirect = config.AndroidRedirectURI
+	}
 	var refreshToken string
 	if rt, ok := statedStr(stated, "refreshToken"); ok {
 		now := time.Now().UTC().Truncate(time.Microsecond)
+		var absolute pgtype.Timestamptz
+		if peer != nil {
+			absolute = pgtype.Timestamptz{Time: now.Add(s.env.Cfg.DeviceAbsoluteTTL), Valid: true}
+		}
 		_, _ = s.env.Pool.Exec(s.ctx(), "DELETE FROM idp_workstation_refresh_token WHERE token_hash = $1", idpcrypto.HashSecret(rt))
 		if err := store.New(s.env.Pool).InsertRefreshToken(s.ctx(), store.InsertRefreshTokenParams{
-			ID:        pgtype.UUID{Bytes: uuid.New(), Valid: true},
-			FamilyID:  pgtype.UUID{Bytes: uuid.New(), Valid: true},
-			ClientID:  pc.ID,
-			TokenHash: idpcrypto.HashSecret(rt),
-			UserID:    pgtype.UUID{Bytes: acct.UserID, Valid: true},
-			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-			ExpiresAt: pgtype.Timestamptz{Time: now.Add(24 * time.Hour), Valid: true},
+			ID:                pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			FamilyID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			ClientID:          pc.ID,
+			TokenHash:         idpcrypto.HashSecret(rt),
+			UserID:            pgtype.UUID{Bytes: acct.UserID, Valid: true},
+			CreatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt:         pgtype.Timestamptz{Time: now.Add(24 * time.Hour), Valid: true},
+			AbsoluteExpiresAt: absolute,
+			PeerID:            pgPeer(peer),
 		}); err != nil {
 			s.t.Fatalf("seed stated refresh token: %v", err)
 		}
 		refreshToken = rt
 	} else {
-		code, err := s.env.Workstations.Authorize(s.ctx(), pc, acct.UserID, stateRedirectURI, s256(stateCodeVerifier))
+		code, err := s.env.Workstations.Authorize(s.ctx(), pc, acct.UserID, redirect, s256(stateCodeVerifier), peer)
 		if err != nil {
 			s.t.Fatalf("authorize: %v", err)
 		}
-		grant, _, err := s.env.Workstations.ExchangeCode(s.ctx(), pc, code, stateRedirectURI, stateCodeVerifier)
+		grant, _, err := s.env.Workstations.ExchangeCode(s.ctx(), pc, code, redirect, stateCodeVerifier)
 		if err != nil {
 			s.t.Fatalf("exchange: %v", err)
 		}
@@ -824,18 +890,42 @@ func (s *states) refreshState(cli bool, stated map[string]any) stateResult {
 		"clientId":     pc.ID,
 		"refreshToken": refreshToken,
 	}
-	if !cli {
+	if pc.Kind == config.PublicClientWorkstation {
 		params["audience"] = stateAudience
 	}
-	return stateResult{params: params, uniqueTokens: []string{refreshToken}}
+	return stateResult{params: peerParam(params, peer), uniqueTokens: []string{refreshToken}}
+}
+
+// openingAndroid is a browser session about to authorize the qits-android
+// client, with every authorize parameter but state.
+func (s *states) openingAndroid(stated map[string]any) stateResult {
+	acct := s.person(true)
+	opened, err := s.env.Sessions.Open(s.ctx(), acct, nil)
+	if err != nil {
+		s.t.Fatalf("open session: %v", err)
+	}
+	return stateResult{
+		params: map[string]string{
+			"sessionToken":  opened.Token,
+			"clientId":      s.env.Cfg.AndroidClient.ID,
+			"redirectUri":   config.AndroidRedirectURI,
+			"codeChallenge": s256(stateCodeVerifier),
+			"peerId":        s.peerFor(s.env.Cfg.AndroidClient, stated).String(),
+		},
+		uniqueTokens: []string{opened.Token},
+	}
 }
 
 func (s *states) signInPublic(pc config.PublicClient, userID uuid.UUID) uuid.UUID {
-	code, err := s.env.Workstations.Authorize(s.ctx(), pc, userID, stateRedirectURI, s256(stateCodeVerifier))
+	redirect := stateRedirectURI
+	if pc.Kind == config.PublicClientAndroid {
+		redirect = config.AndroidRedirectURI
+	}
+	code, err := s.env.Workstations.Authorize(s.ctx(), pc, userID, redirect, s256(stateCodeVerifier), s.peerFor(pc, nil))
 	if err != nil {
 		s.t.Fatalf("authorize: %v", err)
 	}
-	grant, _, err := s.env.Workstations.ExchangeCode(s.ctx(), pc, code, stateRedirectURI, stateCodeVerifier)
+	grant, _, err := s.env.Workstations.ExchangeCode(s.ctx(), pc, code, redirect, stateCodeVerifier)
 	if err != nil {
 		s.t.Fatalf("exchange: %v", err)
 	}

@@ -23,6 +23,7 @@ type IdpAuthorizationCode struct {
 	CreatedAt     pgtype.Timestamptz
 	ExpiresAt     pgtype.Timestamptz
 	ConsumedAt    pgtype.Timestamptz
+	PeerID        pgtype.UUID
 }
 
 type IdpClient struct {
@@ -136,13 +137,15 @@ type IdpWebauthnCredential struct {
 }
 
 type IdpWorkstationRefreshToken struct {
-	ID        pgtype.UUID
-	FamilyID  pgtype.UUID
-	ClientID  string
-	TokenHash string
-	UserID    pgtype.UUID
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
-	UsedAt    pgtype.Timestamptz
-	RevokedAt pgtype.Timestamptz
+	ID                pgtype.UUID
+	FamilyID          pgtype.UUID
+	ClientID          string
+	TokenHash         string
+	UserID            pgtype.UUID
+	CreatedAt         pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	UsedAt            pgtype.Timestamptz
+	RevokedAt         pgtype.Timestamptz
+	AbsoluteExpiresAt pgtype.Timestamptz
+	PeerID            pgtype.UUID
 }

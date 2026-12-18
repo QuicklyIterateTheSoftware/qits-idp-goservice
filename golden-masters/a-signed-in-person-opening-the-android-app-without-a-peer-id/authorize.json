@@ -1,0 +1,4 @@
+{
+  "error": "invalid_request",
+  "error_description": "peer_id is required for qits-android"
+}

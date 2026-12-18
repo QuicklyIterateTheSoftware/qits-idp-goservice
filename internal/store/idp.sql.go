@@ -191,7 +191,7 @@ func (q *Queries) DetachRegisterTokensForUser(ctx context.Context, createdUserID
 }
 
 const getAuthorizationCodeByHashForUpdate = `-- name: GetAuthorizationCodeByHashForUpdate :one
-SELECT id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at
+SELECT id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at, peer_id
 FROM idp_authorization_code
 WHERE code_hash = $1
 FOR UPDATE
@@ -210,6 +210,7 @@ func (q *Queries) GetAuthorizationCodeByHashForUpdate(ctx context.Context, codeH
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.PeerID,
 	)
 	return i, err
 }
@@ -353,7 +354,7 @@ func (q *Queries) GetDeviceSecret(ctx context.Context, tokenHash string) (IdpDev
 }
 
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE token_hash = $1
 FOR UPDATE
@@ -372,6 +373,8 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 		&i.ExpiresAt,
 		&i.UsedAt,
 		&i.RevokedAt,
+		&i.AbsoluteExpiresAt,
+		&i.PeerID,
 	)
 	return i, err
 }
@@ -570,8 +573,8 @@ func (q *Queries) InsertAdoptionMarker(ctx context.Context, adoptedAt pgtype.Tim
 }
 
 const insertAuthorizationCode = `-- name: InsertAuthorizationCode :exec
-INSERT INTO idp_authorization_code (id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)
+INSERT INTO idp_authorization_code (id, code_hash, client_id, user_id, redirect_uri, code_challenge, created_at, expires_at, consumed_at, peer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9)
 `
 
 type InsertAuthorizationCodeParams struct {
@@ -583,6 +586,7 @@ type InsertAuthorizationCodeParams struct {
 	CodeChallenge string
 	CreatedAt     pgtype.Timestamptz
 	ExpiresAt     pgtype.Timestamptz
+	PeerID        pgtype.UUID
 }
 
 // Authorization codes
@@ -596,6 +600,7 @@ func (q *Queries) InsertAuthorizationCode(ctx context.Context, arg InsertAuthori
 		arg.CodeChallenge,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.PeerID,
 	)
 	return err
 }
@@ -748,18 +753,20 @@ func (q *Queries) InsertDeviceSecret(ctx context.Context, arg InsertDeviceSecret
 }
 
 const insertRefreshToken = `-- name: InsertRefreshToken :exec
-INSERT INTO idp_workstation_refresh_token (id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL)
+INSERT INTO idp_workstation_refresh_token (id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9)
 `
 
 type InsertRefreshTokenParams struct {
-	ID        pgtype.UUID
-	FamilyID  pgtype.UUID
-	ClientID  string
-	TokenHash string
-	UserID    pgtype.UUID
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
+	ID                pgtype.UUID
+	FamilyID          pgtype.UUID
+	ClientID          string
+	TokenHash         string
+	UserID            pgtype.UUID
+	CreatedAt         pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	AbsoluteExpiresAt pgtype.Timestamptz
+	PeerID            pgtype.UUID
 }
 
 // Workstation / public-client refresh tokens
@@ -772,6 +779,8 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 		arg.UserID,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.AbsoluteExpiresAt,
+		arg.PeerID,
 	)
 	return err
 }
@@ -1167,8 +1176,39 @@ func (q *Queries) ListLiveDevicesByUser(ctx context.Context, arg ListLiveDevices
 	return items, nil
 }
 
+const listRefreshFamiliesByPeer = `-- name: ListRefreshFamiliesByPeer :many
+SELECT DISTINCT family_id, user_id
+FROM idp_workstation_refresh_token
+WHERE peer_id = $1 AND revoked_at IS NULL
+`
+
+type ListRefreshFamiliesByPeerRow struct {
+	FamilyID pgtype.UUID
+	UserID   pgtype.UUID
+}
+
+func (q *Queries) ListRefreshFamiliesByPeer(ctx context.Context, peerID pgtype.UUID) ([]ListRefreshFamiliesByPeerRow, error) {
+	rows, err := q.db.Query(ctx, listRefreshFamiliesByPeer, peerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRefreshFamiliesByPeerRow
+	for rows.Next() {
+		var i ListRefreshFamiliesByPeerRow
+		if err := rows.Scan(&i.FamilyID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRefreshTokensByFamilyAndUser = `-- name: ListRefreshTokensByFamilyAndUser :many
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE family_id = $1 AND user_id = $2
 `
@@ -1197,6 +1237,8 @@ func (q *Queries) ListRefreshTokensByFamilyAndUser(ctx context.Context, arg List
 			&i.ExpiresAt,
 			&i.UsedAt,
 			&i.RevokedAt,
+			&i.AbsoluteExpiresAt,
+			&i.PeerID,
 		); err != nil {
 			return nil, err
 		}
@@ -1209,7 +1251,7 @@ func (q *Queries) ListRefreshTokensByFamilyAndUser(ctx context.Context, arg List
 }
 
 const listRefreshTokensByUser = `-- name: ListRefreshTokensByUser :many
-SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at
+SELECT id, family_id, client_id, token_hash, user_id, created_at, expires_at, used_at, revoked_at, absolute_expires_at, peer_id
 FROM idp_workstation_refresh_token
 WHERE user_id = $1
 `
@@ -1233,6 +1275,8 @@ func (q *Queries) ListRefreshTokensByUser(ctx context.Context, userID pgtype.UUI
 			&i.ExpiresAt,
 			&i.UsedAt,
 			&i.RevokedAt,
+			&i.AbsoluteExpiresAt,
+			&i.PeerID,
 		); err != nil {
 			return nil, err
 		}

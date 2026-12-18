@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// PublicClientKind distinguishes the four configured public OAuth clients.
+// PublicClientKind distinguishes the five configured public OAuth clients.
 type PublicClientKind string
 
 const (
@@ -16,7 +16,17 @@ const (
 	PublicClientCLI         PublicClientKind = "cli"
 	PublicClientDevSPA      PublicClientKind = "dev_spa"
 	PublicClientSPA         PublicClientKind = "spa"
+	// PublicClientAndroid is the qits Android app (qits-4184): PKCE S256, the
+	// one fixed loopback redirect AndroidRedirectURI, a required peer_id that
+	// binds its refresh family to the phone's network-access peer, and the
+	// remembered-device lifetime (DeviceIdleTTL / DeviceAbsoluteTTL).
+	PublicClientAndroid PublicClientKind = "android"
 )
+
+// AndroidRedirectURI is the only redirect_uri the qits-android client may use.
+// The app's WebView intercepts it; it is never actually loaded, so it carries
+// no port.
+const AndroidRedirectURI = "http://127.0.0.1/qits-android/callback"
 
 // PublicClient describes one configured PKCE public client.
 type PublicClient struct {
@@ -49,6 +59,7 @@ type Config struct {
 	CLIClient         PublicClient
 	DevSPAClient      PublicClient
 	SPAClient         PublicClient
+	AndroidClient     PublicClient
 
 	WebAuthnRPName      string
 	WebAuthnChallengeKey string
@@ -240,6 +251,12 @@ func Load() (Config, error) {
 			CodeTTL:        spaCodeTTL,
 			AccessTokenTTL: cliAccessTTL,
 		},
+		AndroidClient: PublicClient{
+			ID:             envOr("QITS_IDP_ANDROID_CLIENT_ID", "qits-android"),
+			Kind:           PublicClientAndroid,
+			CodeTTL:        cliCodeTTL,
+			AccessTokenTTL: cliAccessTTL,
+		},
 		WebAuthnRPName:       envOr("QITS_IDP_WEBAUTHN_RP_NAME", "qits platform"),
 		WebAuthnChallengeKey: challengeKey,
 		ChallengeCookieName:  envOr("QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "_quarkus_webauthn_challenge"),
@@ -284,7 +301,7 @@ func (c Config) CanonicalAuthority() string {
 	return "idp.qits." + c.Domain
 }
 
-// PublicClientByID looks up one of the four configured public clients.
+// PublicClientByID looks up one of the five configured public clients.
 func (c Config) PublicClientByID(id string) (PublicClient, bool) {
 	switch id {
 	case c.WorkstationClient.ID:
@@ -295,6 +312,8 @@ func (c Config) PublicClientByID(id string) (PublicClient, bool) {
 		return c.DevSPAClient, true
 	case c.SPAClient.ID:
 		return c.SPAClient, true
+	case c.AndroidClient.ID:
+		return c.AndroidClient, true
 	default:
 		return PublicClient{}, false
 	}

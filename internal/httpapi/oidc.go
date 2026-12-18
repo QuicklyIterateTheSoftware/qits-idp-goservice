@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
@@ -329,6 +331,17 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, idpcrypto.InvalidRequest("invalid redirect_uri"))
 		return
 	}
+	// peer_id binds a qits-android sign-in to the phone's network-access peer:
+	// required for that client, refused for every other one, before any login
+	// bounce so the answer does not depend on the browser session.
+	peerID, oerr := parsePeerID(q)
+	if oerr == nil {
+		oerr = asOAuthError(domain.CheckPeerBinding(pc, peerID))
+	}
+	if oerr != nil {
+		writeOAuthError(w, oerr)
+		return
+	}
 
 	// Browser session check
 	sess, _, live, err := h.readSession(r.Context(), r)
@@ -375,7 +388,7 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	code, err := h.Workstations.Authorize(r.Context(), pc, sess.Account.UserID, redirectURI, codeChallenge)
+	code, err := h.Workstations.Authorize(r.Context(), pc, sess.Account.UserID, redirectURI, codeChallenge, peerID)
 	if err != nil {
 		var oerr *idpcrypto.OAuthError
 		if errAs(err, &oerr) {
@@ -418,6 +431,10 @@ func (h *Handler) validateRedirectURI(pc config.PublicClient, raw string) (isLoo
 			return false, false
 		}
 		return false, BrowserSsoAllowedHost(h.Cfg, u.Hostname())
+	case config.PublicClientAndroid:
+		// Exactly the one callback the app's WebView intercepts: no port, no
+		// other host or path. Errors after it answer 400 rather than redirect.
+		return true, raw == config.AndroidRedirectURI
 	default:
 		return false, false
 	}
@@ -442,6 +459,34 @@ func isLoopbackCallback(u *url.URL, allowLocalhost bool) bool {
 		return false
 	}
 	return strings.TrimSpace(u.Path) != "" && strings.HasPrefix(u.Path, "/")
+}
+
+// parsePeerID reads the optional peer_id query parameter: nil when absent, an
+// invalid_request when present but not a UUID (or present more than once).
+func parsePeerID(q url.Values) (*uuid.UUID, *idpcrypto.OAuthError) {
+	vals, present := q["peer_id"]
+	if !present {
+		return nil, nil
+	}
+	if len(vals) != 1 {
+		return nil, idpcrypto.InvalidRequest("peer_id must be given once")
+	}
+	id, err := uuid.Parse(strings.TrimSpace(vals[0]))
+	if err != nil || id == uuid.Nil {
+		return nil, idpcrypto.InvalidRequest("peer_id must be a UUID")
+	}
+	return &id, nil
+}
+
+func asOAuthError(err error) *idpcrypto.OAuthError {
+	if err == nil {
+		return nil
+	}
+	var oerr *idpcrypto.OAuthError
+	if errAs(err, &oerr) {
+		return oerr
+	}
+	return idpcrypto.InvalidRequest(err.Error())
 }
 
 func appendQueryParam(base, key, val string) string {

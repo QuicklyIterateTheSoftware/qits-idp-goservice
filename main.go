@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
@@ -95,11 +97,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		}
 	}()
 
-	// Optional eventstream outbox for UserDeleted (publish-only; no listeners).
+	// Optional eventstream: the outbox for UserDeleted, and the durable
+	// listener for qits-network-access' PeerRevoked, which ends the qits-android
+	// sessions bound to the revoked peer.
 	var (
-		esPool *db.Pool
-		bus    *eventstream.Bus
-		bgWG   sync.WaitGroup
+		esPool       *db.Pool
+		bus          *eventstream.Bus
+		bgWG         sync.WaitGroup
+		workstations *domain.WorkstationCredentials // set below, before the bus runs
 	)
 	bgCtx, bgCancel := context.WithCancel(ctx)
 	defer func() {
@@ -131,15 +136,15 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 			OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
 			OriginTraceID: func(ctx context.Context) string { return httpx.From(ctx).OriginTraceID },
 			Logger:        log,
+			Listeners: []eventstream.Listener{
+				domain.PeerRevokedListener(func(ctx context.Context, peerID uuid.UUID) ([]domain.RevokedFamily, error) {
+					return workstations.RevokeByPeer(ctx, peerID)
+				}, log),
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("init eventstream bus: %w", err)
 		}
-		bgWG.Add(1)
-		go func() {
-			defer bgWG.Done()
-			bus.Run(bgCtx)
-		}()
 	}
 
 	var publisher domain.EventPublisher
@@ -155,7 +160,15 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 	registrations := domain.NewRegistrations(pool, cfg.SessionTTL)
 	sessions := domain.NewSessions(pool, users, cfg.SessionTTL)
 	devices := domain.NewDevices(pool, users, cfg, log)
-	workstations := domain.NewWorkstationCredentials(pool, cfg, users)
+	workstations = domain.NewWorkstationCredentials(pool, cfg, users)
+
+	if bus != nil {
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			bus.Run(bgCtx)
+		}()
+	}
 
 	wa, err := webauthn.New(cfg.Domain, cfg.WebAuthnRPName, cfg.CanonicalOrigin(), cfg.ChallengeCookieName, cfg.WebAuthnChallengeKey)
 	if err != nil {
