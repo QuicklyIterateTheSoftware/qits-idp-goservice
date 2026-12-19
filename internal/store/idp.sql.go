@@ -420,6 +420,26 @@ func (q *Queries) GetRegisterTokenByHashForUpdate(ctx context.Context, tokenHash
 	return i, err
 }
 
+const getRegisterTokenByID = `-- name: GetRegisterTokenByID :one
+SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
+FROM idp_register_token
+WHERE id = $1
+`
+
+func (q *Queries) GetRegisterTokenByID(ctx context.Context, id pgtype.UUID) (IdpRegisterToken, error) {
+	row := q.db.QueryRow(ctx, getRegisterTokenByID, id)
+	var i IdpRegisterToken
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.MintedBy,
+		&i.CreatedAt,
+		&i.ConsumedAt,
+		&i.CreatedUserID,
+	)
+	return i, err
+}
+
 const getServiceClient = `-- name: GetServiceClient :one
 SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at
 FROM idp_service_client

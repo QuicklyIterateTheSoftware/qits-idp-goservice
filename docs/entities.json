@@ -194,6 +194,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "getRegisterToken",
+          "method": "GET",
+          "path": "/idp/api/register-tokens/{id}",
+          "dto": "RegisterTokenView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "mintRegisterToken",
           "method": "POST",
           "path": "/idp/api/register-tokens",

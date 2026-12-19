@@ -556,6 +556,39 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				uniqueTokens: []string{mint.Token, h},
 			}
 		},
+		"qits-onboarding's service client": func(_ map[string]any) stateResult {
+			return s.onboardingCalling(nil)
+		},
+		"a register token qits-onboarding minted": func(_ map[string]any) stateResult {
+			return s.onboardingCalling(s.registerTokenID(false))
+		},
+		"a register token a person registered with": func(_ map[string]any) stateResult {
+			return s.onboardingCalling(s.registerTokenID(true))
+		},
+		"no register token with the given id": func(_ map[string]any) stateResult {
+			id := uuid.New()
+			return s.onboardingCalling(&id)
+		},
+		"a service client that is not qits-onboarding, calling with its bearer": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			c, _, ok := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
+			if !ok {
+				s.t.Fatal("authenticate caller")
+			}
+			tok, err := s.env.Tokens.ForClient(c)
+			if err != nil {
+				s.t.Fatalf("mint caller bearer: %v", err)
+			}
+			id := s.registerTokenID(false)
+			return stateResult{
+				params: map[string]string{
+					"authorization":  "Bearer " + tok.AccessToken,
+					"callerClientId": stateCaller,
+					"id":             id.String(),
+				},
+				uniqueTokens: []string{tok.AccessToken},
+			}
+		},
 		"no register token with the given value": func(_ map[string]any) stateResult {
 			h := randHex4()
 			return stateResult{
@@ -724,6 +757,60 @@ func (s *states) pactHandlers() map[string]func(map[string]any) map[string]strin
 		}
 	}
 	return out
+}
+
+// onboardingCalling is qits-onboarding's own service client (dev-qits-onboarding
+// in the testkit's dev environment) calling with a client_credentials bearer,
+// and, when id is given, a register token id for it to read.
+func (s *states) onboardingCalling(id *uuid.UUID) stateResult {
+	ctx := s.ctx()
+	s.installContractKey()
+	clientID := s.env.Cfg.OnboardingClientID()
+	if !s.env.ServiceClients.Exists(ctx, clientID) {
+		if _, err := s.env.ServiceClients.Create(ctx, clientID, stateCaller); err != nil {
+			s.t.Fatalf("create onboarding client: %v", err)
+		}
+	}
+	tok, err := s.env.Tokens.ForClient(domain.Client{
+		ClientID: clientID,
+		Roles:    []string{idpcrypto.RoleSystem},
+		Claims:   map[string]string{"project": "*"},
+	})
+	if err != nil {
+		s.t.Fatalf("mint onboarding bearer: %v", err)
+	}
+	params := map[string]string{
+		"authorization":  "Bearer " + tok.AccessToken,
+		"callerClientId": clientID,
+	}
+	unique := []string{tok.AccessToken}
+	if id != nil {
+		params["id"] = id.String()
+		unique = append(unique, id.String())
+	}
+	return stateResult{params: params, uniqueTokens: unique}
+}
+
+// registerTokenID mints a register token as qits-onboarding and, when spent,
+// spends it on a freshly seeded person; it answers the token's id.
+func (s *states) registerTokenID(spent bool) *uuid.UUID {
+	ctx := s.ctx()
+	mint, err := s.env.RegisterTokens.Mint(ctx, s.env.Cfg.OnboardingClientID())
+	if err != nil {
+		s.t.Fatalf("mint register token: %v", err)
+	}
+	if spent {
+		acct := s.person(false)
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		if err := store.New(s.env.Pool).ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{
+			ID:            pgtype.UUID{Bytes: mint.ID, Valid: true},
+			ConsumedAt:    pgtype.Timestamptz{Time: now, Valid: true},
+			CreatedUserID: pgtype.UUID{Bytes: acct.UserID, Valid: true},
+		}); err != nil {
+			s.t.Fatalf("spend register token: %v", err)
+		}
+	}
+	return &mint.ID
 }
 
 func (s *states) unclaimedServiceClients(withBearer bool) stateResult {

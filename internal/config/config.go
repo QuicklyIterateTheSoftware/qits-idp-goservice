@@ -73,6 +73,12 @@ type Config struct {
 	SelfClientID     string
 	SelfClientSecret string
 
+	// OnboardingApplication names qits-onboarding's application (qits-4230,
+	// QITS_IDP_ONBOARDING_APPLICATION, default qits-onboarding). Its own
+	// service client, <environment>-<application>, may mint register tokens
+	// and read them back by id; no other client gains anything from it.
+	OnboardingApplication string
+
 	// HTTP / TLS / Direct ingress
 	PlainAddr     string
 	TLSAddr       string
@@ -266,6 +272,7 @@ func Load() (Config, error) {
 		AdoptSecrets:         adoptSecrets,
 		SelfClientID:         strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
 		SelfClientSecret:     os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
+		OnboardingApplication: envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
 		PlainAddr:            envOr("QITS_HTTP_ADDR", ":8080"),
 		TLSAddr:              envOr("QITS_TLS_ADDR", ":443"),
 		TLSEnabled:           tlsEnabled,
@@ -299,6 +306,12 @@ func (c Config) CanonicalAuthority() string {
 		return "localhost:8080"
 	}
 	return "idp.qits." + c.Domain
+}
+
+// OnboardingClientID is the client id of qits-onboarding's own service client:
+// <environment>-<application>, the way every service client is named.
+func (c Config) OnboardingClientID() string {
+	return c.Environment + "-" + c.OnboardingApplication
 }
 
 // PublicClientByID looks up one of the five configured public clients.

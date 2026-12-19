@@ -20,7 +20,7 @@ var entityDocs = entitydocs.Options{
 		"idp_token":                     entitydocs.Domain("commissionToken", "listTokens", "replaceTokenGitRefs", "deleteToken", "introspectToken", "issueToken"),
 		"idp_user":                      entitydocs.Domain("register", "login", "setPassword", "listUsers", "deleteUser", "listUserSubjects"),
 		"idp_user_role":                 entitydocs.Domain("register", "login", "listUsers", "introspectSession"),
-		"idp_register_token":            entitydocs.Domain("mintRegisterToken", "getRegisterOptions", "register"),
+		"idp_register_token":            entitydocs.Domain("mintRegisterToken", "getRegisterToken", "getRegisterOptions", "register"),
 		"idp_webauthn_credential":       entitydocs.Domain("getRegisterOptions", "register", "getLoginOptions", "login", "listPasskeys", "deletePasskey"),
 		"idp_session":                   entitydocs.Domain("login", "register", "resume", "logout", "introspectSession", "authorize"),
 		"idp_device":                    entitydocs.Domain("login", "resume", "logout", "listRememberedDevices", "revokeRememberedDevice"),

@@ -14,13 +14,15 @@ import (
 // Register tokens
 
 func (h *Handler) handleMintRegisterToken(w http.ResponseWriter, r *http.Request) {
-	caller := h.requireAdmin(r.Context(), r, false)
+	caller := h.requireRegisterTokenCaller(r.Context(), r)
 	if caller.err != nil {
 		writeError(w, caller.err)
 		return
 	}
 	mintedBy := ""
-	if caller.client != nil {
+	if caller.onboardingClientID != "" {
+		mintedBy = caller.onboardingClientID
+	} else if caller.client != nil {
 		mintedBy = caller.client.ClientID
 	} else if caller.account != nil {
 		mintedBy = "user:" + caller.account.UserID.String()
@@ -39,6 +41,52 @@ func (h *Handler) handleMintRegisterToken(w http.ResponseWriter, r *http.Request
 		ID:        mint.ID.String(),
 		Token:     mint.Token,
 		CreatedAt: formatInstant(mint.CreatedAt),
+	})
+}
+
+// handleGetRegisterToken reads one register token back by id (qits-4230):
+// whether it was spent, when, and by which user it was. Never the token or its
+// hash. qits:admin callers and qits-onboarding's own client only.
+func (h *Handler) handleGetRegisterToken(w http.ResponseWriter, r *http.Request) {
+	caller := h.requireRegisterTokenCaller(r.Context(), r)
+	if caller.err != nil {
+		writeError(w, caller.err)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeOAuthError(w, idpcrypto.NotFound("no such register token"))
+		return
+	}
+	rec, found, err := h.RegisterTokens.ByID(r.Context(), id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !found {
+		writeOAuthError(w, idpcrypto.NotFound("no such register token"))
+		return
+	}
+	var consumedAt, createdUserID *string
+	if rec.ConsumedAt != nil {
+		v := formatInstant(*rec.ConsumedAt)
+		consumedAt = &v
+	}
+	if rec.CreatedUserID != nil {
+		v := rec.CreatedUserID.String()
+		createdUserID = &v
+	}
+	setNoStore(w)
+	writeJSON(w, http.StatusOK, struct {
+		ID            string  `json:"id"`
+		CreatedAt     string  `json:"createdAt"`
+		ConsumedAt    *string `json:"consumedAt"`
+		CreatedUserID *string `json:"createdUserId"`
+	}{
+		ID:            rec.ID.String(),
+		CreatedAt:     formatInstant(rec.CreatedAt),
+		ConsumedAt:    consumedAt,
+		CreatedUserID: createdUserID,
 	})
 }
 

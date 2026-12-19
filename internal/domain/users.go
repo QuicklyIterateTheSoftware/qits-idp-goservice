@@ -71,6 +71,17 @@ type RegisterTokenMint struct {
 	CreatedAt time.Time
 }
 
+// RegisterTokenRecord is what may be read back about a register token by id
+// (qits-4230): never the token, never its hash. ConsumedAt and CreatedUserID
+// are nil until the token is spent (CreatedUserID also once that user is
+// deleted).
+type RegisterTokenRecord struct {
+	ID            uuid.UUID
+	CreatedAt     time.Time
+	ConsumedAt    *time.Time
+	CreatedUserID *uuid.UUID
+}
+
 // RegistrationResult is returned by Registrations.WithToken.
 type RegistrationResult struct {
 	Account           Account
@@ -440,6 +451,30 @@ func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string) (RegisterTok
 		Token:     raw,
 		CreatedAt: row.CreatedAt.Time.UTC(),
 	}, nil
+}
+
+// ByID reads one register token's record; (_, false, nil) when none has id.
+func (r *RegisterTokens) ByID(ctx context.Context, id uuid.UUID) (RegisterTokenRecord, bool, error) {
+	row, err := store.New(r.pool).GetRegisterTokenByID(ctx, toPGUUID(id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return RegisterTokenRecord{}, false, nil
+		}
+		return RegisterTokenRecord{}, false, err
+	}
+	rec := RegisterTokenRecord{
+		ID:        fromPGUUID(row.ID),
+		CreatedAt: row.CreatedAt.Time.UTC(),
+	}
+	if row.ConsumedAt.Valid {
+		at := row.ConsumedAt.Time.UTC()
+		rec.ConsumedAt = &at
+	}
+	if row.CreatedUserID.Valid {
+		uid := fromPGUUID(row.CreatedUserID)
+		rec.CreatedUserID = &uid
+	}
+	return rec, true, nil
 }
 
 // CheckUnspent returns (known, unspent, err).

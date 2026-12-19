@@ -13,4 +13,4 @@ Go service replacing native Quarkus `qits-idp-service` (ticket `qits-3710`).
 - **Self-issued outbound tokens**: Uses an in-process `TokenSource` (`domain.NewSelfTokenSource`) for telemetry, `tlscert`, and `eventstream` so there is no loopback HTTP self-call and no self-pact.
 - **Anonymous surface readiness**: `/idp/q/health/ready` performs real anonymous loopback GETs to `/idp/.well-known/openid-configuration` and `/idp/jwks`; both must answer 200.
 - **Protocol-prefix isolation**: `/idp/api`, `/idp/q`, `/idp/.well-known`, `/idp/token`, `/idp/jwks`, and `/idp/authorize` never fall back to `index.html`.
-- **Contracts**: Verify with `go test -race ./internal/contracts` (OpenAPI, all deployed consumer pacts for `qits-idp-service`, 100 golden masters, own pacts for `qits-certificates-service` and `qits-events-service`, call guard, entity diagram, entity exposure).
+- **Contracts**: Verify with `go test -race ./internal/contracts` (OpenAPI, all deployed consumer pacts for `qits-idp-service`, 106 golden masters, own pacts for `qits-certificates-service` and `qits-events-service`, call guard, entity diagram, entity exposure).

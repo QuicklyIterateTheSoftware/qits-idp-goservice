@@ -24,6 +24,10 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 
 `qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
+## Register tokens and qits-onboarding
+
+`POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
+
 ## Cutover Proxy (`QITS_IDP_JAVA_ORIGIN`)
 
 During the `qits-3710` migration, `internal/upstream` proxies requests for secrets/identities not yet present in `qits_idp_goservice` (signing keys, service clients, commissioned clients/tokens, sessions, remembered devices, users, register tokens, authorization codes, refresh tokens) to legacy Java `qits-idp` (`QITS_IDP_JAVA_ORIGIN`, default `http://<env>-qits-idp:8080`, set `off` to disable) and merges legacy JWKS keys into `/idp/jwks`.

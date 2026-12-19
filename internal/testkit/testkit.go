@@ -131,6 +131,7 @@ func Start(t testing.TB, opts Options) *Env {
 
 	cfg := config.Config{
 		Environment:              "dev",
+		OnboardingApplication:    "qits-onboarding",
 		Domain:                   dom,
 		Issuer:                   "https://idp.qits." + dom,
 		EndpointBase:             endpointBase,

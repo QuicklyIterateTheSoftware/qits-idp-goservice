@@ -418,6 +418,21 @@ components:
           type: string
         expiresAt:
           type: string
+    RegisterTokenView:
+      type: object
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+        consumedAt:
+          type:
+          - string
+          - "null"
+        createdUserId:
+          type:
+          - string
+          - "null"
     UUID:
       type: string
       format: uuid
@@ -782,6 +797,37 @@ paths:
               schema:
                 $ref: "#/components/schemas/MintResponse"
       summary: Mint
+      description: "Mints one register token. Callers: qits:admin (a person,\
+        \ or a static qits:system service client) and qits-onboarding's own\
+        \ service client (a client_credentials bearer), which becomes minted_by.\
+        \ id names the token for GET /idp/api/register-tokens/{id}."
+      tags:
+      - Idp Register Tokens Controller
+  /idp/api/register-tokens/{id}:
+    get:
+      operationId: getRegisterToken
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterTokenView"
+        "403":
+          description: Neither qits:admin nor qits-onboarding's own service client
+        "404":
+          description: No register token with this id
+      summary: Get
+      description: "Reads one register token back by id: when it was minted, and\
+        \ when and by which user it was spent (both null until then). Never the\
+        \ token or its hash. Callers: qits:admin and qits-onboarding's own service\
+        \ client."
       tags:
       - Idp Register Tokens Controller
   /idp/api/remembered-devices:

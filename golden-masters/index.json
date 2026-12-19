@@ -1069,6 +1069,72 @@
       ]
     },
     {
+      "name": "a register token a person registered with",
+      "slug": "a-register-token-a-person-registered-with",
+      "params": {
+        "authorization": "Bearer contract.onboarding.bearer",
+        "callerClientId": "dev-qits-onboarding",
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRegisterToken",
+          "method": "GET",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-register-token-a-person-registered-with/getRegisterToken.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.createdUserId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.consumedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a register token qits-onboarding minted",
+      "slug": "a-register-token-qits-onboarding-minted",
+      "params": {
+        "authorization": "Bearer contract.onboarding.bearer",
+        "callerClientId": "dev-qits-onboarding",
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRegisterToken",
+          "method": "GET",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-register-token-qits-onboarding-minted/getRegisterToken.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a registered passkey",
       "slug": "a-registered-passkey",
       "params": {
@@ -1544,6 +1610,50 @@
           "body": "grant_type=client_credentials&audience={audience}",
           "status": 401,
           "file": "a-service-client-presenting-a-wrong-secret/issueToken.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a service client that is not qits-onboarding, calling with its bearer",
+      "slug": "a-service-client-that-is-not-qits-onboarding-calling-with-its-bearer",
+      "params": {
+        "authorization": "Bearer contract.test-broad.bearer",
+        "callerClientId": "test-broad",
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRegisterToken",
+          "method": "GET",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-service-client-that-is-not-qits-onboarding-calling-with-its-bearer/getRegisterToken.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "mintRegisterToken",
+          "method": "POST",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-service-client-that-is-not-qits-onboarding-calling-with-its-bearer/mintRegisterToken.json",
           "frozen": {
             "ids": [],
             "instants": [],
@@ -2937,6 +3047,34 @@
       ]
     },
     {
+      "name": "no register token with the given id",
+      "slug": "no-register-token-with-the-given-id",
+      "params": {
+        "authorization": "Bearer contract.onboarding.bearer",
+        "callerClientId": "dev-qits-onboarding",
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRegisterToken",
+          "method": "GET",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 404,
+          "file": "no-register-token-with-the-given-id/getRegisterToken.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "no register token with the given value",
       "slug": "no-register-token-with-the-given-value",
       "params": {
@@ -3115,6 +3253,39 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "qits-onboarding's service client",
+      "slug": "qits-onboarding-s-service-client",
+      "params": {
+        "authorization": "Bearer contract.onboarding.bearer",
+        "callerClientId": "dev-qits-onboarding"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mintRegisterToken",
+          "method": "POST",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 201,
+          "file": "qits-onboarding-s-service-client/mintRegisterToken.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.token"
+            ],
             "listFilteredTo": null
           }
         }

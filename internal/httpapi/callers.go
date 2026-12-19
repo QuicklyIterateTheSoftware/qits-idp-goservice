@@ -118,7 +118,10 @@ type callerResult struct {
 	session     *domain.LiveSession
 	opaqueToken *domain.CommissionedTokenRecord
 	jwtClaims   jwt.MapClaims
-	err         error
+	// onboardingClientID is qits-onboarding's service client, when that is
+	// the caller (requireRegisterTokenCaller only).
+	onboardingClientID string
+	err                error
 }
 
 // authenticateBasicClient validates Basic credentials against ClientRegistry.
@@ -253,6 +256,55 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 	}
 
 	return callerResult{err: idpcrypto.InvalidClient("unsupported authorization scheme")}
+}
+
+// requireRegisterTokenCaller admits what requireAdmin admits and, on top of
+// it, qits-onboarding's own service client (qits-4230). Its callerResult
+// carries that client in onboardingClientID.
+func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Request) callerResult {
+	if clientID, ok := h.onboardingClient(ctx, r); ok {
+		return callerResult{onboardingClientID: clientID}
+	}
+	return h.requireAdmin(ctx, r, false)
+}
+
+// onboardingClient reports whether r carries a client_credentials JWT this idp
+// issued to qits-onboarding's own service client, and answers its client id.
+// It recognises the client the way every service client is named and issued
+// (domain.TokenService.ForClient): sub is the client id
+// <environment>-<application>, groups carries clients/<client id>, and the
+// client is a live static service client. A token with an act claim (an
+// exchanged one) or a context_kind (a commissioned client or token) is never
+// it, nor is any other client's.
+func (h *Handler) onboardingClient(ctx context.Context, r *http.Request) (string, bool) {
+	if h.Cfg.OnboardingApplication == "" {
+		return "", false
+	}
+	tok, ok := parseBearerHeader(strings.TrimSpace(r.Header.Get("Authorization")))
+	if !ok || strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
+		return "", false
+	}
+	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
+	if err != nil {
+		return "", false
+	}
+	if _, has := claims["act"]; has {
+		return "", false
+	}
+	if _, has := claims["context_kind"]; has {
+		return "", false
+	}
+	want := h.Cfg.OnboardingClientID()
+	if sub, _ := claims["sub"].(string); sub != want {
+		return "", false
+	}
+	if !containsStr(claimStringSlice(claims["groups"]), idpcrypto.SelfRolePrefix+want) {
+		return "", false
+	}
+	if h.ServiceClients == nil || !h.ServiceClients.Exists(ctx, want) {
+		return "", false
+	}
+	return want, true
 }
 
 // requireServiceClientReader implements IdpServiceClientsController.requireReader.

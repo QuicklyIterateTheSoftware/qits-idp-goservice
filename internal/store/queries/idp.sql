@@ -193,6 +193,11 @@ SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
 FROM idp_register_token
 WHERE token_hash = $1;
 
+-- name: GetRegisterTokenByID :one
+SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
+FROM idp_register_token
+WHERE id = $1;
+
 -- name: GetRegisterTokenByHashForUpdate :one
 SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
 FROM idp_register_token

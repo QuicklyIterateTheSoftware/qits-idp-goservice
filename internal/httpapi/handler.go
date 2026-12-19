@@ -84,6 +84,7 @@ func (h *Handler) RegisterDocumented(m RouteRegistrar) {
 
 	// Admin & users
 	handle("POST /idp/api/register-tokens", h.handleMintRegisterToken)
+	handle("GET /idp/api/register-tokens/{id}", h.handleGetRegisterToken)
 	handle("GET /idp/api/users", h.handleListUsers)
 	handle("DELETE /idp/api/users/{username}", h.handleDeleteUser)
 	handle("GET /idp/api/user-subjects", h.handleListUserSubjects)
