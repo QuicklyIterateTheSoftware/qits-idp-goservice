@@ -167,10 +167,16 @@ func (c *CommissionedTokens) tryRotateOrInsertFixed(
 	existing, err := q.GetCommissionedTokenBySubjectForUpdate(ctx, subject)
 	if err == nil {
 		if existing.Owner != owner {
-			return store.IdpToken{}, idpcrypto.Conflict("token subject is owned by another service client")
+			if _, ownerErr := q.GetServiceClient(ctx, existing.Owner); ownerErr == nil {
+				return store.IdpToken{}, idpcrypto.Conflict("token subject is owned by another service client")
+			} else if !errors.Is(ownerErr, pgx.ErrNoRows) {
+				return store.IdpToken{}, ownerErr
+			}
+			// Prior owner service client was deleted/retired; allow reclaiming the fixed-subject token.
 		}
 		row, err := q.RotateCommissionedToken(ctx, store.RotateCommissionedTokenParams{
 			ID:        existing.ID,
+			Owner:     owner,
 			TokenHash: tokenHash,
 			Claims:    idpcrypto.FormatClaims(claims),
 			GitRefs:   idpcrypto.FormatGitRefs(gitRefs),

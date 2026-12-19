@@ -1540,17 +1540,19 @@ func (q *Queries) RevokeSessionsByDevice(ctx context.Context, arg RevokeSessions
 
 const rotateCommissionedToken = `-- name: RotateCommissionedToken :one
 UPDATE idp_token
-SET token_hash = $2,
-    claims = $3,
-    git_refs = $4,
-    created_at = $5,
-    expires_at = $6
+SET owner = $2,
+    token_hash = $3,
+    claims = $4,
+    git_refs = $5,
+    created_at = $6,
+    expires_at = $7
 WHERE id = $1
 RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
 `
 
 type RotateCommissionedTokenParams struct {
 	ID        pgtype.UUID
+	Owner     string
 	TokenHash string
 	Claims    *string
 	GitRefs   *string
@@ -1561,6 +1563,7 @@ type RotateCommissionedTokenParams struct {
 func (q *Queries) RotateCommissionedToken(ctx context.Context, arg RotateCommissionedTokenParams) (IdpToken, error) {
 	row := q.db.QueryRow(ctx, rotateCommissionedToken,
 		arg.ID,
+		arg.Owner,
 		arg.TokenHash,
 		arg.Claims,
 		arg.GitRefs,
