@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -334,7 +335,7 @@ func TestBootRefusesToStart(t *testing.T) {
 				case "schema":
 					v = bootSchema(t)
 				case "nodb": // the test server, a database it does not have
-					v = strings.Replace(pgtest.DSN(t), "/postgres?", "/boot_no_such_database?", 1)
+					v = otherDatabase(t, pgtest.DSN(t), "boot_no_such_database")
 				}
 				t.Setenv(k, v)
 			}
@@ -994,4 +995,17 @@ func bootDecodeSegment(t *testing.T, seg string, into any) {
 	if err != nil {
 		t.Fatalf("JWT segment: %v", err)
 	}
+}
+
+// otherDatabase is dsn naming the database name instead. It swaps the URL's
+// path rather than a "/postgres" substring, so it holds whatever database
+// pgtest hands out.
+func otherDatabase(t *testing.T, dsn, name string) string {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	return u.String()
 }
