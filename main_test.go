@@ -66,6 +66,10 @@ var bootEnvKeys = []string{
 // It restores slog's default, which run replaces.
 func bootEnv(t *testing.T) {
 	t.Helper()
+	// pgtest reads QITS_DOMAIN / QITS_MAVEN_CENTRAL_URL to fetch its Postgres
+	// binaries on a cold cache, so it has to start before the loop below blanks
+	// them (qits-4343).
+	_ = pgtest.DSN(t)
 	for _, k := range bootEnvKeys {
 		t.Setenv(k, "")
 	}
