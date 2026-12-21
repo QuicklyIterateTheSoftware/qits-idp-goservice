@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
+	internalcert "qits.wohlben.eu/qits-idp-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
@@ -44,12 +46,16 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error) {
+func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
+	return serve(ctx, cfg, os.Stderr, listening)
+}
 
+// serve runs the service with cfg, logging to stderr, until ctx ends.
+func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening func(plain, secure net.Addr)) (err error) {
 	// Open and migrate primary IDP database first so SigningKeys can mint our own in-process JWTs.
 	pool, err := db.OpenFromEnv(ctx)
 	if err != nil {
@@ -61,7 +67,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		return fmt.Errorf("apply idp migrations: %w", err)
 	}
 
-	bootLog := newLogger(Publisher, false, os.Stderr)
+	bootLog := newLogger(Publisher, false, stderr)
 	keys := domain.NewSigningKeys(pool, cfg, bootLog)
 	if err := keys.EnsureLoaded(ctx); err != nil {
 		return fmt.Errorf("load signing keys: %w", err)
@@ -89,7 +95,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 	}
 	defer shutdown(context.Background())
 
-	log := newLogger(Publisher, exporting, os.Stderr)
+	log := newLogger(Publisher, exporting, stderr)
 	slog.SetDefault(log)
 	defer func() {
 		if err != nil {
@@ -97,9 +103,17 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		}
 	}()
 
-	// Optional eventstream: the outbox for UserDeleted, and the durable
-	// listener for qits-network-access' PeerRevoked, which ends the qits-android
-	// sessions bound to the revoked peer.
+	// The holder exists before the bus so its durable listener can be on it.
+	certificate, err := certificateFromEnv(cfg, selfTokens)
+	if err != nil {
+		return fmt.Errorf("init tls certificate holder: %w", err)
+	}
+
+	// Optional eventstream: the outbox for UserDeleted, the durable listener
+	// for qits-network-access' PeerRevoked, which ends the qits-android
+	// sessions bound to the revoked peer, and, with a certificate holder, the
+	// durable listener for qits-certificates' CertificateIssued and
+	// CertificateExpiring, which fetches a new certificate without a restart.
 	var (
 		esPool       *db.Pool
 		bus          *eventstream.Bus
@@ -126,6 +140,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 		if _, err := db.Migrate(ctx, esPool, eventstream.Migrations, db.MigrateOptions{}); err != nil {
 			return fmt.Errorf("apply eventstream migrations: %w", err)
 		}
+		listeners := []eventstream.Listener{
+			domain.PeerRevokedListener(func(ctx context.Context, peerID uuid.UUID) ([]domain.RevokedFamily, error) {
+				return workstations.RevokeByPeer(ctx, peerID)
+			}, log),
+		}
+		if certificate != nil {
+			listeners = append(listeners, internalcert.Listener(certificate))
+		}
 		bus, err = eventstream.New(eventstream.Options{
 			Tokens:        selfTokens,
 			Client:        httpx.NewClient(nil),
@@ -136,11 +158,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 			OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
 			OriginTraceID: func(ctx context.Context) string { return httpx.From(ctx).OriginTraceID },
 			Logger:        log,
-			Listeners: []eventstream.Listener{
-				domain.PeerRevokedListener(func(ctx context.Context, peerID uuid.UUID) ([]domain.RevokedFamily, error) {
-					return workstations.RevokeByPeer(ctx, peerID)
-				}, log),
-			},
+			Listeners:     listeners,
 		})
 		if err != nil {
 			return fmt.Errorf("init eventstream bus: %w", err)
@@ -173,11 +191,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) (err error
 	wa, err := webauthn.New(cfg.Domain, cfg.WebAuthnRPName, cfg.CanonicalOrigin(), cfg.ChallengeCookieName, cfg.WebAuthnChallengeKey)
 	if err != nil {
 		return fmt.Errorf("init webauthn: %w", err)
-	}
-
-	certificate, err := certificateFromEnv(cfg, selfTokens)
-	if err != nil {
-		return fmt.Errorf("init tls certificate holder: %w", err)
 	}
 
 	var plainBase atomic.Value

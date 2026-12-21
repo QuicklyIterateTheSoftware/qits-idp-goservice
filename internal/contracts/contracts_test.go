@@ -17,6 +17,7 @@ import (
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-idp-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
@@ -82,10 +83,10 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			Newest:   eventstream.PactNewest,
 			After:    eventstream.PactAfter,
 			PageSize: eventstream.PactPageSize,
-			Listeners: []contracts.CatchUpListener{{
-				ConsumerID: domain.PeerRevokedListenerID,
-				Names:      []string{domain.PeerRevokedName},
-			}},
+			Listeners: []contracts.CatchUpListener{
+				{ConsumerID: domain.PeerRevokedListenerID, Names: []string{domain.PeerRevokedName}},
+				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
+			},
 		}),
 	}
 }

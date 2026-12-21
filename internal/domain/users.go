@@ -267,7 +267,7 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	}
 	uid := fromPGUUID(row.ID)
 	if selfUserID != nil && *selfUserID == uid {
-		return idpcrypto.Conflict("cannot delete your own account")
+		return idpcrypto.Conflict("an admin cannot delete themselves")
 	}
 	pgUID := toPGUUID(uid)
 
@@ -376,26 +376,26 @@ func (u *Users) RemovePasskey(ctx context.Context, userID uuid.UUID, credentialI
 	userRow, err := q.GetUserByIDForUpdate(ctx, toPGUUID(userID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return idpcrypto.NotFound("no such passkey")
+			return idpcrypto.NotFound("passkey not found")
 		}
 		return err
 	}
 	cred, err := q.GetWebAuthnCredential(ctx, credentialID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return idpcrypto.NotFound("no such passkey")
+			return idpcrypto.NotFound("passkey not found")
 		}
 		return err
 	}
 	if fromPGUUID(cred.UserID) != userID {
-		return idpcrypto.NotFound("no such passkey")
+		return idpcrypto.NotFound("passkey not found")
 	}
 	count, err := q.CountWebAuthnCredentialsByUser(ctx, toPGUUID(userID))
 	if err != nil {
 		return err
 	}
 	if userRow.PasswordHash == nil && count <= 1 {
-		return idpcrypto.Conflict("cannot remove the last passkey on an account without a password")
+		return idpcrypto.Conflict("this is the account's only way to sign in: set a password or add another passkey first")
 	}
 	n, err := q.DeleteWebAuthnCredential(ctx, store.DeleteWebAuthnCredentialParams{
 		CredentialID: credentialID,
@@ -405,7 +405,7 @@ func (u *Users) RemovePasskey(ctx context.Context, userID uuid.UUID, credentialI
 		return err
 	}
 	if n == 0 {
-		return idpcrypto.NotFound("no such passkey")
+		return idpcrypto.NotFound("passkey not found")
 	}
 	return tx.Commit(ctx)
 }

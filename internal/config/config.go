@@ -38,22 +38,22 @@ type PublicClient struct {
 
 // Config holds all runtime settings for qits-idp-goservice.
 type Config struct {
-	Environment string
-	Domain      string // normalized lowercase QITS_DOMAIN, or "localhost"
-	Issuer      string // https://idp.qits.<domain>
+	Environment  string
+	Domain       string // normalized lowercase QITS_DOMAIN, or "localhost"
+	Issuer       string // https://idp.qits.<domain>
 	EndpointBase string // e.g. https://idp.qits.<domain>/idp (no trailing slash)
 
-	SigningKeyBits              int
-	TokenTTL                    time.Duration
-	TokenIntrospectionJWTTTL    time.Duration
-	TokenMaxExpiresInSeconds    int64
-	TokenExchangeActors         map[string]bool
-	TokenExchangeTTL            time.Duration
-	RefreshTokenTTL             time.Duration
-	SessionTTL                  time.Duration
-	DeviceIdleTTL               time.Duration
-	DeviceAbsoluteTTL           time.Duration
-	DeviceReuseGrace            time.Duration
+	SigningKeyBits           int
+	TokenTTL                 time.Duration
+	TokenIntrospectionJWTTTL time.Duration
+	TokenMaxExpiresInSeconds int64
+	TokenExchangeActors      map[string]bool
+	TokenExchangeTTL         time.Duration
+	RefreshTokenTTL          time.Duration
+	SessionTTL               time.Duration
+	DeviceIdleTTL            time.Duration
+	DeviceAbsoluteTTL        time.Duration
+	DeviceReuseGrace         time.Duration
 
 	WorkstationClient PublicClient
 	CLIClient         PublicClient
@@ -61,9 +61,9 @@ type Config struct {
 	SPAClient         PublicClient
 	AndroidClient     PublicClient
 
-	WebAuthnRPName      string
+	WebAuthnRPName       string
 	WebAuthnChallengeKey string
-	ChallengeCookieName string
+	ChallengeCookieName  string
 
 	SeedClientID     string
 	SeedClientSecret string
@@ -80,13 +80,13 @@ type Config struct {
 	OnboardingApplication string
 
 	// HTTP / TLS / Direct ingress
-	PlainAddr     string
-	TLSAddr       string
-	TLSEnabled    bool
-	CertFile      string
-	KeyFile       string
-	ServedHosts   []string
-	ShutdownDelay time.Duration
+	PlainAddr       string
+	TLSAddr         string
+	TLSEnabled      bool
+	CertFile        string
+	KeyFile         string
+	ServedHosts     []string
+	ShutdownDelay   time.Duration
 	DBRetryDeadline time.Duration
 
 	// Eventstream & Frontend
@@ -263,27 +263,27 @@ func Load() (Config, error) {
 			CodeTTL:        cliCodeTTL,
 			AccessTokenTTL: cliAccessTTL,
 		},
-		WebAuthnRPName:       envOr("QITS_IDP_WEBAUTHN_RP_NAME", "qits platform"),
-		WebAuthnChallengeKey: challengeKey,
-		ChallengeCookieName:  envOr("QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "_quarkus_webauthn_challenge"),
-		SeedClientID:         strings.TrimSpace(os.Getenv("QITS_IDP_SEED_CLIENT_ID")),
-		SeedClientSecret:     os.Getenv("QITS_IDP_SEED_CLIENT_SECRET"),
-		AdoptClientIDs:       adoptIDs,
-		AdoptSecrets:         adoptSecrets,
-		SelfClientID:         strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
-		SelfClientSecret:     os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
+		WebAuthnRPName:        envOr("QITS_IDP_WEBAUTHN_RP_NAME", "qits platform"),
+		WebAuthnChallengeKey:  challengeKey,
+		ChallengeCookieName:   envOr("QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "_quarkus_webauthn_challenge"),
+		SeedClientID:          strings.TrimSpace(os.Getenv("QITS_IDP_SEED_CLIENT_ID")),
+		SeedClientSecret:      os.Getenv("QITS_IDP_SEED_CLIENT_SECRET"),
+		AdoptClientIDs:        adoptIDs,
+		AdoptSecrets:          adoptSecrets,
+		SelfClientID:          strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
+		SelfClientSecret:      os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
 		OnboardingApplication: envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
-		PlainAddr:            envOr("QITS_HTTP_ADDR", ":8080"),
-		TLSAddr:              envOr("QITS_TLS_ADDR", ":443"),
-		TLSEnabled:           tlsEnabled,
-		CertFile:             certFile,
-		KeyFile:              keyFile,
-		ServedHosts:          servedHosts,
-		ShutdownDelay:        5 * time.Second,
-		DBRetryDeadline:      15 * time.Second,
-		EventstreamEnabled:   eventstreamEnabled,
-		EventsURL:            eventsURL,
-		WebUIDir:             envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),
+		PlainAddr:             envOr("QITS_HTTP_ADDR", ":8080"),
+		TLSAddr:               envOr("QITS_TLS_ADDR", ":443"),
+		TLSEnabled:            tlsEnabled,
+		CertFile:              certFile,
+		KeyFile:               keyFile,
+		ServedHosts:           servedHosts,
+		ShutdownDelay:         5 * time.Second,
+		DBRetryDeadline:       15 * time.Second,
+		EventstreamEnabled:    eventstreamEnabled,
+		EventsURL:             eventsURL,
+		WebUIDir:              envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),
 	}, nil
 }
 

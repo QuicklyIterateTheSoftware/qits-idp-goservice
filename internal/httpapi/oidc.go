@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -22,17 +23,17 @@ const (
 )
 
 type openIDConfigResponse struct {
-	Issuer                             string   `json:"issuer"`
-	AuthorizationEndpoint              string   `json:"authorization_endpoint"`
-	TokenEndpoint                      string   `json:"token_endpoint"`
-	JwksURI                            string   `json:"jwks_uri"`
-	GrantTypesSupported                []string `json:"grant_types_supported"`
-	TokenEndpointAuthMethodsSupported  []string `json:"token_endpoint_auth_methods_supported"`
-	ResponseTypesSupported             []string `json:"response_types_supported"`
-	CodeChallengeMethodsSupported      []string `json:"code_challenge_methods_supported"`
-	SubjectTypesSupported              []string `json:"subject_types_supported"`
-	IDTokenSigningAlgValuesSupported   []string `json:"id_token_signing_alg_values_supported"`
-	ClaimsSupported                    []string `json:"claims_supported"`
+	Issuer                            string   `json:"issuer"`
+	AuthorizationEndpoint             string   `json:"authorization_endpoint"`
+	TokenEndpoint                     string   `json:"token_endpoint"`
+	JwksURI                           string   `json:"jwks_uri"`
+	GrantTypesSupported               []string `json:"grant_types_supported"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+	ResponseTypesSupported            []string `json:"response_types_supported"`
+	CodeChallengeMethodsSupported     []string `json:"code_challenge_methods_supported"`
+	SubjectTypesSupported             []string `json:"subject_types_supported"`
+	IDTokenSigningAlgValuesSupported  []string `json:"id_token_signing_alg_values_supported"`
+	ClaimsSupported                   []string `json:"claims_supported"`
 }
 
 func (h *Handler) handleOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
@@ -425,9 +426,11 @@ func (h *Handler) validateRedirectURI(pc config.PublicClient, raw string) (isLoo
 		}
 		return true, isLoopbackCallback(u, false)
 	case config.PublicClientDevSPA:
-		return false, isLoopbackCallback(u, true) && u.Path == "/auth/callback"
+		return false, isLoopbackCallback(u, true) && u.EscapedPath() == "/auth/callback"
 	case config.PublicClientSPA:
-		if strings.ToLower(u.Scheme) != "https" || u.Port() != "" || u.Path != "/auth/callback" {
+		// EscapedPath, not Path: a percent-encoded spelling of the callback
+		// (/auth/%63allback) is another target, not the callback.
+		if strings.ToLower(u.Scheme) != "https" || u.Port() != "" || u.EscapedPath() != "/auth/callback" {
 			return false, false
 		}
 		return false, BrowserSsoAllowedHost(h.Cfg, u.Hostname())
@@ -444,8 +447,9 @@ func isLoopbackCallback(u *url.URL, allowLocalhost bool) bool {
 	if strings.ToLower(u.Scheme) != "http" {
 		return false
 	}
-	port := u.Port()
-	if port == "" {
+	// A real listening port: 1..65535 in canonical decimal (no :0, no :65536).
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != u.Port() {
 		return false
 	}
 	host := u.Hostname()

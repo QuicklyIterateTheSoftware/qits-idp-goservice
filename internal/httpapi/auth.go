@@ -142,7 +142,7 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Password != "" {
-		writeAuthError(w, idpcrypto.AuthInvalidRequest("password cannot be chosen during registration"))
+		writeAuthError(w, idpcrypto.AuthInvalidRequest("the idp sets the password on registration; do not send one"))
 		return
 	}
 	hasAttestation := len(req.Attestation) > 0 && string(req.Attestation) != "null"

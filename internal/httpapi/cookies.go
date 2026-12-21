@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	SessionCookieName    = "qits-session"
-	HostDeviceCookieName = "__Host-qits-device"
+	SessionCookieName     = "qits-session"
+	HostDeviceCookieName  = "__Host-qits-device"
 	LocalDeviceCookieName = "qits-device"
 )
 
 var (
-	reDNSLabel      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	reDNSLabel       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	reLoopbackOrigin = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$`)
 )
 
@@ -282,12 +282,14 @@ func extractRequestPageOrigin(r *http.Request) string {
 	return strings.ToLower(u.Scheme) + "://" + u.Host
 }
 
+// isMutatingMethod fails closed, as Java's BrowserOriginGate does: only GET, HEAD and OPTIONS
+// pass ungated; every other method, PROPFIND or one nobody has heard of included, is gated.
 func isMutatingMethod(m string) bool {
 	switch m {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
+	default:
+		return true
 	}
 }
 

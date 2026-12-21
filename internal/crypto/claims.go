@@ -254,21 +254,23 @@ func ParseClaims(raw *string) map[string]string {
 }
 
 // ValidateGitRefs validates a stated gitRefs slice (nil stays nil; empty slice stays non-nil []).
+// A refusal names the index of the bad entry, never its value: the value is the caller's string
+// and may hold anything.
 func ValidateGitRefs(in []string) ([]string, error) {
 	if in == nil {
 		return nil, nil
 	}
 	if len(in) > MaxGitRefs {
-		return nil, InvalidRequest(fmt.Sprintf("gitRefs may contain at most %d entries", MaxGitRefs))
+		return nil, InvalidRequest(fmt.Sprintf("gitRefs may hold at most %d entries", MaxGitRefs))
 	}
 	seen := make(map[string]bool, len(in))
 	out := make([]string, 0, len(in))
-	for _, entry := range in {
-		if !validGitRefEntry(entry) {
-			return nil, InvalidRequest(fmt.Sprintf("invalid git ref pattern %q", entry))
+	for i, entry := range in {
+		if problem := gitRefProblem(entry); problem != "" {
+			return nil, InvalidRequest(fmt.Sprintf("gitRefs[%d] %s", i, problem))
 		}
 		if seen[entry] {
-			return nil, InvalidRequest(fmt.Sprintf("duplicate git ref pattern %q", entry))
+			return nil, InvalidRequest(fmt.Sprintf("gitRefs[%d] repeats an earlier entry", i))
 		}
 		seen[entry] = true
 		out = append(out, entry)
@@ -276,23 +278,25 @@ func ValidateGitRefs(in []string) ([]string, error) {
 	return out, nil
 }
 
-func validGitRefEntry(entry string) bool {
-	if entry == "" || len(entry) > MaxGitRefLength {
-		return false
-	}
-	if !strings.HasPrefix(entry, GitRefPrefix) {
-		return false
+func validGitRefEntry(entry string) bool { return gitRefProblem(entry) == "" }
+
+// gitRefProblem says what is wrong with one entry, or "" when nothing is.
+func gitRefProblem(entry string) string {
+	if len(entry) > MaxGitRefLength {
+		return fmt.Sprintf("must be at most %d characters", MaxGitRefLength)
 	}
 	for i := 0; i < len(entry); i++ {
-		c := entry[i]
-		if c < 0x20 || c == 0x7f {
-			return false
-		}
-		if c == '*' && i != len(entry)-1 {
-			return false
+		if c := entry[i]; c < 0x20 || c == 0x7f {
+			return "may not hold a control character"
 		}
 	}
-	return true
+	if !strings.HasPrefix(entry, GitRefPrefix) {
+		return "must start with " + GitRefPrefix
+	}
+	if star := strings.IndexByte(entry, '*'); star >= 0 && star != len(entry)-1 {
+		return "may hold * only as its last character"
+	}
+	return ""
 }
 
 // FormatGitRefs preserves the NULL vs "" distinction (nil -> nil; [] -> &"").
