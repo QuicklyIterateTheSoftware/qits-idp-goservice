@@ -943,6 +943,20 @@ paths:
   /idp/api/remembered-devices:
     get:
       operationId: listRememberedDevices
+      x-qits-action:
+        version: 1
+        command: remembered-devices list
+        summary: "List your remembered browsers: each one's id, its label (the browser it was remembered from), when it last signed in, when it expires, and which one this is."
+        notes:
+        - "CURRENT marks the browser the calling session was opened through; a CLI session has none."
+        - "-o json prints the idp's answer, with createdAt and absoluteExpiresAt too."
+        - "Revoke one with `qits remembered-devices revoke --device <id>`."
+        - "HTTP 403: remembered devices are a person's own: only the session of `qits login` (or a browser) may reach them."
+        examples:
+        - "qits remembered-devices list"
+        - "qits remembered-devices list -o json"
+        output:
+          columns: [id, label, lastUsedAt, expiresAt, current]
       security:
       - Session: []
       - SecurityScheme: []
@@ -966,6 +980,18 @@ paths:
   /idp/api/remembered-devices/{id}:
     delete:
       operationId: revokeRememberedDevice
+      x-qits-action:
+        version: 1
+        command: remembered-devices revoke
+        summary: "Forget one remembered browser: it signs in with a password again, and every session it opened ends now."
+        notes:
+        - "The id is the ID column of `qits remembered-devices list`."
+        - "HTTP 403: remembered devices are a person's own: only the session of `qits login` (or a browser) may reach them."
+        - "HTTP 404: you have no such remembered device."
+        examples:
+        - "qits remembered-devices revoke --device 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
+        args:
+          id: { option: --device, completes: remembered-devices list }
       security:
       - Session: []
       - SecurityScheme: []
@@ -1555,6 +1581,10 @@ x-qits-action-groups:
     summary: "The people who sign in to the platform, on the idp: invite mints a register token, register spends one on a new username and shows the generated password once, list shows the users and their roles, subjects shows each user's subject id (what a toggle's user rule names), and delete removes one."
     notes:
     - "invite, list and delete need qits:admin; subjects needs qits:admin or the delivery desk; register needs only the token, and no sign-in."
+  remembered-devices:
+    summary: "Your remembered browsers at the idp: the browsers that sign back in without a password. list shows them, and revoke forgets one and ends every session it opened."
+    notes:
+    - "Only your own: the idp answers a person signed in with `qits login` (or a browser), and refuses any other credential, an agent's QITS_TOKEN among them, with 403."
 x-qits-subtrees:
   /idp/:
     get:

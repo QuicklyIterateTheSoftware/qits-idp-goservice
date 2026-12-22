@@ -1,6 +1,18 @@
 {
   "version": 1,
   "commands": {
+    "remembered-devices list": {},
+    "remembered-devices revoke": {
+      "args": [
+        {
+          "names": [
+            "--device"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "users delete": {
       "args": [
         {
