@@ -390,7 +390,10 @@ components:
         createdAt:
           type: string
         rotatedAt:
-          type: string
+          description: "When the secret was last rotated; null for never."
+          type:
+          - string
+          - "null"
     SessionView:
       type: object
       properties:
@@ -970,6 +973,7 @@ paths:
       parameters:
       - name: id
         in: path
+        description: "The device to forget: its id, from `qits remembered-devices list`."
         required: true
         schema:
           $ref: "#/components/schemas/UUID"
@@ -980,6 +984,8 @@ paths:
           description: "No live session cookie and no bearer, or an invalid bearer."
         "403":
           description: "The credential is not a person's: only the browser session or the bearer of `qits login` is taken."
+        "404":
+          description: "The caller has no remembered device with this id"
       summary: Revoke
       tags:
       - Idp Remembered Devices Controller
@@ -1262,6 +1268,19 @@ paths:
   /idp/api/user-subjects:
     get:
       operationId: listUserSubjects
+      x-qits-action:
+        version: 1
+        command: users subjects
+        summary: "List each user's subject id beside their name: the id a toggle's user rule names (`qits toggles set-rules`)."
+        notes:
+        - "People only; an agent's subject is its tok-... id."
+        - "Needs qits:admin or the delivery desk."
+        - "HTTP 403: listing user subjects needs qits:admin or the delivery desk."
+        examples:
+        - "qits users subjects"
+        - "qits users subjects -o json"
+        output:
+          columns: [username, subject]
       security:
       - SecurityScheme: [qits:admin, qits:desk-admin, qits:system]
       - Session: [qits:admin]
@@ -1285,6 +1304,18 @@ paths:
   /idp/api/users:
     get:
       operationId: listUsers
+      x-qits-action:
+        version: 1
+        command: users list
+        summary: "List the users: name, when each registered, and their roles."
+        notes:
+        - "Needs qits:admin."
+        - "HTTP 403: managing users needs qits:admin."
+        examples:
+        - "qits users list"
+        - "qits users list -o json"
+        output:
+          columns: [username, createdAt, roles]
       security:
       - SecurityScheme: [qits:admin]
       - Session: [qits:admin]
@@ -1308,6 +1339,18 @@ paths:
   /idp/api/users/{username}:
     delete:
       operationId: deleteUser
+      x-qits-action:
+        version: 1
+        command: users delete
+        summary: "Delete a user: their sign-ins and sessions go with them."
+        notes:
+        - "Needs qits:admin, and nobody can delete themselves."
+        - "HTTP 403: managing users needs qits:admin."
+        - "HTTP 404: there is no such user. HTTP 409: it is the user this call is signed in as."
+        examples:
+        - "qits users delete jan"
+        args:
+          username: { position: 1, completes: users list }
       security:
       - SecurityScheme: [qits:admin]
       - Session: [qits:admin]
@@ -1315,6 +1358,7 @@ paths:
       parameters:
       - name: username
         in: path
+        description: "The user to delete."
         required: true
         schema:
           type: string
@@ -1325,6 +1369,10 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is a commissioned token."
+        "404":
+          description: "No such user"
+        "409":
+          description: "The caller is this user"
       summary: Delete
       tags:
       - Idp Users Controller
@@ -1502,6 +1550,11 @@ paths:
       responses:
         "200":
           description: OK
+x-qits-action-groups:
+  users:
+    summary: "The people who sign in to the platform, on the idp: invite mints a register token, register spends one on a new username and shows the generated password once, list shows the users and their roles, subjects shows each user's subject id (what a toggle's user rule names), and delete removes one."
+    notes:
+    - "invite, list and delete need qits:admin; subjects needs qits:admin or the delivery desk; register needs only the token, and no sign-in."
 x-qits-subtrees:
   /idp/:
     get:

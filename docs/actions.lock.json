@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "commands": {
+    "users delete": {
+      "args": [
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "users list": {},
+    "users subjects": {}
+  }
+}
