@@ -1,5 +1,6 @@
 // Package contracts_test holds qits-idp-goservice to every platform contract check:
 //   - TestOpenAPI: docs/openapi.yml against registered routes
+//   - TestRoles: the callers docs/openapi.yml names against this service
 //   - TestGoldenMasters: golden-masters/ replayed against this service
 //   - TestConsumerPacts: every deployed consumer pact against qits-idp-service
 //   - TestOwnPacts: pacts/ for qits-certificates-service and qits-events-service
@@ -24,7 +25,10 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 )
 
-func TestMain(m *testing.M) { testkit.Main(m) }
+func TestMain(m *testing.M) {
+	contracts.RoleFindingsFail = true
+	testkit.Main(m)
+}
 
 func start(t *testing.T) (*testkit.Env, *states) {
 	env := testkit.Start(t, testkit.Options{
@@ -38,6 +42,13 @@ func TestOpenAPI(t *testing.T) {
 	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{
 		Register: func(m contracts.Mux) {
 			env.Handler.RegisterDocumented(m)
+			// The other routes of httpapi.Handler.Build. Keep the two lists alike.
+			for _, pattern := range []string{
+				"GET /idp/q/health", "GET /idp/q/health/live", "GET /idp/q/health/ready", "GET /idp/q/health/well",
+				"GET /idp/q/openapi", "/idp/",
+			} {
+				m.Handle(pattern, http.NotFoundHandler())
+			}
 		},
 	})
 }
