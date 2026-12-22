@@ -1018,6 +1018,18 @@ paths:
   /idp/api/service-clients:
     get:
       operationId: listServiceClients
+      x-qits-action:
+        version: 1
+        command: service-clients list
+        summary: "List the idp's service clients, oldest first: each one's id, when it was created, and when its secret was last rotated (empty for never)."
+        notes:
+        - "It never shows a secret."
+        - "HTTP 403: reading service clients needs qits:admin, qits:agent, qits:system, qits:admin-agent or qits:desk-admin."
+        examples:
+        - "qits service-clients list"
+        - "qits service-clients list -o json"
+        output:
+          columns: [clientId, createdAt, rotatedAt]
       security:
       - SecurityScheme: [qits:admin, qits:agent, qits:system, qits:admin-agent, qits:desk-admin]
       - Session: [qits:admin]
@@ -1585,6 +1597,10 @@ x-qits-action-groups:
     summary: "Your remembered browsers at the idp: the browsers that sign back in without a password. list shows them, and revoke forgets one and ends every session it opened."
     notes:
     - "Only your own: the idp answers a person signed in with `qits login` (or a browser), and refuses any other credential, an agent's QITS_TOKEN among them, with 403."
+  service-clients:
+    summary: "The idp's service clients: one per platform service that declares idp:client. list shows each one's id, when it was created and when its secret was last rotated. Never a secret."
+    notes:
+    - "Reading needs qits:admin, qits:agent, qits:system, qits:admin-agent or qits:desk-admin."
 x-qits-subtrees:
   /idp/:
     get:

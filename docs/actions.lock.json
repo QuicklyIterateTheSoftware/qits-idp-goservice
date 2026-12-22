@@ -13,6 +13,7 @@
         }
       ]
     },
+    "service-clients list": {},
     "users delete": {
       "args": [
         {
