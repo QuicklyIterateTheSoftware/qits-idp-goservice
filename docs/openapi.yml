@@ -1,4 +1,6 @@
-# Edit by hand. internal/contracts (TestOpenAPI, TestRoles) holds it to the code.
+# Edit by hand, then run openapigen (README.md): internal/apigen, the types and routes the
+# service is made of, is generated from it. Properties stand in the order they are sent,
+# and required says that a field is always there.
 ---
 openapi: 3.1.0
 components:
@@ -27,14 +29,19 @@ components:
       properties:
         clientId:
           type: string
+        # What else a claim says is not read, so it may be anything.
         applicationName:
           type: string
+          x-qits-raw: true
         environmentName:
           type: string
+          x-qits-raw: true
         createdAt:
           type: string
+          x-qits-raw: true
     CollectReport:
       type: object
+      required: [dryRun, removed, kept, keptCounts]
       properties:
         dryRun:
           type: boolean
@@ -102,6 +109,7 @@ components:
             requires it.
     CommissionResponse:
       type: object
+      required: [clientId, secret, owner, contextKind, contextId, claims, gitRefs, createdAt]
       properties:
         clientId:
           type: string
@@ -125,6 +133,8 @@ components:
           type: string
     CommissionResponse1:
       type: object
+      required: [tokenId, token, subject, owner, contextKind, contextId, claims, gitRefs,
+        createdAt, expiresAt]
       properties:
         tokenId:
           type: string
@@ -149,9 +159,10 @@ components:
         createdAt:
           type: string
         expiresAt:
-          type: string
+          type: [string, "null"]
     CommissionView:
       type: object
+      required: [clientId, owner, contextKind, contextId, claims, gitRefs, createdAt]
       properties:
         clientId:
           type: string
@@ -178,6 +189,7 @@ components:
           type: string
     CreatedResponse:
       type: object
+      required: [clientId, secret, createdBy, createdAt]
       properties:
         clientId:
           type: string
@@ -189,6 +201,7 @@ components:
           type: string
     Device:
       type: object
+      required: [id, clientId, kind, createdAt, expiresAt, revokedAt, peerId]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -201,10 +214,13 @@ components:
         expiresAt:
           $ref: "#/components/schemas/Instant"
         revokedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         peerId:
           description: "The qits-network-access peer a qits-android session is bound to; null for every other client."
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
     GitRefsRequest:
       type: object
       properties:
@@ -236,6 +252,8 @@ components:
           type: string
     IntrospectionResponse:
       type: object
+      required: [tokenId, subject, roles, claims, gitRefs, contextKind, contextId, accessToken,
+        expiresIn, expiresAt]
       properties:
         tokenId:
           type: string
@@ -263,9 +281,10 @@ components:
           type: integer
           format: int64
         expiresAt:
-          type: string
+          type: [string, "null"]
     Judged:
       type: object
+      required: [clientId, createdAt, createdBy, reason]
       properties:
         clientId:
           type: string
@@ -277,14 +296,15 @@ components:
           type: string
     KeptCounts:
       type: object
+      required: [caller, claimed, grace]
       properties:
+        caller:
+          type: integer
+          format: int32
         claimed:
           type: integer
           format: int32
         grace:
-          type: integer
-          format: int32
-        caller:
           type: integer
           format: int32
     LoginRequest:
@@ -301,6 +321,7 @@ components:
           type: boolean
     MintResponse:
       type: object
+      required: [id, token, createdAt]
       properties:
         id:
           type: string
@@ -310,6 +331,7 @@ components:
           type: string
     Passkey:
       type: object
+      required: [credentialId, aaguid, createdAt]
       properties:
         credentialId:
           type: string
@@ -317,6 +339,15 @@ components:
           $ref: "#/components/schemas/UUID"
         createdAt:
           $ref: "#/components/schemas/Instant"
+    OAuthError:
+      type: object
+      required: [error, error_description]
+      properties:
+        error:
+          type: string
+          description: "invalid_request, not_found, conflict, server_error and the like"
+        error_description:
+          type: string
     PasswordRequest:
       type: object
       properties:
@@ -336,6 +367,7 @@ components:
           additionalProperties: {}
     RegisteredView:
       type: object
+      required: [userId, username, roles, expiresAt]
       properties:
         userId:
           type: string
@@ -351,6 +383,7 @@ components:
           type: string
     RememberedDevice:
       type: object
+      required: [id, label, createdAt, lastUsedAt, expiresAt, absoluteExpiresAt, current]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -368,11 +401,13 @@ components:
           type: boolean
     ReturnLocation:
       type: object
+      required: [location]
       properties:
         location:
           type: string
     RotatedResponse:
       type: object
+      required: [clientId, secret, rotatedAt]
       properties:
         clientId:
           type: string
@@ -382,6 +417,7 @@ components:
           type: string
     ServiceClientView:
       type: object
+      required: [clientId, source, createdAt, rotatedAt]
       properties:
         clientId:
           type: string
@@ -396,6 +432,7 @@ components:
           - "null"
     SessionView:
       type: object
+      required: [userId, username, roles, expiresAt]
       properties:
         userId:
           type: string
@@ -409,6 +446,7 @@ components:
           type: string
     SubjectView:
       type: object
+      required: [subject, username]
       properties:
         subject:
           type: string
@@ -416,6 +454,8 @@ components:
           type: string
     TokenView:
       type: object
+      required: [tokenId, subject, owner, contextKind, contextId, claims, gitRefs, createdAt,
+        expiresAt]
       properties:
         tokenId:
           type: string
@@ -438,9 +478,10 @@ components:
         createdAt:
           type: string
         expiresAt:
-          type: string
+          type: [string, "null"]
     RegisterTokenView:
       type: object
+      required: [id, createdAt, consumedAt, createdUserId]
       properties:
         id:
           type: string
@@ -460,6 +501,7 @@ components:
       pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
     UserView:
       type: object
+      required: [username, createdAt, roles]
       properties:
         username:
           type: string
@@ -473,6 +515,7 @@ paths:
   /idp/.well-known/openid-configuration:
     get:
       operationId: getOpenIdConfiguration
+      x-qits-raw: "the discovery document, whose members the OIDC standard names"
       x-qits-open: "Discovery: clients read it before they have a token."
       parameters:
       - name: Host
@@ -497,6 +540,7 @@ paths:
   /idp/api/auth/login:
     post:
       operationId: login
+      x-qits-raw: "it sets the cookies of the session and of the browser"
       x-qits-open: "Sign-in: the password or the passkey in the body is the credential."
       requestBody:
         content:
@@ -521,6 +565,7 @@ paths:
   /idp/api/auth/login-options:
     post:
       operationId: getLoginOptions
+      x-qits-raw: "the options of WebAuthn, with the cookie of the challenge"
       x-qits-open: "Sign-in with a passkey starts here."
       requestBody:
         content:
@@ -543,6 +588,7 @@ paths:
   /idp/api/auth/logout:
     post:
       operationId: logout
+      x-qits-raw: "it clears the cookies of the session and of the browser"
       security:
       - Session: []
       x-qits-any-caller: "Any person by the browser session. It ends that session."
@@ -573,16 +619,31 @@ paths:
           description: No Content
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No live session cookie. A bearer is not read here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "403":
           description: "A request that changes something and does not come from a page of the platform."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Password
       tags:
       - Idp Auth Controller
   /idp/api/auth/register:
     post:
       operationId: register
+      x-qits-raw: "it sets the cookie of the session"
       x-qits-open: "Registration: the register token in the body is the credential. Without one, the browser session is."
       requestBody:
         content:
@@ -607,6 +668,7 @@ paths:
   /idp/api/auth/register-options:
     post:
       operationId: getRegisterOptions
+      x-qits-raw: "the options of WebAuthn, with the cookie of the challenge"
       x-qits-open: "Registration: the register token in the body is the credential. Without one, the browser session is."
       requestBody:
         content:
@@ -631,6 +693,7 @@ paths:
   /idp/api/auth/resume:
     post:
       operationId: resume
+      x-qits-raw: "it sets the cookies of the session and of the browser"
       security:
       - RememberedDevice: []
       x-qits-any-caller: "Any remembered browser, by its device cookie. It opens a new session for the same person."
@@ -685,6 +748,12 @@ paths:
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "A client with neither qits:system nor qits:agent."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Clients Controller
@@ -707,10 +776,20 @@ paths:
                 $ref: "#/components/schemas/CommissionResponse"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Commission
       tags:
       - Idp Clients Controller
@@ -732,6 +811,18 @@ paths:
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Neither a service client with qits:system nor the client itself. Every client may hand itself back, also a commissioned one, with its own Basic credentials and no role."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Decommission
       tags:
       - Idp Clients Controller
@@ -761,10 +852,26 @@ paths:
                 $ref: "#/components/schemas/CommissionView"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Replace Git Refs
       tags:
       - Idp Clients Controller
@@ -785,6 +892,12 @@ paths:
                   $ref: "#/components/schemas/Device"
         "401":
           description: "No live session cookie. A bearer is not read here."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Devices
       tags:
       - Idp Workstation Controller
@@ -807,6 +920,18 @@ paths:
           description: "No live session cookie. A bearer is not read here."
         "403":
           description: "A request that changes something and does not come from a page of the platform."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Revoke Device
       tags:
       - Idp Workstation Controller
@@ -831,10 +956,26 @@ paths:
                 $ref: "#/components/schemas/CollectReport"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No credentials, or invalid ones."
         "403":
           description: "Not a live service client with qits:system. A commissioned client or token is refused."
+        "409":
+          description: "What is there does not allow it; error_description says why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Collect Service Clients
       tags:
       - Idp Gc Controller
@@ -857,6 +998,12 @@ paths:
           description: "No live session cookie."
         "403":
           description: "The request carries an Authorization header. Only the browser session is taken here."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Passkeys Controller
@@ -879,6 +1026,24 @@ paths:
           description: "No live session cookie."
         "403":
           description: "The request carries an Authorization header. Only the browser session is taken here."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "409":
+          description: "What is there does not allow it; error_description says why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Delete
       tags:
       - Idp Passkeys Controller
@@ -900,6 +1065,12 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "Not a person who holds qits:admin now (by session or bearer), not a service client with qits:system by Basic, and not qits-onboarding's own service client by bearer. Every other bearer with qits:system is refused, and so is a commissioned token."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Mint
       description: "Mints one register token. Callers: qits:admin (a person,\
         \ or a static qits:system service client) and qits-onboarding's own\
@@ -933,6 +1104,16 @@ paths:
           description: "Not a person who holds qits:admin now (by session or bearer), not a service client with qits:system by Basic, and not qits-onboarding's own service client by bearer. Every other bearer with qits:system is refused, and so is a commissioned token."
         "404":
           description: No register token with this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Get
       description: "Reads one register token back by id: when it was minted, and\
         \ when and by which user it was spent (both null until then). Never the\
@@ -974,6 +1155,12 @@ paths:
           description: "No live session cookie and no bearer, or an invalid bearer."
         "403":
           description: "The credential is not a person's: only the browser session or the bearer of `qits login` is taken."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Remembered Devices Controller
@@ -1012,6 +1199,16 @@ paths:
           description: "The credential is not a person's: only the browser session or the bearer of `qits login` is taken."
         "404":
           description: "The caller has no remembered device with this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Revoke
       tags:
       - Idp Remembered Devices Controller
@@ -1047,6 +1244,12 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "None of the named roles. A session needs qits:admin. By Basic only a service client with qits:system is taken."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Service Clients Controller
@@ -1069,10 +1272,26 @@ paths:
                 $ref: "#/components/schemas/CreatedResponse"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "409":
+          description: "What is there does not allow it; error_description says why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Create
       tags:
       - Idp Service Clients Controller
@@ -1100,6 +1319,18 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "None of the named roles. A session needs qits:admin. By Basic only a service client with qits:system is taken."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Get
       tags:
       - Idp Service Clients Controller
@@ -1120,6 +1351,24 @@ paths:
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "409":
+          description: "What is there does not allow it; error_description says why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Delete
       tags:
       - Idp Service Clients Controller
@@ -1145,6 +1394,18 @@ paths:
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Rotate
       tags:
       - Idp Service Clients Controller
@@ -1168,10 +1429,26 @@ paths:
                 $ref: "#/components/schemas/SessionView"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Introspect
       tags:
       - Idp Sessions Controller
@@ -1193,6 +1470,12 @@ paths:
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "A client with neither qits:system nor qits:agent."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Tokens Controller
@@ -1215,10 +1498,26 @@ paths:
                 $ref: "#/components/schemas/CommissionResponse1"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "409":
+          description: "What is there does not allow it; error_description says why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Commission
       tags:
       - Idp Tokens Controller
@@ -1242,10 +1541,26 @@ paths:
                 $ref: "#/components/schemas/IntrospectionResponse"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Introspect
       tags:
       - Idp Tokens Controller
@@ -1267,6 +1582,18 @@ paths:
           description: "No Basic client credentials, or wrong ones; or a bearer that is no live commissioned token. A commissioned token may delete itself: it is its own bearer and needs no role."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Delete
       tags:
       - Idp Tokens Controller
@@ -1296,10 +1623,26 @@ paths:
                 $ref: "#/components/schemas/TokenView"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Replace Git Refs
       tags:
       - Idp Tokens Controller
@@ -1336,6 +1679,12 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "None of the named roles. A session needs qits:admin, and qits:admin counts only for a person who holds it now. By Basic only a service client is taken."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp User Subjects Controller
@@ -1371,6 +1720,12 @@ paths:
           description: "No credentials, or invalid ones."
         "403":
           description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is a commissioned token."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Users Controller
@@ -1409,8 +1764,22 @@ paths:
           description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is a commissioned token."
         "404":
           description: "No such user"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "409":
           description: "The caller is this user"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Delete
       tags:
       - Idp Users Controller
@@ -1431,6 +1800,12 @@ paths:
                   $ref: "#/components/schemas/Device"
         "401":
           description: "No live session cookie. A bearer is not read here."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: List
       tags:
       - Idp Workstation Controller
@@ -1453,12 +1828,25 @@ paths:
           description: "No live session cookie. A bearer is not read here."
         "403":
           description: "A request that changes something and does not come from a page of the platform."
+        "404":
+          description: "Nothing of the caller has this id or value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
       summary: Revoke
       tags:
       - Idp Workstation Controller
   /idp/authorize:
     get:
       operationId: authorize
+      x-qits-raw: "it redirects the browser"
       x-qits-open: "Where a sign-in starts. Without a session it sends the browser to the sign-in page."
       parameters:
       - name: client_id
@@ -1499,6 +1887,7 @@ paths:
   /idp/jwks:
     get:
       operationId: getJwks
+      x-qits-raw: "the key set, whose members the JWK standard names"
       x-qits-open: "The public keys: every service checks tokens with them."
       responses:
         "200":
@@ -1514,6 +1903,7 @@ paths:
   /idp/token:
     post:
       operationId: issueToken
+      x-qits-raw: "the token endpoint of OAuth: a form body, and answers that depend on the grant"
       x-qits-open: "It issues the tokens. The request carries its own credential: client id and secret (Basic or form), an authorization code, or a refresh token."
       requestBody:
         content:
@@ -1556,6 +1946,7 @@ paths:
   /idp/q/health:
     get:
       operationId: health
+      x-qits-raw: "a health probe"
       x-qits-open: The health probe of the platform.
       responses:
         "200":
@@ -1563,6 +1954,7 @@ paths:
   /idp/q/health/live:
     get:
       operationId: healthLive
+      x-qits-raw: "a health probe"
       x-qits-open: The health probe of the platform.
       responses:
         "200":
@@ -1570,6 +1962,7 @@ paths:
   /idp/q/health/ready:
     get:
       operationId: healthReady
+      x-qits-raw: "a health probe"
       x-qits-open: The health probe of the platform.
       responses:
         "200":
@@ -1577,6 +1970,7 @@ paths:
   /idp/q/health/well:
     get:
       operationId: healthWell
+      x-qits-raw: "a health probe"
       x-qits-open: The health probe of the platform.
       responses:
         "200":
@@ -1584,6 +1978,7 @@ paths:
   /idp/q/openapi:
     get:
       operationId: openapi
+      x-qits-raw: "this document"
       x-qits-open: This document.
       responses:
         "200":

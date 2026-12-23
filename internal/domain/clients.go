@@ -667,18 +667,18 @@ type GCClaim struct {
 
 // GCVerdict is one row in the GC outcome report.
 type GCVerdict struct {
-	ClientID  string    `json:"clientId"`
-	CreatedAt time.Time `json:"createdAt"`
-	CreatedBy string    `json:"createdBy"`
-	Reason    string    `json:"reason"`
+	ClientID  string
+	CreatedAt time.Time
+	CreatedBy string
+	Reason    string
 }
 
 // GCOutcome is the result of UnclaimedServiceClientCollector.Collect.
 type GCOutcome struct {
-	DryRun     bool           `json:"dryRun"`
-	Removed    []GCVerdict    `json:"removed"`
-	Kept       []GCVerdict    `json:"kept"`
-	KeptCounts map[string]int `json:"keptCounts"`
+	DryRun     bool
+	Removed    []GCVerdict
+	Kept       []GCVerdict
+	KeptCounts map[string]int
 }
 
 // CollectUnclaimedServiceClients implements UnclaimedServiceClientCollector.

@@ -36,7 +36,7 @@ type openIDConfigResponse struct {
 	ClaimsSupported                   []string `json:"claims_supported"`
 }
 
-func (h *Handler) handleOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
 	base := h.endpointBaseForRequest(r)
 	writeJSON(w, http.StatusOK, openIDConfigResponse{
 		Issuer:                h.Cfg.Issuer,
@@ -95,14 +95,14 @@ func (h *Handler) matchesCanonicalAuthority(host string) bool {
 	return false
 }
 
-func (h *Handler) handleJWKS(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetJwks(w http.ResponseWriter, r *http.Request) {
 	keys := h.Keys.JWKS()
 	writeJSON(w, http.StatusOK, struct {
 		Keys []idpcrypto.RSAJWK `json:"keys"`
 	}{Keys: keys})
 }
 
-func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) IssueToken(w http.ResponseWriter, r *http.Request) {
 	body, err := readBody(r)
 	if err != nil {
 		writeOAuthError(w, idpcrypto.InvalidRequest("could not read request body"))
@@ -312,7 +312,7 @@ func (h *Handler) mintPublicTokenResponse(w http.ResponseWriter, r *http.Request
 	})
 }
 
-func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	clientID := strings.TrimSpace(q.Get("client_id"))
 	redirectURI := strings.TrimSpace(q.Get("redirect_uri"))

@@ -59,21 +59,25 @@ func writeAuthError(w http.ResponseWriter, err *idpcrypto.AuthError) {
 }
 
 func writeError(w http.ResponseWriter, err error) {
+	status, body := errorOf(err)
+	setNoStore(w)
+	if status == http.StatusUnauthorized && errors.As(err, new(*idpcrypto.OAuthError)) {
+		w.Header().Set("WWW-Authenticate", BasicRealm)
+	}
+	writeJSON(w, status, body)
+}
+
+// errorOf is the status and the body of err. One that is no refusal says nothing of its cause.
+func errorOf(err error) (int, errorBody) {
 	var oerr *idpcrypto.OAuthError
 	if errors.As(err, &oerr) {
-		writeOAuthError(w, oerr)
-		return
+		return oerr.Status, errorBody{Error: oerr.Code, ErrorDescription: oerr.Description}
 	}
 	var aerr *idpcrypto.AuthError
 	if errors.As(err, &aerr) {
-		writeAuthError(w, aerr)
-		return
+		return aerr.Status, errorBody{Error: aerr.Code, ErrorDescription: aerr.Description}
 	}
-	setNoStore(w)
-	writeJSON(w, http.StatusInternalServerError, errorBody{
-		Error:            "server_error",
-		ErrorDescription: "internal server error",
-	})
+	return http.StatusInternalServerError, errorBody{Error: "server_error", ErrorDescription: "internal server error"}
 }
 
 func readBody(r *http.Request) ([]byte, error) {
@@ -121,7 +125,11 @@ type callerResult struct {
 	// onboardingClientID is qits-onboarding's service client, when that is
 	// the caller (requireRegisterTokenCaller only).
 	onboardingClientID string
-	err                error
+	// collectorID is the service client that collects (collector only).
+	collectorID string
+	// cookies are the request's Cookie headers.
+	cookies []string
+	err     error
 }
 
 // authenticateBasicClient validates Basic credentials against ClientRegistry.

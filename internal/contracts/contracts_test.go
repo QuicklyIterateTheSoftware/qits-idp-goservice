@@ -42,13 +42,8 @@ func TestOpenAPI(t *testing.T) {
 	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{
 		Register: func(m contracts.Mux) {
 			env.Handler.RegisterDocumented(m)
-			// The other routes of httpapi.Handler.Build. Keep the two lists alike.
-			for _, pattern := range []string{
-				"GET /idp/q/health", "GET /idp/q/health/live", "GET /idp/q/health/ready", "GET /idp/q/health/well",
-				"GET /idp/q/openapi", "/idp/",
-			} {
-				m.Handle(pattern, http.NotFoundHandler())
-			}
+			// The web pages, which httpapi.Handler.Build adds.
+			m.Handle("/idp/", http.NotFoundHandler())
 		},
 	})
 }

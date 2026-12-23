@@ -10,13 +10,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 )
 
@@ -407,26 +410,47 @@ func TestAdmReadBody(t *testing.T) {
 	if _, err := readBody(r); err == nil {
 		t.Error("a failing body read is an error")
 	}
-	// Every body-reading admin door answers 400 on a broken body, before authenticating.
+	// Every operation that reads a body answers 400 on a broken one.
 	h := &Handler{}
-	for name, fn := range map[string]http.HandlerFunc{
-		"introspect session":  h.handleIntrospectSession,
-		"commission client":   h.handleCommissionClient,
-		"replace client refs": h.handleReplaceClientGitRefs,
-		"commission token":    h.handleCommissionToken,
-		"introspect token":    h.handleIntrospectToken,
-		"replace token refs":  h.handleReplaceTokenGitRefs,
-		"create svc client":   h.handleCreateServiceClient,
-		"collect":             h.handleCollectServiceClients,
+	mux := http.NewServeMux()
+	apigen.RegisterIdpSessionsController(mux, h, apicall.Open, h.failed, wire)
+	apigen.RegisterIdpClientsController(mux, h, apicall.Open, h.failed, wire)
+	apigen.RegisterIdpTokensController(mux, h, apicall.Open, h.failed, wire)
+	apigen.RegisterIdpServiceClientsController(mux, h, apicall.Open, h.failed, wire)
+	apigen.RegisterIdpGcController(mux, h, apicall.Open, h.failed, wire)
+	for _, op := range []struct{ method, path string }{
+		{"POST", "/idp/api/sessions/introspect"}, {"POST", "/idp/api/clients"}, {"PUT", "/idp/api/clients/x/git-refs"},
+		{"POST", "/idp/api/tokens"}, {"POST", "/idp/api/tokens/introspect"}, {"PUT", "/idp/api/tokens/00000000-0000-4000-8000-000000000001/git-refs"},
+		{"POST", "/idp/api/service-clients"}, {"POST", "/idp/api/gc/service-clients"},
 	} {
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r := httptest.NewRequest(op.method, op.path, nil)
 		r.Body = io.NopCloser(admErrReader{})
 		w := httptest.NewRecorder()
-		fn(w, r)
-		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_request") {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid request body") || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %s", op.path, w.Code, w.Body.String())
 		}
 	}
+}
+
+// An error the operation has no answer for is the 500, and says nothing of its cause.
+func TestARefusalTheDocumentLacksIsA500(t *testing.T) {
+	a, err := refuse(idpcrypto.Conflict("secret"), refusals[apigen.ListUsersAnswer]{500: apigen.ListUsers500})
+	want := noStore(apigen.ListUsers500(apigen.OAuthError{Error: "server_error", ErrorDescription: "internal server error"}))
+	if err != nil || !reflect.DeepEqual(a, want) {
+		t.Errorf("%+v, %v", a, err)
+	}
+}
+
+// Every operation has a caller or is open.
+func TestEveryOperationHasItsCaller(t *testing.T) {
+	for op := range callers {
+		if open[op] {
+			t.Errorf("%s has a caller and is open", op.ID)
+		}
+	}
+	h := &Handler{}
+	h.RegisterDocumented(http.NewServeMux()) // panics for one with neither
 }
 
 type admErrReader struct{}

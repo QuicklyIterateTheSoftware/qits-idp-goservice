@@ -6,39 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
+	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
 )
 
-type sessionView struct {
-	UserID    string   `json:"userId"`
-	Username  string   `json:"username"`
-	Roles     []string `json:"roles"`
-	ExpiresAt string   `json:"expiresAt"`
-}
-
-type registeredView struct {
-	UserID    string   `json:"userId"`
-	Username  string   `json:"username"`
-	Roles     []string `json:"roles"`
-	ExpiresAt string   `json:"expiresAt"`
-	Password  *string  `json:"password,omitempty"`
-}
-
 func formatInstant(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
-}
-
-func (h *Handler) handleReturnLocation(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	loc := BrowserSsoReturnLocation(h.Cfg, q.Get("return_host"), q.Get("return_path"))
-	setNoStore(w)
-	writeJSON(w, http.StatusOK, struct {
-		Location string `json:"location"`
-	}{Location: loc})
 }
 
 func (h *Handler) checkOneChallengeCookie(r *http.Request) (string, error) {
@@ -50,14 +25,7 @@ func (h *Handler) checkOneChallengeCookie(r *http.Request) (string, error) {
 	return val, nil
 }
 
-type registerRequest struct {
-	Username    string          `json:"username"`
-	Token       string          `json:"token"`
-	Password    string          `json:"password"`
-	Attestation json.RawMessage `json:"attestation"`
-}
-
-func (h *Handler) handleRegisterOptions(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	body, err := readBody(r)
 	if err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("invalid request body"))
@@ -67,7 +35,7 @@ func (h *Handler) handleRegisterOptions(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	var req registerRequest
+	var req apigen.RegisterRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("malformed json"))
 		return
@@ -130,13 +98,13 @@ func (h *Handler) handleRegisterOptions(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, opts)
 }
 
-func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	body, err := readBody(r)
 	if err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("invalid request body"))
 		return
 	}
-	var req registerRequest
+	var req apigen.RegisterRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("malformed json"))
 		return
@@ -178,14 +146,18 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
+		generated := ""
+		if res.GeneratedPassword != nil {
+			generated = *res.GeneratedPassword
+		}
 		setSessionCookie(w, r, h.Cfg, res.SessionToken)
 		setNoStore(w)
-		writeJSON(w, http.StatusOK, registeredView{
+		writeJSON(w, http.StatusOK, apigen.RegisteredView{
 			UserID:    res.Account.UserID.String(),
 			Username:  res.Account.Username,
 			Roles:     res.Account.Roles,
 			ExpiresAt: formatInstant(res.SessionExpiresAt),
-			Password:  res.GeneratedPassword,
+			Password:  generated,
 		})
 		return
 	}
@@ -221,7 +193,7 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setNoStore(w)
-	writeJSON(w, http.StatusOK, registeredView{
+	writeJSON(w, http.StatusOK, apigen.RegisteredView{
 		UserID:    caller.account.UserID.String(),
 		Username:  caller.account.Username,
 		Roles:     caller.account.Roles,
@@ -229,14 +201,7 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-type loginRequest struct {
-	Username  string          `json:"username"`
-	Password  string          `json:"password"`
-	Assertion json.RawMessage `json:"assertion"`
-	Remember  bool            `json:"remember"`
-}
-
-func (h *Handler) handleLoginOptions(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetLoginOptions(w http.ResponseWriter, r *http.Request) {
 	body, err := readBody(r)
 	if err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("invalid request body"))
@@ -246,7 +211,7 @@ func (h *Handler) handleLoginOptions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	var req loginRequest
+	var req apigen.LoginRequest
 	if len(strings.TrimSpace(string(body))) > 0 {
 		if err := json.Unmarshal(body, &req); err != nil {
 			writeAuthError(w, idpcrypto.AuthInvalidRequest("malformed json"))
@@ -262,7 +227,7 @@ func (h *Handler) handleLoginOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, opts)
 }
 
-func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	body, err := readBody(r)
 	if err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("invalid request body"))
@@ -272,7 +237,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("request body is required"))
 		return
 	}
-	var req loginRequest
+	var req apigen.LoginRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeAuthError(w, idpcrypto.AuthInvalidRequest("malformed json"))
 		return
@@ -336,7 +301,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var opened domain.OpenedSession
-	if req.Remember {
+	if req.Remember != nil && *req.Remember {
 		rem, err := h.Devices.Remember(r.Context(), acct, r.UserAgent())
 		if err != nil {
 			writeError(w, err)
@@ -356,7 +321,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setNoStore(w)
-	writeJSON(w, http.StatusOK, sessionView{
+	writeJSON(w, http.StatusOK, apigen.SessionView{
 		UserID:    opened.Account.UserID.String(),
 		Username:  opened.Account.Username,
 		Roles:     opened.Account.Roles,
@@ -364,7 +329,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) handleResume(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 	name := deviceCookieName(h.Cfg)
 	val, present, dup := StrictCookieValue(r.Header.Values("Cookie"), name)
 	if !present || dup || val == "" {
@@ -392,7 +357,7 @@ func (h *Handler) handleResume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
 		writeError(w, caller.err)
@@ -407,226 +372,5 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	clearSessionCookie(w, r, h.Cfg)
 	clearDeviceCookie(w, r, h.Cfg)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *Handler) handleSetPassword(w http.ResponseWriter, r *http.Request) {
-	body, err := readBody(r)
-	if err != nil {
-		writeAuthError(w, idpcrypto.AuthInvalidRequest("invalid request body"))
-		return
-	}
-	caller := h.requireBrowserSession(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	var req struct {
-		Password string `json:"password"`
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeAuthError(w, idpcrypto.AuthInvalidRequest("malformed json"))
-		return
-	}
-	if err := h.Users.SetPassword(r.Context(), caller.account.UserID, req.Password); err != nil {
-		writeError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// Passkeys endpoints
-
-type passkeyView struct {
-	CredentialID string `json:"credentialId"`
-	AAGUID       string `json:"aaguid"`
-	CreatedAt    string `json:"createdAt"`
-}
-
-func (h *Handler) handleListPasskeys(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
-		writeOAuthError(w, idpcrypto.AccessDenied("browser session required"))
-		return
-	}
-	caller := h.requireBrowserSession(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	list, err := h.Users.ListPasskeys(r.Context(), caller.account.UserID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	out := make([]passkeyView, 0, len(list))
-	for _, pk := range list {
-		out = append(out, passkeyView{
-			CredentialID: pk.CredentialID,
-			AAGUID:       pk.AAGUID.String(),
-			CreatedAt:    formatInstant(pk.CreatedAt),
-		})
-	}
-	setNoStore(w)
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (h *Handler) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
-		writeOAuthError(w, idpcrypto.AccessDenied("browser session required"))
-		return
-	}
-	caller := h.requireBrowserSession(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	credID := r.PathValue("credentialId")
-	if err := h.Users.RemovePasskey(r.Context(), caller.account.UserID, credID); err != nil {
-		writeError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// Remembered devices endpoints
-
-type rememberedDeviceView struct {
-	ID                string `json:"id"`
-	Label             string `json:"label"`
-	CreatedAt         string `json:"createdAt"`
-	LastUsedAt        string `json:"lastUsedAt"`
-	ExpiresAt         string `json:"expiresAt"`
-	AbsoluteExpiresAt string `json:"absoluteExpiresAt"`
-	Current           bool   `json:"current"`
-}
-
-func (h *Handler) handleListRememberedDevices(w http.ResponseWriter, r *http.Request) {
-	caller := h.requireSessionOrCLIBearer(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	var currentDevID *uuid.UUID
-	if caller.session != nil {
-		currentDevID = caller.session.DeviceID
-		if currentDevID == nil {
-			if devVal, present, dup := StrictCookieValue(r.Header.Values("Cookie"), deviceCookieName(h.Cfg)); present && !dup && devVal != "" {
-				currentDevID, _ = h.Devices.DeviceIDForSecret(r.Context(), caller.account.UserID, devVal)
-			}
-		}
-	}
-	list, err := h.Devices.ListLive(r.Context(), caller.account.UserID, currentDevID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	out := make([]rememberedDeviceView, 0, len(list))
-	for _, d := range list {
-		out = append(out, rememberedDeviceView{
-			ID:                d.ID.String(),
-			Label:             d.Label,
-			CreatedAt:         formatInstant(d.CreatedAt),
-			LastUsedAt:        formatInstant(d.LastUsedAt),
-			ExpiresAt:         formatInstant(d.ExpiresAt),
-			AbsoluteExpiresAt: formatInstant(d.AbsoluteExpiresAt),
-			Current:           d.Current,
-		})
-	}
-	setNoStore(w)
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (h *Handler) handleRevokeRememberedDevice(w http.ResponseWriter, r *http.Request) {
-	caller := h.requireSessionOrCLIBearer(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	devID, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeOAuthError(w, idpcrypto.NotFound("no such device"))
-		return
-	}
-	found, err := h.Devices.Revoke(r.Context(), caller.account.UserID, devID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if !found {
-		writeOAuthError(w, idpcrypto.NotFound("no such device"))
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// Public-client OAuth device families (/idp/api/devices & /idp/api/workstations)
-
-type oauthDeviceView struct {
-	ID        string  `json:"id"`
-	ClientID  string  `json:"clientId"`
-	Kind      string  `json:"kind"`
-	CreatedAt string  `json:"createdAt"`
-	ExpiresAt string  `json:"expiresAt"`
-	RevokedAt *string `json:"revokedAt"`
-	// PeerID is the network-access peer a qits-android session is bound to; null for every other client.
-	PeerID *string `json:"peerId"`
-}
-
-func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
-	caller := h.requireBrowserSession(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	list, err := h.Workstations.List(r.Context(), caller.account.UserID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	out := make([]oauthDeviceView, 0, len(list))
-	for _, d := range list {
-		var rev *string
-		if d.RevokedAt != nil {
-			s := formatInstant(*d.RevokedAt)
-			rev = &s
-		}
-		var peer *string
-		if d.PeerID != nil {
-			p := d.PeerID.String()
-			peer = &p
-		}
-		out = append(out, oauthDeviceView{
-			ID:        d.ID.String(),
-			ClientID:  d.ClientID,
-			Kind:      d.Kind,
-			CreatedAt: formatInstant(d.CreatedAt),
-			ExpiresAt: formatInstant(d.ExpiresAt),
-			RevokedAt: rev,
-			PeerID:    peer,
-		})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (h *Handler) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
-	caller := h.requireBrowserSession(r.Context(), r)
-	if caller.err != nil {
-		writeError(w, caller.err)
-		return
-	}
-	familyID, err := uuid.Parse(r.PathValue("familyId"))
-	if err != nil {
-		writeOAuthError(w, idpcrypto.NotFound("no such device"))
-		return
-	}
-	found, err := h.Workstations.Revoke(r.Context(), caller.account.UserID, familyID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if !found {
-		writeOAuthError(w, idpcrypto.NotFound("no such device"))
-		return
-	}
 	w.WriteHeader(http.StatusNoContent)
 }

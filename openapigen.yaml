@@ -1,0 +1,7 @@
+# The routes that are no operation of docs/openapi.yml. openapigen check refuses any other
+# route registered by hand (qits-4859).
+exceptions:
+  - route: /idp/
+    reason: the web pages, the sign-in page among them
+  - route: GET /idp
+    reason: sends the browser to /idp/

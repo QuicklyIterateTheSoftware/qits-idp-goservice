@@ -36,6 +36,7 @@ During the `qits-3710` migration, `internal/upstream` proxies requests for secre
 
 ```bash
 sqlc generate && sqlc diff && sqlc vet
+go run qits.wohlben.eu/qits-integrations-golib/openapigen generate   # after a change in docs/openapi.yml
 go vet ./...
 go test -race ./...
 ```

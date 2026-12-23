@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-idp-goservice/docs"
+	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 	"qits.wohlben.eu/qits-integrations-golib/apidocs"
 	"qits.wohlben.eu/qits-integrations-golib/cors"
 	"qits.wohlben.eu/qits-integrations-golib/health"
@@ -49,91 +51,59 @@ type Handler struct {
 	Log                *slog.Logger
 }
 
-// RegisterDocumented mounts every route declared in docs/openapi.yml onto m.
-// Called both at runtime and by contracts.CheckOpenAPI.
+// RegisterDocumented mounts the operations of docs/openapi.yml onto m. Called both at runtime and by
+// contracts.CheckOpenAPI.
 func (h *Handler) RegisterDocumented(m RouteRegistrar) {
-	handle := func(pattern string, fn http.HandlerFunc) {
-		m.Handle(pattern, fn)
+	apigen.RegisterIdpMetadataController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpTokenController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpAuthController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpPasskeysController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpRememberedDevicesController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpWorkstationController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpRegisterTokensController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpUsersController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpUserSubjectsController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpSessionsController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpClientsController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpTokensController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpServiceClientsController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpGcController(m, h, h.gate, h.failed, wire)
+	// Health and the document.
+	apigen.RegisterDefault(m, h, h.gate, h.failed, wire)
+}
+
+// wire is how callers know this service: answers with <, > and & as they are.
+var wire = apicall.Options{PlainHTML: true}
+
+func (h *Handler) Health(w http.ResponseWriter, r *http.Request)      { probe(h.Probes, w, r) }
+func (h *Handler) HealthLive(w http.ResponseWriter, r *http.Request)  { probe(h.Probes, w, r) }
+func (h *Handler) HealthReady(w http.ResponseWriter, r *http.Request) { probe(h.Probes, w, r) }
+
+// HealthWell is the readiness of WellProbes.
+func (h *Handler) HealthWell(w http.ResponseWriter, r *http.Request) {
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = "/idp" + health.ReadyPath
+	probe(h.WellProbes, w, r2)
+}
+
+func probe(probes *health.Registry, w http.ResponseWriter, r *http.Request) {
+	if probes == nil {
+		http.NotFound(w, r)
+		return
 	}
+	mux := http.NewServeMux()
+	probes.Register(mux)
+	http.StripPrefix("/idp", mux).ServeHTTP(w, r)
+}
 
-	// OIDC / protocol surface
-	handle("GET /idp/.well-known/openid-configuration", h.handleOpenIDConfiguration)
-	handle("GET /idp/jwks", h.handleJWKS)
-	handle("POST /idp/token", h.handleToken)
-	handle("GET /idp/authorize", h.handleAuthorize)
-
-	// Browser auth
-	handle("GET /idp/api/auth/return-location", h.handleReturnLocation)
-	handle("POST /idp/api/auth/register-options", h.handleRegisterOptions)
-	handle("POST /idp/api/auth/register", h.handleRegister)
-	handle("POST /idp/api/auth/login-options", h.handleLoginOptions)
-	handle("POST /idp/api/auth/login", h.handleLogin)
-	handle("POST /idp/api/auth/resume", h.handleResume)
-	handle("POST /idp/api/auth/logout", h.handleLogout)
-	handle("POST /idp/api/auth/password", h.handleSetPassword)
-
-	// Self-service account endpoints
-	handle("GET /idp/api/passkeys", h.handleListPasskeys)
-	handle("DELETE /idp/api/passkeys/{credentialId}", h.handleDeletePasskey)
-	handle("GET /idp/api/remembered-devices", h.handleListRememberedDevices)
-	handle("DELETE /idp/api/remembered-devices/{id}", h.handleRevokeRememberedDevice)
-	handle("GET /idp/api/devices", h.handleListDevices)
-	handle("DELETE /idp/api/devices/{familyId}", h.handleRevokeDevice)
-	handle("GET /idp/api/workstations", h.handleListDevices)
-	handle("DELETE /idp/api/workstations/{familyId}", h.handleRevokeDevice)
-
-	// Admin & users
-	handle("POST /idp/api/register-tokens", h.handleMintRegisterToken)
-	handle("GET /idp/api/register-tokens/{id}", h.handleGetRegisterToken)
-	handle("GET /idp/api/users", h.handleListUsers)
-	handle("DELETE /idp/api/users/{username}", h.handleDeleteUser)
-	handle("GET /idp/api/user-subjects", h.handleListUserSubjects)
-
-	// Introspection & commissions
-	handle("POST /idp/api/sessions/introspect", h.handleIntrospectSession)
-	handle("POST /idp/api/clients", h.handleCommissionClient)
-	handle("GET /idp/api/clients", h.handleListClients)
-	handle("PUT /idp/api/clients/{clientId}/git-refs", h.handleReplaceClientGitRefs)
-	handle("DELETE /idp/api/clients/{clientId}", h.handleDecommissionClient)
-	handle("POST /idp/api/tokens", h.handleCommissionToken)
-	handle("POST /idp/api/tokens/introspect", h.handleIntrospectToken)
-	handle("GET /idp/api/tokens", h.handleListTokens)
-	handle("PUT /idp/api/tokens/{tokenId}/git-refs", h.handleReplaceTokenGitRefs)
-	handle("DELETE /idp/api/tokens/{tokenId}", h.handleDeleteToken)
-
-	// Service clients & GC
-	handle("POST /idp/api/service-clients", h.handleCreateServiceClient)
-	handle("GET /idp/api/service-clients", h.handleListServiceClients)
-	handle("GET /idp/api/service-clients/{clientId}", h.handleGetServiceClient)
-	handle("POST /idp/api/service-clients/{clientId}/secret", h.handleRotateServiceClientSecret)
-	handle("DELETE /idp/api/service-clients/{clientId}", h.handleDeleteServiceClient)
-	handle("POST /idp/api/gc/service-clients", h.handleCollectServiceClients)
+func (h *Handler) Openapi(w http.ResponseWriter, r *http.Request) {
+	apidocs.Handler(docs.OpenAPI).ServeHTTP(w, r)
 }
 
 // Build constructs the full runtime http.Handler with guards, CORS, httpx, health, OpenAPI, and SPA serving.
 func (h *Handler) Build() http.Handler {
 	mux := http.NewServeMux()
 	h.RegisterDocumented(mux)
-
-	// Non-application routes: health & OpenAPI
-	if h.Probes != nil {
-		hmux := http.NewServeMux()
-		h.Probes.Register(hmux)
-		strip := http.StripPrefix("/idp", hmux)
-		mux.Handle("GET /idp/q/health/ready", strip)
-		mux.Handle("GET /idp/q/health/live", strip)
-		mux.Handle("GET /idp/q/health", strip)
-	}
-	if h.WellProbes != nil {
-		wmux := http.NewServeMux()
-		h.WellProbes.Register(wmux)
-		mux.HandleFunc("GET /idp/q/health/well", func(w http.ResponseWriter, r *http.Request) {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = health.ReadyPath
-			wmux.ServeHTTP(w, r2)
-		})
-	}
-	mux.Handle("GET /idp/q/openapi", apidocs.Handler(docs.OpenAPI))
 
 	// SPA frontend at /idp/ with strict protocol-prefix isolation
 	webFS := h.WebUIFS
