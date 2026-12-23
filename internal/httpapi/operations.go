@@ -156,7 +156,7 @@ func (h *Handler) devicesOf(ctx context.Context) ([]apigen.Device, error) {
 	}
 	out := make([]apigen.Device, 0, len(list))
 	for _, d := range list {
-		device := apigen.Device{ID: d.ID.String(), ClientID: d.ClientID, Kind: d.Kind, CreatedAt: d.CreatedAt.UTC(), ExpiresAt: d.ExpiresAt.UTC()}
+		device := apigen.Device{ID: d.ID.String(), ClientID: d.ClientID, Kind: d.Kind, CreatedAt: d.CreatedAt.UTC(), ExpiresAt: d.ExpiresAt.UTC(), RevokedAt: nil, PeerID: nil}
 		if d.RevokedAt != nil {
 			t := d.RevokedAt.UTC()
 			device.RevokedAt = &t
@@ -216,7 +216,7 @@ func (h *Handler) GetRegisterToken(ctx context.Context, call apigen.GetRegisterT
 	if err != nil {
 		return refuse(err, refused)
 	}
-	out := apigen.RegisterTokenView{ID: rec.ID.String(), CreatedAt: formatInstant(rec.CreatedAt), ConsumedAt: formatOptional(rec.ConsumedAt)}
+	out := apigen.RegisterTokenView{ID: rec.ID.String(), CreatedAt: formatInstant(rec.CreatedAt), ConsumedAt: formatOptional(rec.ConsumedAt), CreatedUserID: nil}
 	if rec.CreatedUserID != nil {
 		v := rec.CreatedUserID.String()
 		out.CreatedUserID = &v
