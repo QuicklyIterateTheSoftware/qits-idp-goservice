@@ -433,11 +433,13 @@ func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 	}
 }
 
-// The exporting branch: with an OTLP endpoint the logger also feeds the log
-// bridge, and the shutdown flushes it to the endpoint.
+// The exporting branch: with an OTLP endpoint and an idp client id the logger
+// also feeds the log bridge, and the shutdown flushes it to the endpoint with
+// the self-issued bearer.
 func TestBootExportsTelemetryAndFlushesOnShutdown(t *testing.T) {
 	bootEnv(t)
-	otlp := bootOTLP(t)
+	otlp := bootPlatformOTLP(t)
+	t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "dev-idp-client")
 	s := bootStart(t, bootLoadConfig(t))
 	if status, _, body := bootGet(t, nil, s.url("/idp/jwks"), nil); status != http.StatusOK {
 		t.Fatalf("jwks = %d %s", status, body)
@@ -445,6 +447,38 @@ func TestBootExportsTelemetryAndFlushesOnShutdown(t *testing.T) {
 	s.stop(t)
 	if !otlp.got("/v1/logs") {
 		t.Errorf("no OTLP logs reached the endpoint; paths %v", otlp.all())
+	}
+	for _, bearer := range otlp.bearers() {
+		parts := strings.Split(strings.TrimPrefix(bearer, "Bearer "), ".")
+		if !strings.HasPrefix(bearer, "Bearer ") || len(parts) != 3 {
+			t.Fatalf("Authorization = %q, want a bearer JWT", bearer)
+		}
+		var claims bootClaims
+		bootDecodeSegment(t, parts[1], &claims)
+		if claims.Sub != "dev-idp-client" {
+			t.Errorf("sub = %q", claims.Sub)
+		}
+	}
+}
+
+// Started by hand, without an idp client id, the service exports nothing, not
+// even at shutdown, and says so once.
+func TestBootWithoutClientIDExportsNoTelemetry(t *testing.T) {
+	bootEnv(t)
+	otlp := bootOTLP(t)
+	s := bootStart(t, bootLoadConfig(t))
+	if status, _, body := bootGet(t, nil, s.url("/idp/jwks"), nil); status != http.StatusOK {
+		t.Fatalf("jwks = %d %s", status, body)
+	}
+	s.stop(t)
+	if paths := otlp.all(); len(paths) != 0 {
+		t.Errorf("telemetry was sent without a client id: %v", paths)
+	}
+	if n := strings.Count(s.logs.String(), "no idp client id, so no telemetry is exported"); n != 1 {
+		t.Errorf("warned %d times\n%s", n, s.logs)
+	}
+	if !strings.Contains(s.logs.String(), "level=WARN") {
+		t.Errorf("no WARN\n%s", s.logs)
 	}
 }
 
@@ -902,6 +936,13 @@ func bootFakeCertificates(t *testing.T, answer bootAnswer) *bootCertificates {
 type bootCollector struct {
 	mu    sync.Mutex
 	paths []string
+	auths []string
+}
+
+func (c *bootCollector) bearers() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.auths)
 }
 
 func (c *bootCollector) got(path string) bool {
@@ -925,6 +966,7 @@ func bootOTLP(t *testing.T) *bootCollector {
 		_, _ = io.Copy(io.Discard, r.Body)
 		c.mu.Lock()
 		c.paths = append(c.paths, r.URL.Path)
+		c.auths = append(c.auths, r.Header.Get("Authorization"))
 		c.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -932,6 +974,35 @@ func bootOTLP(t *testing.T) *bootCollector {
 	t.Setenv("QITS_TELEMETRY_ENDPOINT", srv.URL)
 	return c
 }
+
+// bootPlatformOTLP is bootOTLP behind a made-up platform host: the bearer only
+// goes to https hosts of QITS_DOMAIN, so the default transport hands that
+// host's requests to the loopback collector.
+func bootPlatformOTLP(t *testing.T) *bootCollector {
+	t.Helper()
+	c := bootOTLP(t)
+	local, err := url.Parse(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "observability.qits.example.test" // .test never resolves
+	t.Setenv("QITS_DOMAIN", "example.test")
+	t.Setenv("QITS_TELEMETRY_ENDPOINT", "https://"+host)
+	prev := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = prev })
+	http.DefaultTransport = bootRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == host {
+			r = r.Clone(r.Context())
+			r.URL.Scheme, r.URL.Host = local.Scheme, local.Host
+		}
+		return prev.RoundTrip(r)
+	})
+	return c
+}
+
+type bootRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f bootRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // --- tokens ------------------------------------------------------------------
 

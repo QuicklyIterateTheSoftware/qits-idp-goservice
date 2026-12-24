@@ -85,18 +85,26 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	}
 	selfTokens := domain.NewSelfTokenSource(tokenSvc, selfClientID)
 
-	shutdown, err := telemetry.Setup(ctx, telemetry.Options{Tokens: selfTokens})
-	exporting := true
-	switch {
-	case errors.Is(err, telemetry.ErrNoEndpoint):
-		shutdown, exporting = func(context.Context) error { return nil }, false
-	case err != nil:
-		return err
+	// Without an idp client id (a start by hand) no telemetry is exported: the
+	// platform refuses a token for the made-up one.
+	shutdown, exporting := func(context.Context) error { return nil }, false
+	if cfg.SelfClientID != "" {
+		stop, err := telemetry.Setup(ctx, telemetry.Options{Tokens: selfTokens})
+		switch {
+		case errors.Is(err, telemetry.ErrNoEndpoint):
+		case err != nil:
+			return err
+		default:
+			shutdown, exporting = stop, true
+		}
 	}
 	defer shutdown(context.Background())
 
 	log := newLogger(Publisher, exporting, stderr)
 	slog.SetDefault(log)
+	if cfg.SelfClientID == "" {
+		log.Warn("no idp client id, so no telemetry is exported")
+	}
 	defer func() {
 		if err != nil {
 			log.Error("qits-idp-goservice stopped", "error", err)
