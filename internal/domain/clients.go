@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -226,44 +227,63 @@ func (s *ServiceClients) validateID(id string) error {
 	return nil
 }
 
-func (s *ServiceClients) getRow(ctx context.Context, clientID string) (store.IdpServiceClient, bool) {
+// storable reports whether id can be in a text column at all. Postgres answers the read of any other
+// with an error, and that is no failure: nothing has that id.
+func storable(id string) bool {
+	return utf8.ValidString(id) && !strings.ContainsRune(id, 0)
+}
+
+// getRow answers the row of clientID and whether there is one. An error is neither: the read failed.
+func (s *ServiceClients) getRow(ctx context.Context, clientID string) (store.IdpServiceClient, bool, error) {
 	s.mu.RLock()
 	row, ok := s.byID[clientID]
 	s.mu.RUnlock()
 	if ok {
-		return row, true
+		return row, true, nil
+	}
+	if !storable(clientID) {
+		return store.IdpServiceClient{}, false, nil
 	}
 	// On miss, check Postgres directly so externally migrated or sibling-created rows work immediately.
 	dbRow, err := store.New(s.pool).GetServiceClient(ctx, clientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.IdpServiceClient{}, false, nil
+	}
 	if err != nil {
-		return store.IdpServiceClient{}, false
+		return store.IdpServiceClient{}, false, fmt.Errorf("read the service client: %w", err)
 	}
 	s.mu.Lock()
 	s.byID[clientID] = dbRow
 	s.mu.Unlock()
-	return dbRow, true
+	return dbRow, true, nil
 }
 
-// Exists reports whether clientID is a live service client.
-func (s *ServiceClients) Exists(ctx context.Context, clientID string) bool {
-	_, ok := s.getRow(ctx, clientID)
-	return ok
+// Exists reports whether clientID is a live service client. With an error it is not known.
+func (s *ServiceClients) Exists(ctx context.Context, clientID string) (bool, error) {
+	_, ok, err := s.getRow(ctx, clientID)
+	return ok, err
 }
 
 // Authenticate checks clientID + secret against current and grace-window previous secret.
-// Returns (client, known, ok): known is true if the client exists locally even when secret mismatched.
-func (s *ServiceClients) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool) {
+// Returns (client, known, ok, err): known is true if the client exists locally even when secret mismatched.
+// With an error there is no verdict: the database could not be read. A cached row whose secret matches
+// needs no database.
+func (s *ServiceClients) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool, error) {
 	if clientID == "" || strings.HasPrefix(clientID, idpcrypto.DynamicClientPrefix) {
-		return Client{}, false, false
+		return Client{}, false, false, nil
 	}
-	row, ok := s.getRow(ctx, clientID)
-	if !ok {
-		return Client{}, false, false
+	row, ok, err := s.getRow(ctx, clientID)
+	if err != nil || !ok {
+		return Client{}, false, false, err
 	}
 	match, source := s.matchRow(row, secret)
 	if !match {
 		// Re-fetch from DB in case secret was rotated by another replica or ad-hoc migration.
-		if fresh, err := store.New(s.pool).GetServiceClient(ctx, clientID); err == nil {
+		fresh, err := store.New(s.pool).GetServiceClient(ctx, clientID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Client{}, true, false, fmt.Errorf("read the service client again: %w", err)
+		}
+		if err == nil {
 			s.mu.Lock()
 			s.byID[clientID] = fresh
 			s.mu.Unlock()
@@ -272,7 +292,7 @@ func (s *ServiceClients) Authenticate(ctx context.Context, clientID, secret stri
 		}
 	}
 	if !match {
-		return Client{}, true, false
+		return Client{}, true, false, nil
 	}
 	s.logAuthOnce(clientID, source)
 	return Client{
@@ -281,7 +301,7 @@ func (s *ServiceClients) Authenticate(ctx context.Context, clientID, secret stri
 		Roles:        []string{idpcrypto.RoleSystem},
 		Claims:       map[string]string{"project": "*"},
 		CreatedAt:    row.CreatedAt.Time.UTC(),
-	}, true, true
+	}, true, true, nil
 }
 
 func (s *ServiceClients) matchRow(row store.IdpServiceClient, secret string) (bool, string) {
@@ -471,36 +491,39 @@ func (d *DynamicClients) ClearCache() {
 	d.mu.Unlock()
 }
 
-func (d *DynamicClients) getRow(ctx context.Context, clientID string) (store.IdpClient, bool) {
-	if !strings.HasPrefix(clientID, idpcrypto.DynamicClientPrefix) {
-		return store.IdpClient{}, false
+// getRow answers the row of clientID and whether there is one. An error is neither: the read failed.
+func (d *DynamicClients) getRow(ctx context.Context, clientID string) (store.IdpClient, bool, error) {
+	if !strings.HasPrefix(clientID, idpcrypto.DynamicClientPrefix) || !storable(clientID) {
+		return store.IdpClient{}, false, nil
 	}
 	d.mu.RLock()
 	row, ok := d.cache[clientID]
 	d.mu.RUnlock()
 	if ok {
-		return row, true
+		return row, true, nil
 	}
 	row, err := store.New(d.pool).GetCommissionedClient(ctx, clientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.IdpClient{}, false, nil
+	}
 	if err != nil {
-		return store.IdpClient{}, false
+		return store.IdpClient{}, false, fmt.Errorf("read the commissioned client: %w", err)
 	}
 	d.mu.Lock()
 	d.cache[clientID] = row
 	d.mu.Unlock()
-	return row, true
+	return row, true, nil
 }
 
-func (d *DynamicClients) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool) {
-	if !strings.HasPrefix(clientID, idpcrypto.DynamicClientPrefix) {
-		return Client{}, false, false
-	}
-	row, ok := d.getRow(ctx, clientID)
-	if !ok {
-		return Client{}, false, false
+// Authenticate checks clientID + secret. Returns (client, known, ok, err); with an error there is no
+// verdict: the database could not be read.
+func (d *DynamicClients) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool, error) {
+	row, ok, err := d.getRow(ctx, clientID)
+	if err != nil || !ok {
+		return Client{}, false, false, err
 	}
 	if !idpcrypto.MatchSecret(row.SecretHash, secret) {
-		return Client{}, true, false
+		return Client{}, true, false, nil
 	}
 	return Client{
 		ClientID:     row.ClientID,
@@ -512,7 +535,7 @@ func (d *DynamicClients) Authenticate(ctx context.Context, clientID, secret stri
 		Claims:       idpcrypto.ParseClaims(row.Claims),
 		GitRefs:      idpcrypto.ParseGitRefs(row.GitRefs),
 		CreatedAt:    row.CreatedAt.Time.UTC(),
-	}, true, true
+	}, true, true, nil
 }
 
 func (d *DynamicClients) Commission(
@@ -609,7 +632,10 @@ func (d *DynamicClients) ReplaceGitRefs(ctx context.Context, owner, clientID str
 }
 
 func (d *DynamicClients) Decommission(ctx context.Context, caller, clientID string) error {
-	row, ok := d.getRow(ctx, clientID)
+	row, ok, err := d.getRow(ctx, clientID)
+	if err != nil {
+		return err
+	}
 	if !ok {
 		return idpcrypto.NotFound("no such commissioned client")
 	}
@@ -652,8 +678,9 @@ type ClientRegistry struct {
 	Dynamic *DynamicClients
 }
 
-// Authenticate returns (client, known, ok).
-func (r *ClientRegistry) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool) {
+// Authenticate returns (client, known, ok, err). With an error there is no verdict: the database could
+// not be read, and the credential may well be right.
+func (r *ClientRegistry) Authenticate(ctx context.Context, clientID, secret string) (Client, bool, bool, error) {
 	if strings.HasPrefix(clientID, idpcrypto.DynamicClientPrefix) {
 		return r.Dynamic.Authenticate(ctx, clientID, secret)
 	}

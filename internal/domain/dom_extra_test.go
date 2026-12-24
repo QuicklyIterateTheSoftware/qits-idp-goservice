@@ -17,10 +17,10 @@ func TestClientRegistryRoutesByPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, known, ok := env.Clients.Authenticate(ctx, "dev-qits-ci", made.Secret); !known || !ok || c.Commissioned {
+	if c, known, ok, _ := env.Clients.Authenticate(ctx, "dev-qits-ci", made.Secret); !known || !ok || c.Commissioned {
 		t.Fatalf("service route = %+v %v %v", c, known, ok)
 	}
-	if _, known, ok := env.Clients.Authenticate(ctx, "dyn-none", made.Secret); known || ok {
+	if _, known, ok, _ := env.Clients.Authenticate(ctx, "dyn-none", made.Secret); known || ok {
 		t.Fatal("a dyn- id reached the service clients")
 	}
 }

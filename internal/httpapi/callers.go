@@ -14,6 +14,7 @@ import (
 
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
 )
 
 const (
@@ -58,7 +59,9 @@ func writeAuthError(w http.ResponseWriter, err *idpcrypto.AuthError) {
 	})
 }
 
-func writeError(w http.ResponseWriter, err error) {
+// writeError answers err: a refusal as it is, anything else as the 500, whose cause goes to the log.
+func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	h.logFailure(r.Context(), err)
 	status, body := errorOf(err)
 	setNoStore(w)
 	if status == http.StatusUnauthorized && errors.As(err, new(*idpcrypto.OAuthError)) {
@@ -78,6 +81,26 @@ func errorOf(err error) (int, errorBody) {
 		return aerr.Status, errorBody{Error: aerr.Code, ErrorDescription: aerr.Description}
 	}
 	return http.StatusInternalServerError, errorBody{Error: "server_error", ErrorDescription: "internal server error"}
+}
+
+// logFailure logs the cause of a 500. A refusal is no failure, and neither is a caller who left.
+func (h *Handler) logFailure(ctx context.Context, err error) {
+	if h.Log == nil || errors.As(err, new(*idpcrypto.OAuthError)) || errors.As(err, new(*idpcrypto.AuthError)) {
+		return
+	}
+	if httpx.CallerGone(new(http.Request).WithContext(ctx), err) {
+		h.Log.DebugContext(ctx, "the caller of a request left", "error", err)
+		return
+	}
+	h.Log.ErrorContext(ctx, "a request failed", "error", err)
+}
+
+// bearerRefusal is the answer to a JWT that did not verify. One that could not be judged is no refusal.
+func bearerRefusal(err error) error {
+	if errors.Is(err, domain.ErrKeysUnread) {
+		return err
+	}
+	return idpcrypto.InvalidToken("invalid bearer token")
 }
 
 func readBody(r *http.Request) ([]byte, error) {
@@ -139,7 +162,10 @@ func (h *Handler) authenticateBasicClient(ctx context.Context, r *http.Request) 
 	if !present || !ok {
 		return callerResult{err: idpcrypto.InvalidClient("client authentication required")}
 	}
-	client, _, matched := h.Clients.Authenticate(ctx, id, sec)
+	client, _, matched, err := h.Clients.Authenticate(ctx, id, sec)
+	if err != nil {
+		return callerResult{err: err}
+	}
 	if !matched {
 		return callerResult{err: idpcrypto.InvalidClient("invalid client credentials")}
 	}
@@ -234,7 +260,7 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 		}
 		claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 		if err != nil {
-			return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
+			return callerResult{err: bearerRefusal(err)}
 		}
 		groups := claimStringSlice(claims["groups"])
 		if allowConfiguring {
@@ -270,7 +296,11 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 // it, qits-onboarding's own service client (qits-4230). Its callerResult
 // carries that client in onboardingClientID.
 func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Request) callerResult {
-	if clientID, ok := h.onboardingClient(ctx, r); ok {
+	clientID, ok, err := h.onboardingClient(ctx, r)
+	if err != nil {
+		return callerResult{err: err}
+	}
+	if ok {
 		return callerResult{onboardingClientID: clientID}
 	}
 	return h.requireAdmin(ctx, r, false)
@@ -283,36 +313,43 @@ func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Reques
 // <environment>-<application>, groups carries clients/<client id>, and the
 // client is a live static service client. A token with an act claim (an
 // exchanged one) or a context_kind (a commissioned client or token) is never
-// it, nor is any other client's.
-func (h *Handler) onboardingClient(ctx context.Context, r *http.Request) (string, bool) {
+// it, nor is any other client's. With an error it is not known.
+func (h *Handler) onboardingClient(ctx context.Context, r *http.Request) (string, bool, error) {
 	if h.Cfg.OnboardingApplication == "" {
-		return "", false
+		return "", false, nil
 	}
 	tok, ok := parseBearerHeader(strings.TrimSpace(r.Header.Get("Authorization")))
 	if !ok || strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
-		return "", false
+		return "", false, nil
 	}
 	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
+	if errors.Is(err, domain.ErrKeysUnread) {
+		return "", false, err
+	}
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	if _, has := claims["act"]; has {
-		return "", false
+		return "", false, nil
 	}
 	if _, has := claims["context_kind"]; has {
-		return "", false
+		return "", false, nil
 	}
 	want := h.Cfg.OnboardingClientID()
 	if sub, _ := claims["sub"].(string); sub != want {
-		return "", false
+		return "", false, nil
 	}
 	if !containsStr(claimStringSlice(claims["groups"]), idpcrypto.SelfRolePrefix+want) {
-		return "", false
+		return "", false, nil
 	}
-	if h.ServiceClients == nil || !h.ServiceClients.Exists(ctx, want) {
-		return "", false
+	if h.ServiceClients == nil {
+		return "", false, nil
 	}
-	return want, true
+	exists, err := h.ServiceClients.Exists(ctx, want)
+	if err != nil || !exists {
+		return "", false, err
+	}
+	return want, true, nil
 }
 
 // requireServiceClientReader implements IdpServiceClientsController.requireReader.
@@ -350,7 +387,7 @@ func (h *Handler) requireServiceClientReader(ctx context.Context, r *http.Reques
 		}
 		claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 		if err != nil {
-			return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
+			return callerResult{err: bearerRefusal(err)}
 		}
 		groups := claimStringSlice(claims["groups"])
 		for _, role := range allowed {
@@ -378,7 +415,7 @@ func (h *Handler) requireSessionOrCLIBearer(ctx context.Context, r *http.Request
 	}
 	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 	if err != nil {
-		return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
+		return callerResult{err: bearerRefusal(err)}
 	}
 	credType, _ := claims["credential_type"].(string)
 	if credType != "cli" {

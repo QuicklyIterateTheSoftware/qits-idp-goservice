@@ -70,10 +70,10 @@ func TestAuthflowStoreFailuresAreServerErrors(t *testing.T) {
 	authflowDrop(t, env, "idp_webauthn_credential")
 	authflowServerError(t, "list passkeys", b.do(http.MethodGet, "/idp/api/passkeys", nil))
 	authflowServerError(t, "register-options for a session", b.do(http.MethodPost, "/idp/api/auth/register-options", map[string]any{}))
-	// A credential lookup that fails is the uniform login refusal, not a 500.
+	// A credential that could not be read is not a wrong one (qits-5114).
 	stranger := authflowNewAuthenticator(t, env, "none")
 	_, r := authflowPasskeyLogin(t, env, stranger, "")
-	authflowExpect(t, r, http.StatusUnauthorized, "invalid_credentials")
+	authflowServerError(t, "passkey login reading the credential", r)
 
 	authflowDrop(t, env, "idp_workstation_refresh_token")
 	authflowServerError(t, "list devices", b.do(http.MethodGet, "/idp/api/devices", nil))
@@ -115,7 +115,7 @@ func TestAuthflowRoleReadFailuresAreServerErrors(t *testing.T) {
 	authflowDrop(t, env, "idp_user_role")
 	authflowServerError(t, "password login", authflowNewBrowser(t, env).do(http.MethodPost, "/idp/api/auth/login", map[string]any{"username": pwUser, "password": pw}))
 	_, r := authflowPasskeyLogin(t, env, key, username)
-	authflowExpect(t, r, http.StatusUnauthorized, "invalid_credentials")
+	authflowServerError(t, "passkey login reading the account", r)
 	authflowServerError(t, "code exchange", authflowToken(t, env, authflowCodeGrant("qits-cli", page, code, authflowVerifier), nil))
 
 	authflowDrop(t, env, "idp_user")

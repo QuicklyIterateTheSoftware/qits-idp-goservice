@@ -304,7 +304,7 @@ func TestTokenServiceForClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, _, _ := env.Clients.Authenticate(ctx, rec.ClientID, rec.Secret)
+	client, _, _, _ := env.Clients.Authenticate(ctx, rec.ClientID, rec.Secret)
 	tok, err = env.Tokens.ForClient(client)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestTokenServiceForClient(t *testing.T) {
 
 	// aCommissionThatStatesNoListCarriesItsKindAndNoRefs
 	norefs, _ := env.DynamicClients.Commission(ctx, "dev-qits-ci", "workspace", "ws-2", nil, nil)
-	client, _, _ = env.Clients.Authenticate(ctx, norefs.ClientID, norefs.Secret)
+	client, _, _, _ = env.Clients.Authenticate(ctx, norefs.ClientID, norefs.Secret)
 	tok, _ = env.Tokens.ForClient(client)
 	c = domClaims(t, env, tok.AccessToken)
 	if _, has := c["git_refs"]; has || c["context_kind"] != "workspace" {

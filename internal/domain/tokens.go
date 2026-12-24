@@ -254,8 +254,11 @@ func (c *CommissionedTokens) ReplaceGitRefs(ctx context.Context, owner string, t
 		return CommissionedTokenRecord{}, err
 	}
 	// A repo-read token pushes nothing, for its whole life.
-	if existing, err := store.New(c.pool).GetCommissionedTokenByID(ctx, toPGUUID(tokenID)); err == nil &&
-		existing.Owner == owner && existing.ContextKind == idpcrypto.ContextKindRepoRead && len(validRefs) > 0 {
+	existing, err := store.New(c.pool).GetCommissionedTokenByID(ctx, toPGUUID(tokenID))
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return CommissionedTokenRecord{}, err
+	}
+	if err == nil && existing.Owner == owner && existing.ContextKind == idpcrypto.ContextKindRepoRead && len(validRefs) > 0 {
 		return CommissionedTokenRecord{}, idpcrypto.InvalidRequest("a repo-read token pushes nothing: gitRefs must be empty")
 	}
 	row, err := store.New(c.pool).UpdateCommissionedTokenGitRefs(ctx, store.UpdateCommissionedTokenGitRefsParams{
@@ -379,9 +382,10 @@ func (t *TokenService) ForClient(c Client) (IssuedToken, error) {
 
 // ForCommissionedToken mints a short-lived JWT during POST /idp/api/tokens/introspect.
 // Returns (token, true, nil) on success or (_, false, nil) if owner no longer exists or remaining < 1s.
+// Whether the owner exists may not be known: that is an error, not a dead token.
 func (t *TokenService) ForCommissionedToken(ctx context.Context, tok CommissionedTokenRecord) (IssuedToken, bool, error) {
-	if !t.clients.Exists(ctx, tok.Owner) {
-		return IssuedToken{}, false, nil
+	if exists, err := t.clients.Exists(ctx, tok.Owner); err != nil || !exists {
+		return IssuedToken{}, false, err
 	}
 	now := time.Now().UTC()
 	ttl := int64(t.cfg.TokenIntrospectionJWTTTL.Seconds())
@@ -446,7 +450,9 @@ func (t *TokenService) Exchanged(ctx context.Context, actor Client, subjectToken
 		if !found {
 			return IssuedToken{}, false, idpcrypto.InvalidGrant("invalid subject_token")
 		}
-		if !t.clients.Exists(ctx, rec.Owner) {
+		if exists, err := t.clients.Exists(ctx, rec.Owner); err != nil {
+			return IssuedToken{}, true, err
+		} else if !exists {
 			return IssuedToken{}, false, idpcrypto.InvalidGrant("invalid subject_token")
 		}
 		if rec.ExpiresAt != nil {
@@ -491,6 +497,9 @@ func (t *TokenService) Exchanged(ctx context.Context, actor Client, subjectToken
 	}
 
 	subjectClaims, kidKnown, err := t.keys.VerifyJWT(ctx, subjectToken)
+	if errors.Is(err, ErrKeysUnread) {
+		return IssuedToken{}, kidKnown, err
+	}
 	if err != nil {
 		return IssuedToken{}, kidKnown, idpcrypto.InvalidGrant("invalid subject_token")
 	}

@@ -131,3 +131,13 @@ func domSkip(t *testing.T, pool *db.Pool, table, op string) {
 	name := "dom_skip_" + table + "_" + op
 	domExec(t, pool, "CREATE TRIGGER "+name+" BEFORE "+op+" ON "+table+" FOR EACH ROW EXECUTE FUNCTION dom_skip()")
 }
+
+// domExists is svc.Exists, for a database that answers.
+func domExists(t *testing.T, svc *domain.ServiceClients, id string) bool {
+	t.Helper()
+	exists, err := svc.Exists(context.Background(), id)
+	if err != nil {
+		t.Fatalf("exists %s: %v", id, err)
+	}
+	return exists
+}

@@ -532,7 +532,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		"a person, listed by a service client calling with its bearer": func(_ map[string]any) stateResult {
 			s.installContractKey()
 			acct := s.person(false)
-			c, _, ok := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
+			c, _, ok, _ := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
 			if !ok {
 				s.t.Fatal("authenticate caller")
 			}
@@ -571,7 +571,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		},
 		"a service client that is not qits-onboarding, calling with its bearer": func(_ map[string]any) stateResult {
 			s.installContractKey()
-			c, _, ok := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
+			c, _, ok, _ := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
 			if !ok {
 				s.t.Fatal("authenticate caller")
 			}
@@ -662,7 +662,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		"a token-exchange actor exchanging an exchanged token": func(_ map[string]any) stateResult {
 			auth := s.ensureExchangeActor()
 			sub := s.personsToken()
-			actor, _, ok := s.env.ServiceClients.Authenticate(s.ctx(), stateExchangeActor, stateExchangeSecret)
+			actor, _, ok, _ := s.env.ServiceClients.Authenticate(s.ctx(), stateExchangeActor, stateExchangeSecret)
 			if !ok {
 				s.t.Fatal("authenticate exchange actor")
 			}
@@ -766,7 +766,11 @@ func (s *states) onboardingCalling(id *uuid.UUID) stateResult {
 	ctx := s.ctx()
 	s.installContractKey()
 	clientID := s.env.Cfg.OnboardingClientID()
-	if !s.env.ServiceClients.Exists(ctx, clientID) {
+	exists, err := s.env.ServiceClients.Exists(ctx, clientID)
+	if err != nil {
+		s.t.Fatalf("read onboarding client: %v", err)
+	}
+	if !exists {
 		if _, err := s.env.ServiceClients.Create(ctx, clientID, stateCaller); err != nil {
 			s.t.Fatalf("create onboarding client: %v", err)
 		}
@@ -839,7 +843,7 @@ func (s *states) unclaimedServiceClients(withBearer bool) stateResult {
 	unique := []string{h}
 	if withBearer {
 		s.installContractKey()
-		c, _, ok := s.env.ServiceClients.Authenticate(ctx, stateCaller, stateCallerSecret)
+		c, _, ok, _ := s.env.ServiceClients.Authenticate(ctx, stateCaller, stateCallerSecret)
 		if !ok {
 			s.t.Fatal("authenticate caller")
 		}

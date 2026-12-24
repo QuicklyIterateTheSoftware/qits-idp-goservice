@@ -336,6 +336,9 @@ func (u *Users) AddPasskey(ctx context.Context, userID uuid.UUID, pk NewPasskey)
 }
 
 func (u *Users) GetPasskey(ctx context.Context, credentialID string) (PasskeyRecord, bool, error) {
+	if !storable(credentialID) {
+		return PasskeyRecord{}, false, nil
+	}
 	row, err := store.New(u.pool).GetWebAuthnCredential(ctx, credentialID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

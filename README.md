@@ -24,6 +24,10 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 
 `qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
+## When the database cannot be read
+
+A failed read is never a refusal: the answer is `500 {"error":"server_error","error_description":"internal server error"}`, and the cause is logged once (at debug when only the caller left). `401 invalid_client`, `404 not_found` and the other refusals mean that the credential was judged. A service client whose row is cached keeps signing in with its right secret without the database; any other secret is checked against a fresh read, and gets the 500 when that read fails.
+
 ## Register tokens and qits-onboarding
 
 `POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.

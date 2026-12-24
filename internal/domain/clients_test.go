@@ -29,7 +29,7 @@ func TestServiceClientSeed(t *testing.T) {
 	if err := svc.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c, known, ok := svc.Authenticate(ctx, "dev-qits-seed", "seed-secret")
+	c, known, ok, _ := svc.Authenticate(ctx, "dev-qits-seed", "seed-secret")
 	if !known || !ok || c.ClientID != "dev-qits-seed" || !c.HasRole(idpcrypto.RoleSystem) || c.Claims["project"] != "*" {
 		t.Fatalf("seed client = %+v known=%v ok=%v", c, known, ok)
 	}
@@ -48,10 +48,10 @@ func TestServiceClientSeed(t *testing.T) {
 	if err := again.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if again.Exists(ctx, "dev-qits-other") {
+	if domExists(t, again, "dev-qits-other") {
 		t.Fatal("a changed seed variable minted a second client")
 	}
-	if _, _, ok := again.Authenticate(ctx, "dev-qits-seed", "other"); ok {
+	if _, _, ok, _ := again.Authenticate(ctx, "dev-qits-seed", "other"); ok {
 		t.Fatal("a changed seed secret replaced the stored one")
 	}
 	// aLaterCallWithBlankVariablesDoesNothing
@@ -103,14 +103,14 @@ func TestServiceClientAdoption(t *testing.T) {
 			"dev-qits-blank": "",
 			"Bad_Id":         "s",
 		}})
-		if _, _, ok := env.ServiceClients.Authenticate(ctx, "dev-qits-ci", "ci-secret"); !ok {
+		if _, _, ok, _ := env.ServiceClients.Authenticate(ctx, "dev-qits-ci", "ci-secret"); !ok {
 			t.Fatal("adopted client does not authenticate")
 		}
 		rec, err := env.ServiceClients.Get(ctx, "dev-qits-ci")
 		if err != nil || rec.CreatedBy != "adopted" {
 			t.Fatalf("adopted record = %+v %v", rec, err)
 		}
-		if env.ServiceClients.Exists(ctx, "dev-qits-blank") || env.ServiceClients.Exists(ctx, "Bad_Id") {
+		if domExists(t, env.ServiceClients, "dev-qits-blank") || domExists(t, env.ServiceClients, "Bad_Id") {
 			t.Fatal("a blank secret or an invalid id was adopted")
 		}
 	})
@@ -131,10 +131,10 @@ func TestServiceClientAdoption(t *testing.T) {
 		if err := svc.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", "env-secret"); ok {
+		if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", "env-secret"); ok {
 			t.Fatal("adoption overwrote an existing row's secret")
 		}
-		if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); !ok {
+		if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); !ok {
 			t.Fatal("the existing row's own secret stopped working")
 		}
 		later := config.Config{AdoptClientIDs: []string{"dev-qits-later"}, AdoptSecrets: map[string]string{"dev-qits-later": "s"}}
@@ -142,7 +142,7 @@ func TestServiceClientAdoption(t *testing.T) {
 		if err := svc2.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if svc2.Exists(ctx, "dev-qits-later") {
+		if domExists(t, svc2, "dev-qits-later") {
 			t.Fatal("a second adoption pass ran")
 		}
 	})
@@ -189,12 +189,12 @@ func TestServiceClientAuthenticate(t *testing.T) {
 	}
 
 	// aDatabaseServiceClientAcceptsItsCurrentHash
-	c, known, ok := svc.Authenticate(ctx, "dev-qits-ci", made.Secret)
+	c, known, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", made.Secret)
 	if !known || !ok || c.Commissioned || !domEqual(c.Roles, []string{idpcrypto.RoleSystem}) {
 		t.Fatalf("current secret: %+v %v %v", c, known, ok)
 	}
 	// twice, so the authenticated log line is only written once
-	if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); !ok {
+	if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); !ok {
 		t.Fatal("second authentication failed")
 	}
 
@@ -210,7 +210,7 @@ func TestServiceClientAuthenticate(t *testing.T) {
 	}
 	for _, r := range refusals {
 		t.Run(r.name, func(t *testing.T) {
-			_, known, ok := svc.Authenticate(ctx, r.id, r.secret)
+			_, known, ok, _ := svc.Authenticate(ctx, r.id, r.secret)
 			if ok || known != r.known {
 				t.Fatalf("known=%v ok=%v, want known=%v ok=false", known, ok, r.known)
 			}
@@ -223,7 +223,7 @@ func TestServiceClientAuthenticate(t *testing.T) {
 		t.Fatalf("rotate = %+v %v", rot, err)
 	}
 	for _, s := range []string{rot.Secret, made.Secret} {
-		if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", s); !ok {
+		if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", s); !ok {
 			t.Fatalf("secret %q refused within the grace", s)
 		}
 	}
@@ -237,16 +237,16 @@ func TestServiceClientAuthenticate(t *testing.T) {
 	if err := svc.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, known, ok := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); ok || !known {
+	if _, known, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", made.Secret); ok || !known {
 		t.Fatal("the previous secret authenticated past its grace")
 	}
-	if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", rot.Secret); !ok {
+	if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", rot.Secret); !ok {
 		t.Fatal("the current secret stopped working")
 	}
 
 	t.Run("a secret rotated by another replica is picked up", func(t *testing.T) {
 		domExec(t, env.Pool, "UPDATE idp_service_client SET secret_hash = $1 WHERE client_id = 'dev-qits-ci'", idpcrypto.HashSecret("replica"))
-		if _, _, ok := svc.Authenticate(ctx, "dev-qits-ci", "replica"); !ok {
+		if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-ci", "replica"); !ok {
 			t.Fatal("a secret written elsewhere was not re-read")
 		}
 	})
@@ -254,27 +254,27 @@ func TestServiceClientAuthenticate(t *testing.T) {
 	t.Run("a row written elsewhere is found on a cache miss", func(t *testing.T) {
 		domExec(t, env.Pool, `INSERT INTO idp_service_client (client_id, secret_hash, created_by, created_at)
 			VALUES ('dev-qits-migrated', $1, 'migration', now())`, idpcrypto.HashSecret("m"))
-		if !svc.Exists(ctx, "dev-qits-migrated") {
+		if !domExists(t, svc, "dev-qits-migrated") {
 			t.Fatal("migrated row not found")
 		}
-		if _, _, ok := svc.Authenticate(ctx, "dev-qits-migrated", "m"); !ok {
+		if _, _, ok, _ := svc.Authenticate(ctx, "dev-qits-migrated", "m"); !ok {
 			t.Fatal("migrated row does not authenticate")
 		}
-		if svc.Exists(ctx, "dev-qits-nowhere") {
+		if domExists(t, svc, "dev-qits-nowhere") {
 			t.Fatal("an unknown client exists")
 		}
 	})
 
 	t.Run("a row deleted elsewhere stays refused for a wrong secret", func(t *testing.T) {
 		domExec(t, env.Pool, "DELETE FROM idp_service_client WHERE client_id = 'dev-qits-migrated'")
-		if _, known, ok := svc.Authenticate(ctx, "dev-qits-migrated", "other"); ok || !known {
+		if _, known, ok, _ := svc.Authenticate(ctx, "dev-qits-migrated", "other"); ok || !known {
 			t.Fatalf("known=%v ok=%v", known, ok)
 		}
 	})
 
 	t.Run("a nil logger never logs", func(t *testing.T) {
 		quiet := domain.NewServiceClients(env.Pool, env.Cfg, nil)
-		if _, _, ok := quiet.Authenticate(ctx, "dev-qits-ci", "replica"); !ok {
+		if _, _, ok, _ := quiet.Authenticate(ctx, "dev-qits-ci", "replica"); !ok {
 			t.Fatal("refused")
 		}
 	})
@@ -310,7 +310,7 @@ func TestServiceClientAdministration(t *testing.T) {
 	if err := svc.Delete(ctx, "dev-qits-a", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if svc.Exists(ctx, "dev-qits-a") {
+	if domExists(t, svc, "dev-qits-a") {
 		t.Fatal("deleted client still exists")
 	}
 
@@ -384,20 +384,20 @@ func TestDynamicClientCommission(t *testing.T) {
 
 	// authenticate: from the commission cache, then from the store after a cache clear
 	for i := 0; i < 2; i++ {
-		c, known, ok := env.Clients.Authenticate(ctx, rec.ClientID, rec.Secret)
+		c, known, ok, _ := env.Clients.Authenticate(ctx, rec.ClientID, rec.Secret)
 		if !known || !ok || !c.Commissioned || c.Owner != "dev-qits-workspaces" ||
 			!domEqual(c.Roles, []string{idpcrypto.RoleAgent}) || c.Claims["project"] != "qits" {
 			t.Fatalf("authenticate #%d = %+v %v %v", i, c, known, ok)
 		}
 		dyn.ClearCache()
 	}
-	if _, known, ok := dyn.Authenticate(ctx, rec.ClientID, "wrong"); !known || ok {
+	if _, known, ok, _ := dyn.Authenticate(ctx, rec.ClientID, "wrong"); !known || ok {
 		t.Fatal("a wrong secret authenticated")
 	}
-	if _, known, ok := dyn.Authenticate(ctx, "dyn-unknown", "x"); known || ok {
+	if _, known, ok, _ := dyn.Authenticate(ctx, "dyn-unknown", "x"); known || ok {
 		t.Fatal("an unknown commissioned client is known")
 	}
-	if _, known, ok := dyn.Authenticate(ctx, "dev-qits-ci", "x"); known || ok {
+	if _, known, ok, _ := dyn.Authenticate(ctx, "dev-qits-ci", "x"); known || ok {
 		t.Fatal("a service id was looked up as commissioned")
 	}
 
@@ -406,7 +406,7 @@ func TestDynamicClientCommission(t *testing.T) {
 	if err != nil || len(plain.Claims) != 0 || plain.GitRefs != nil {
 		t.Fatalf("plain = %+v %v", plain, err)
 	}
-	c, _, _ := env.Clients.Authenticate(ctx, plain.ClientID, plain.Secret)
+	c, _, _, _ := env.Clients.Authenticate(ctx, plain.ClientID, plain.Secret)
 	if !domEqual(c.Roles, []string{idpcrypto.RoleCIRun}) || c.GitRefs != nil {
 		t.Fatalf("ci-run client = %+v", c)
 	}
@@ -415,7 +415,7 @@ func TestDynamicClientCommission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, _, _ = env.Clients.Authenticate(ctx, odd.ClientID, odd.Secret)
+	c, _, _, _ = env.Clients.Authenticate(ctx, odd.ClientID, odd.Secret)
 	if len(c.Roles) != 0 || c.GitRefs == nil || len(c.GitRefs) != 0 {
 		t.Fatalf("unknown-kind client = %+v", c)
 	}
@@ -466,7 +466,7 @@ func TestDynamicClientGitRefsAndDecommission(t *testing.T) {
 	if err != nil || !domEqual(got.GitRefs, []string{"refs/heads/b", "refs/heads/a"}) {
 		t.Fatalf("replace = %+v %v", got, err)
 	}
-	c, _, ok := dyn.Authenticate(ctx, rec.ClientID, rec.Secret)
+	c, _, ok, _ := dyn.Authenticate(ctx, rec.ClientID, rec.Secret)
 	if !ok || !domEqual(c.GitRefs, []string{"refs/heads/b", "refs/heads/a"}) {
 		t.Fatalf("the next authentication carries %+v", c.GitRefs)
 	}
@@ -482,7 +482,7 @@ func TestDynamicClientGitRefsAndDecommission(t *testing.T) {
 	if err := dyn.Decommission(ctx, "dev-qits-workspaces", rec.ClientID); err != nil {
 		t.Fatal(err)
 	}
-	if _, known, _ := dyn.Authenticate(ctx, rec.ClientID, rec.Secret); known {
+	if _, known, _, _ := dyn.Authenticate(ctx, rec.ClientID, rec.Secret); known {
 		t.Fatal("a decommissioned client is still known")
 	}
 
@@ -546,7 +546,7 @@ func TestCollectUnclaimedServiceClients(t *testing.T) {
 		if !out.DryRun || len(out.Removed) != 1 || out.Removed[0].ClientID != "dev-qits-old" || out.Removed[0].Reason != "unclaimed" {
 			t.Fatalf("outcome = %+v", out)
 		}
-		if !env.ServiceClients.Exists(ctx, "dev-qits-old") {
+		if !domExists(t, env.ServiceClients, "dev-qits-old") {
 			t.Fatal("a dry run deleted")
 		}
 	})
@@ -574,7 +574,7 @@ func TestCollectUnclaimedServiceClients(t *testing.T) {
 		if !domEqual(ids, []string{"dev-qits-caller", "dev-qits-claimed", "dev-qits-young"}) {
 			t.Fatalf("kept = %v", ids)
 		}
-		if env.ServiceClients.Exists(ctx, "dev-qits-old") {
+		if domExists(t, env.ServiceClients, "dev-qits-old") {
 			t.Fatal("the unclaimed client survived")
 		}
 	})

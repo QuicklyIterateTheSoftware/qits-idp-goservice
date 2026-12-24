@@ -22,8 +22,9 @@ import (
 type refusals[A any] map[int]func(apigen.OAuthError) A
 
 // refuse is the answer to err. An error that is no refusal, or one the operation has no answer for, is
-// the 500, which says nothing of the cause.
-func refuse[A interface{ With(name, value string) A }](err error, answers refusals[A]) (A, error) {
+// the 500, which says nothing of the cause: that is logged.
+func refuse[A interface{ With(name, value string) A }](h *Handler, ctx context.Context, err error, answers refusals[A]) (A, error) {
+	h.logFailure(ctx, err)
 	status, body := errorOf(err)
 	if answers[status] == nil {
 		status, body = errorOf(errors.New("no answer of the operation"))
@@ -54,10 +55,10 @@ func (h *Handler) SetPassword(ctx context.Context, call apigen.SetPasswordCall) 
 	refused := refusals[apigen.SetPasswordAnswer]{400: apigen.SetPassword400, 401: apigen.SetPassword401, 500: apigen.SetPassword500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	if err := h.Users.SetPassword(ctx, callerOf(ctx).account.UserID, req.Password); err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return apigen.SetPassword204(), nil
 }
@@ -65,7 +66,7 @@ func (h *Handler) SetPassword(ctx context.Context, call apigen.SetPasswordCall) 
 func (h *Handler) ListPasskeys(ctx context.Context, _ apigen.ListPasskeysCall) (apigen.ListPasskeysAnswer, error) {
 	list, err := h.Users.ListPasskeys(ctx, callerOf(ctx).account.UserID)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListPasskeysAnswer]{500: apigen.ListPasskeys500})
+		return refuse(h, ctx, err, refusals[apigen.ListPasskeysAnswer]{500: apigen.ListPasskeys500})
 	}
 	out := make([]apigen.Passkey, 0, len(list))
 	for _, pk := range list {
@@ -76,7 +77,7 @@ func (h *Handler) ListPasskeys(ctx context.Context, _ apigen.ListPasskeysCall) (
 
 func (h *Handler) DeletePasskey(ctx context.Context, call apigen.DeletePasskeyCall) (apigen.DeletePasskeyAnswer, error) {
 	if err := h.Users.RemovePasskey(ctx, callerOf(ctx).account.UserID, call.CredentialID()); err != nil {
-		return refuse(err, refusals[apigen.DeletePasskeyAnswer]{404: apigen.DeletePasskey404, 409: apigen.DeletePasskey409, 500: apigen.DeletePasskey500})
+		return refuse(h, ctx, err, refusals[apigen.DeletePasskeyAnswer]{404: apigen.DeletePasskey404, 409: apigen.DeletePasskey409, 500: apigen.DeletePasskey500})
 	}
 	return apigen.DeletePasskey204(), nil
 }
@@ -94,7 +95,7 @@ func (h *Handler) ListRememberedDevices(ctx context.Context, _ apigen.ListRememb
 	}
 	list, err := h.Devices.ListLive(ctx, caller.account.UserID, currentDevID)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListRememberedDevicesAnswer]{500: apigen.ListRememberedDevices500})
+		return refuse(h, ctx, err, refusals[apigen.ListRememberedDevicesAnswer]{500: apigen.ListRememberedDevices500})
 	}
 	out := make([]apigen.RememberedDevice, 0, len(list))
 	for _, d := range list {
@@ -113,7 +114,7 @@ func (h *Handler) ListRememberedDevices(ctx context.Context, _ apigen.ListRememb
 
 func (h *Handler) RevokeRememberedDevice(ctx context.Context, call apigen.RevokeRememberedDeviceCall) (apigen.RevokeRememberedDeviceAnswer, error) {
 	if err := revoke(ctx, h.Devices.Revoke, call.ID()); err != nil {
-		return refuse(err, refusals[apigen.RevokeRememberedDeviceAnswer]{404: apigen.RevokeRememberedDevice404, 500: apigen.RevokeRememberedDevice500})
+		return refuse(h, ctx, err, refusals[apigen.RevokeRememberedDeviceAnswer]{404: apigen.RevokeRememberedDevice404, 500: apigen.RevokeRememberedDevice500})
 	}
 	return apigen.RevokeRememberedDevice204(), nil
 }
@@ -134,7 +135,7 @@ func revoke(ctx context.Context, end func(ctx context.Context, user, device uuid
 func (h *Handler) ListDevices(ctx context.Context, _ apigen.ListDevicesCall) (apigen.ListDevicesAnswer, error) {
 	out, err := h.devicesOf(ctx)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListDevicesAnswer]{500: apigen.ListDevices500})
+		return refuse(h, ctx, err, refusals[apigen.ListDevicesAnswer]{500: apigen.ListDevices500})
 	}
 	return apigen.ListDevices200(out), nil
 }
@@ -142,7 +143,7 @@ func (h *Handler) ListDevices(ctx context.Context, _ apigen.ListDevicesCall) (ap
 func (h *Handler) ListWorkstations(ctx context.Context, _ apigen.ListWorkstationsCall) (apigen.ListWorkstationsAnswer, error) {
 	out, err := h.devicesOf(ctx)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListWorkstationsAnswer]{500: apigen.ListWorkstations500})
+		return refuse(h, ctx, err, refusals[apigen.ListWorkstationsAnswer]{500: apigen.ListWorkstations500})
 	}
 	return apigen.ListWorkstations200(out), nil
 }
@@ -172,14 +173,14 @@ func (h *Handler) devicesOf(ctx context.Context) ([]apigen.Device, error) {
 
 func (h *Handler) RevokeDevice(ctx context.Context, call apigen.RevokeDeviceCall) (apigen.RevokeDeviceAnswer, error) {
 	if err := revoke(ctx, h.Workstations.Revoke, call.FamilyID()); err != nil {
-		return refuse(err, refusals[apigen.RevokeDeviceAnswer]{404: apigen.RevokeDevice404, 500: apigen.RevokeDevice500})
+		return refuse(h, ctx, err, refusals[apigen.RevokeDeviceAnswer]{404: apigen.RevokeDevice404, 500: apigen.RevokeDevice500})
 	}
 	return apigen.RevokeDevice204(), nil
 }
 
 func (h *Handler) RevokeWorkstation(ctx context.Context, call apigen.RevokeWorkstationCall) (apigen.RevokeWorkstationAnswer, error) {
 	if err := revoke(ctx, h.Workstations.Revoke, call.FamilyID()); err != nil {
-		return refuse(err, refusals[apigen.RevokeWorkstationAnswer]{404: apigen.RevokeWorkstation404, 500: apigen.RevokeWorkstation500})
+		return refuse(h, ctx, err, refusals[apigen.RevokeWorkstationAnswer]{404: apigen.RevokeWorkstation404, 500: apigen.RevokeWorkstation500})
 	}
 	return apigen.RevokeWorkstation204(), nil
 }
@@ -196,7 +197,7 @@ func (h *Handler) MintRegisterToken(ctx context.Context, _ apigen.MintRegisterTo
 	}
 	mint, err := h.RegisterTokens.Mint(ctx, mintedBy)
 	if err != nil {
-		return refuse(err, refusals[apigen.MintRegisterTokenAnswer]{500: apigen.MintRegisterToken500})
+		return refuse(h, ctx, err, refusals[apigen.MintRegisterTokenAnswer]{500: apigen.MintRegisterToken500})
 	}
 	return noStore(apigen.MintRegisterToken201(apigen.MintResponse{ID: mint.ID.String(), Token: mint.Token, CreatedAt: formatInstant(mint.CreatedAt)})), nil
 }
@@ -207,14 +208,14 @@ func (h *Handler) GetRegisterToken(ctx context.Context, call apigen.GetRegisterT
 	refused := refusals[apigen.GetRegisterTokenAnswer]{404: apigen.GetRegisterToken404, 500: apigen.GetRegisterToken500}
 	id, err := uuid.Parse(call.ID())
 	if err != nil {
-		return refuse(idpcrypto.NotFound("no such register token"), refused)
+		return refuse(h, ctx, idpcrypto.NotFound("no such register token"), refused)
 	}
 	rec, found, err := h.RegisterTokens.ByID(ctx, id)
 	if err == nil && !found {
 		err = idpcrypto.NotFound("no such register token")
 	}
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	out := apigen.RegisterTokenView{ID: rec.ID.String(), CreatedAt: formatInstant(rec.CreatedAt), ConsumedAt: formatOptional(rec.ConsumedAt), CreatedUserID: nil}
 	if rec.CreatedUserID != nil {
@@ -227,7 +228,7 @@ func (h *Handler) GetRegisterToken(ctx context.Context, call apigen.GetRegisterT
 func (h *Handler) ListUsers(ctx context.Context, _ apigen.ListUsersCall) (apigen.ListUsersAnswer, error) {
 	list, err := h.Users.List(ctx)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListUsersAnswer]{500: apigen.ListUsers500})
+		return refuse(h, ctx, err, refusals[apigen.ListUsersAnswer]{500: apigen.ListUsers500})
 	}
 	out := make([]apigen.UserView, 0, len(list))
 	for _, u := range list {
@@ -243,7 +244,7 @@ func (h *Handler) DeleteUser(ctx context.Context, call apigen.DeleteUserCall) (a
 		selfID = &id
 	}
 	if err := h.Users.Delete(ctx, call.Username(), selfID); err != nil {
-		return refuse(err, refusals[apigen.DeleteUserAnswer]{404: apigen.DeleteUser404, 409: apigen.DeleteUser409, 500: apigen.DeleteUser500})
+		return refuse(h, ctx, err, refusals[apigen.DeleteUserAnswer]{404: apigen.DeleteUser404, 409: apigen.DeleteUser409, 500: apigen.DeleteUser500})
 	}
 	return apigen.DeleteUser204(), nil
 }
@@ -251,7 +252,7 @@ func (h *Handler) DeleteUser(ctx context.Context, call apigen.DeleteUserCall) (a
 func (h *Handler) ListUserSubjects(ctx context.Context, _ apigen.ListUserSubjectsCall) (apigen.ListUserSubjectsAnswer, error) {
 	list, err := h.Users.List(ctx)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListUserSubjectsAnswer]{500: apigen.ListUserSubjects500})
+		return refuse(h, ctx, err, refusals[apigen.ListUserSubjectsAnswer]{500: apigen.ListUserSubjects500})
 	}
 	out := make([]apigen.SubjectView, 0, len(list))
 	for _, u := range list {
@@ -264,14 +265,14 @@ func (h *Handler) IntrospectSession(ctx context.Context, call apigen.IntrospectS
 	refused := refusals[apigen.IntrospectSessionAnswer]{400: apigen.IntrospectSession400, 404: apigen.IntrospectSession404, 500: apigen.IntrospectSession500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil || strings.TrimSpace(req.Token) == "" {
-		return refuse(unreadable(err, "token is required"), refused)
+		return refuse(h, ctx, unreadable(err, "token is required"), refused)
 	}
 	sess, _, live, err := h.Sessions.Introspect(ctx, req.Token)
 	if err == nil && !live {
 		err = idpcrypto.NotFound("no live session")
 	}
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return noStore(apigen.IntrospectSession200(apigen.SessionView{
 		UserID:    sess.Account.UserID.String(),
@@ -285,11 +286,11 @@ func (h *Handler) CommissionClient(ctx context.Context, call apigen.CommissionCl
 	refused := refusals[apigen.CommissionClientAnswer]{400: apigen.CommissionClient400, 500: apigen.CommissionClient500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	rec, err := h.DynamicClients.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return noStore(apigen.CommissionClient201(apigen.CommissionResponse{
 		ClientID:    rec.ClientID,
@@ -306,7 +307,7 @@ func (h *Handler) CommissionClient(ctx context.Context, call apigen.CommissionCl
 func (h *Handler) ListClients(ctx context.Context, _ apigen.ListClientsCall) (apigen.ListClientsAnswer, error) {
 	list, err := h.DynamicClients.ListByOwner(ctx, callerOf(ctx).client.ClientID)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListClientsAnswer]{500: apigen.ListClients500})
+		return refuse(h, ctx, err, refusals[apigen.ListClientsAnswer]{500: apigen.ListClients500})
 	}
 	out := make([]apigen.CommissionView, 0, len(list))
 	for _, rec := range list {
@@ -319,11 +320,11 @@ func (h *Handler) ReplaceClientGitRefs(ctx context.Context, call apigen.ReplaceC
 	refused := refusals[apigen.ReplaceClientGitRefsAnswer]{400: apigen.ReplaceClientGitRefs400, 404: apigen.ReplaceClientGitRefs404, 500: apigen.ReplaceClientGitRefs500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	rec, err := h.DynamicClients.ReplaceGitRefs(ctx, callerOf(ctx).client.ClientID, call.ClientID(), req.GitRefs)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return apigen.ReplaceClientGitRefs200(clientViewOf(rec)), nil
 }
@@ -342,7 +343,7 @@ func clientViewOf(rec domain.CommissionedClientRecord) apigen.CommissionView {
 
 func (h *Handler) DecommissionClient(ctx context.Context, call apigen.DecommissionClientCall) (apigen.DecommissionClientAnswer, error) {
 	if err := h.DynamicClients.Decommission(ctx, callerOf(ctx).client.ClientID, call.ClientID()); err != nil {
-		return refuse(err, refusals[apigen.DecommissionClientAnswer]{404: apigen.DecommissionClient404, 500: apigen.DecommissionClient500})
+		return refuse(h, ctx, err, refusals[apigen.DecommissionClientAnswer]{404: apigen.DecommissionClient404, 500: apigen.DecommissionClient500})
 	}
 	return apigen.DecommissionClient204(), nil
 }
@@ -351,11 +352,11 @@ func (h *Handler) CommissionToken(ctx context.Context, call apigen.CommissionTok
 	refused := refusals[apigen.CommissionTokenAnswer]{400: apigen.CommissionToken400, 409: apigen.CommissionToken409, 500: apigen.CommissionToken500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	rec, err := h.CommissionedTokens.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs, req.ExpiresIn)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return noStore(apigen.CommissionToken201(apigen.CommissionResponse1{
 		TokenID:     rec.TokenID.String(),
@@ -375,7 +376,7 @@ func (h *Handler) IntrospectToken(ctx context.Context, call apigen.IntrospectTok
 	refused := refusals[apigen.IntrospectTokenAnswer]{400: apigen.IntrospectToken400, 404: apigen.IntrospectToken404, 500: apigen.IntrospectToken500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil || strings.TrimSpace(req.Token) == "" {
-		return refuse(unreadable(err, "token is required"), refused)
+		return refuse(h, ctx, unreadable(err, "token is required"), refused)
 	}
 	rec, live, err := h.CommissionedTokens.Introspect(ctx, req.Token)
 	var issued domain.IssuedToken
@@ -386,7 +387,7 @@ func (h *Handler) IntrospectToken(ctx context.Context, call apigen.IntrospectTok
 		err = idpcrypto.NotFound("no live token")
 	}
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	baseRoles := idpcrypto.CommissionRoles(rec.ContextKind)
 	roles := make([]string, 0, len(baseRoles)+1)
@@ -409,7 +410,7 @@ func (h *Handler) IntrospectToken(ctx context.Context, call apigen.IntrospectTok
 func (h *Handler) ListTokens(ctx context.Context, _ apigen.ListTokensCall) (apigen.ListTokensAnswer, error) {
 	list, err := h.CommissionedTokens.ListByOwner(ctx, callerOf(ctx).client.ClientID)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListTokensAnswer]{500: apigen.ListTokens500})
+		return refuse(h, ctx, err, refusals[apigen.ListTokensAnswer]{500: apigen.ListTokens500})
 	}
 	out := make([]apigen.TokenView, 0, len(list))
 	for _, rec := range list {
@@ -422,15 +423,15 @@ func (h *Handler) ReplaceTokenGitRefs(ctx context.Context, call apigen.ReplaceTo
 	refused := refusals[apigen.ReplaceTokenGitRefsAnswer]{400: apigen.ReplaceTokenGitRefs400, 404: apigen.ReplaceTokenGitRefs404, 500: apigen.ReplaceTokenGitRefs500}
 	tokenID, err := uuid.Parse(call.TokenID())
 	if err != nil {
-		return refuse(idpcrypto.NotFound("no such token"), refused)
+		return refuse(h, ctx, idpcrypto.NotFound("no such token"), refused)
 	}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	rec, err := h.CommissionedTokens.ReplaceGitRefs(ctx, callerOf(ctx).client.ClientID, tokenID, req.GitRefs)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return apigen.ReplaceTokenGitRefs200(tokenViewOf(rec)), nil
 }
@@ -460,7 +461,7 @@ func (h *Handler) DeleteToken(ctx context.Context, call apigen.DeleteTokenCall) 
 		err = h.CommissionedTokens.Delete(ctx, caller.client.ClientID, tokenID)
 	}
 	if err != nil {
-		return refuse(err, refusals[apigen.DeleteTokenAnswer]{404: apigen.DeleteToken404, 500: apigen.DeleteToken500})
+		return refuse(h, ctx, err, refusals[apigen.DeleteTokenAnswer]{404: apigen.DeleteToken404, 500: apigen.DeleteToken500})
 	}
 	return apigen.DeleteToken204(), nil
 }
@@ -469,11 +470,11 @@ func (h *Handler) CreateServiceClient(ctx context.Context, call apigen.CreateSer
 	refused := refusals[apigen.CreateServiceClientAnswer]{400: apigen.CreateServiceClient400, 409: apigen.CreateServiceClient409, 500: apigen.CreateServiceClient500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	rec, err := h.ServiceClients.Create(ctx, req.ClientID, callerOf(ctx).client.ClientID)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return noStore(apigen.CreateServiceClient201(apigen.CreatedResponse{
 		ClientID: rec.ClientID, Secret: rec.Secret, CreatedBy: rec.CreatedBy, CreatedAt: formatInstant(rec.CreatedAt),
@@ -483,7 +484,7 @@ func (h *Handler) CreateServiceClient(ctx context.Context, call apigen.CreateSer
 func (h *Handler) RotateServiceClientSecret(ctx context.Context, call apigen.RotateServiceClientSecretCall) (apigen.RotateServiceClientSecretAnswer, error) {
 	rec, err := h.ServiceClients.Rotate(ctx, call.ClientID())
 	if err != nil {
-		return refuse(err, refusals[apigen.RotateServiceClientSecretAnswer]{404: apigen.RotateServiceClientSecret404, 500: apigen.RotateServiceClientSecret500})
+		return refuse(h, ctx, err, refusals[apigen.RotateServiceClientSecretAnswer]{404: apigen.RotateServiceClientSecret404, 500: apigen.RotateServiceClientSecret500})
 	}
 	return noStore(apigen.RotateServiceClientSecret200(apigen.RotatedResponse{ClientID: rec.ClientID, Secret: rec.Secret, RotatedAt: formatInstant(rec.RotatedAt)})), nil
 }
@@ -491,7 +492,7 @@ func (h *Handler) RotateServiceClientSecret(ctx context.Context, call apigen.Rot
 func (h *Handler) ListServiceClients(ctx context.Context, _ apigen.ListServiceClientsCall) (apigen.ListServiceClientsAnswer, error) {
 	list, err := h.ServiceClients.List(ctx)
 	if err != nil {
-		return refuse(err, refusals[apigen.ListServiceClientsAnswer]{500: apigen.ListServiceClients500})
+		return refuse(h, ctx, err, refusals[apigen.ListServiceClientsAnswer]{500: apigen.ListServiceClients500})
 	}
 	out := make([]apigen.ServiceClientView, 0, len(list))
 	for _, rec := range list {
@@ -503,7 +504,7 @@ func (h *Handler) ListServiceClients(ctx context.Context, _ apigen.ListServiceCl
 func (h *Handler) GetServiceClient(ctx context.Context, call apigen.GetServiceClientCall) (apigen.GetServiceClientAnswer, error) {
 	rec, err := h.ServiceClients.Get(ctx, call.ClientID())
 	if err != nil {
-		return refuse(err, refusals[apigen.GetServiceClientAnswer]{404: apigen.GetServiceClient404, 500: apigen.GetServiceClient500})
+		return refuse(h, ctx, err, refusals[apigen.GetServiceClientAnswer]{404: apigen.GetServiceClient404, 500: apigen.GetServiceClient500})
 	}
 	return apigen.GetServiceClient200(serviceClientViewOf(rec)), nil
 }
@@ -514,7 +515,7 @@ func serviceClientViewOf(rec domain.ServiceClientRecord) apigen.ServiceClientVie
 
 func (h *Handler) DeleteServiceClient(ctx context.Context, call apigen.DeleteServiceClientCall) (apigen.DeleteServiceClientAnswer, error) {
 	if err := h.ServiceClients.Delete(ctx, call.ClientID(), callerOf(ctx).client.ClientID); err != nil {
-		return refuse(err, refusals[apigen.DeleteServiceClientAnswer]{404: apigen.DeleteServiceClient404, 409: apigen.DeleteServiceClient409, 500: apigen.DeleteServiceClient500})
+		return refuse(h, ctx, err, refusals[apigen.DeleteServiceClientAnswer]{404: apigen.DeleteServiceClient404, 409: apigen.DeleteServiceClient409, 500: apigen.DeleteServiceClient500})
 	}
 	return apigen.DeleteServiceClient204(), nil
 }
@@ -523,7 +524,7 @@ func (h *Handler) CollectServiceClients(ctx context.Context, call apigen.Collect
 	refused := refusals[apigen.CollectServiceClientsAnswer]{400: apigen.CollectServiceClients400, 409: apigen.CollectServiceClients409, 500: apigen.CollectServiceClients500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
-		return refuse(unreadable(err, "malformed json"), refused)
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	claimed := make(map[string]bool, len(req.Claims))
 	for _, c := range req.Claims {
@@ -533,7 +534,7 @@ func (h *Handler) CollectServiceClients(ctx context.Context, call apigen.Collect
 	}
 	outcome, err := domain.CollectUnclaimedServiceClients(ctx, h.ServiceClients, req.DryRun != nil && *req.DryRun, claimed, callerOf(ctx).collectorID)
 	if err != nil {
-		return refuse(err, refused)
+		return refuse(h, ctx, err, refused)
 	}
 	return apigen.CollectServiceClients200(apigen.CollectReport{
 		DryRun:  outcome.DryRun,

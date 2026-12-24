@@ -46,6 +46,15 @@ func (e *admEnv) createServiceClient(id string) string {
 	return created.Secret
 }
 
+func (e *admEnv) serviceClientExists(id string) bool {
+	e.t.Helper()
+	exists, err := e.ServiceClients.Exists(context.Background(), id)
+	if err != nil {
+		e.t.Fatalf("read service client %s: %v", id, err)
+	}
+	return exists
+}
+
 func admBasic(id, secret string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(id+":"+secret))
 }

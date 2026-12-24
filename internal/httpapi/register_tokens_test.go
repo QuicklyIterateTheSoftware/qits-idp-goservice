@@ -21,7 +21,9 @@ import (
 func serviceBearer(t *testing.T, env *testkit.Env, clientID string) string {
 	t.Helper()
 	ctx := context.Background()
-	if !env.ServiceClients.Exists(ctx, clientID) {
+	if exists, err := env.ServiceClients.Exists(ctx, clientID); err != nil {
+		t.Fatalf("read service client %s: %v", clientID, err)
+	} else if !exists {
 		if _, err := env.ServiceClients.Create(ctx, clientID, "test"); err != nil {
 			t.Fatalf("create service client %s: %v", clientID, err)
 		}

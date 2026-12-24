@@ -20,6 +20,10 @@ import (
 
 const SigningAlgorithm = "RS256"
 
+// ErrKeysUnread says that a JWT names a signing key this process does not hold, and that the database
+// could not be asked for it. The JWT is not judged: it may well be valid.
+var ErrKeysUnread = errors.New("the signing keys could not be read")
+
 // LoadedKey is an in-memory parsed RSA key from idp_signing_key.
 type LoadedKey struct {
 	Kid       string
@@ -171,19 +175,23 @@ func (s *SigningKeys) Published() []*LoadedKey {
 }
 
 // ByKid returns a published key by kid, reloading from Postgres on a miss
-// so externally migrated keys become usable immediately.
-func (s *SigningKeys) ByKid(ctx context.Context, kid string) *LoadedKey {
+// so externally migrated keys become usable immediately. It is nil without an
+// error when there is no such key, and ErrKeysUnread when that reload failed.
+func (s *SigningKeys) ByKid(ctx context.Context, kid string) (*LoadedKey, error) {
 	s.mu.RLock()
 	k := s.byKid[kid]
 	s.mu.RUnlock()
 	if k != nil {
-		return k
+		return k, nil
 	}
-	_ = s.Reload(ctx)
+	err := s.Reload(ctx)
 	s.mu.RLock()
 	k = s.byKid[kid]
 	s.mu.RUnlock()
-	return k
+	if k == nil && err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrKeysUnread, err)
+	}
+	return k, nil
 }
 
 // JWKS builds the JSON-serializable JWKS key list.
@@ -199,7 +207,8 @@ func (s *SigningKeys) JWKS() []idpcrypto.RSAJWK {
 // VerifyJWT parses and validates a JWT signed by one of this IDP's published keys.
 // Returns (claims, kidKnown, err). kidKnown is false when the JWT carries a kid
 // that does not exist in our local key store (used by the cutover proxy to decide
-// whether to forward to legacy Java qits-idp).
+// whether to forward to legacy Java qits-idp). An err that is ErrKeysUnread is no
+// verdict on the JWT; every other one says it is invalid.
 func (s *SigningKeys) VerifyJWT(ctx context.Context, rawToken string) (jwt.MapClaims, bool, error) {
 	kidKnown := true
 	parser := jwt.NewParser(
@@ -215,7 +224,10 @@ func (s *SigningKeys) VerifyJWT(ctx context.Context, rawToken string) (jwt.MapCl
 			kidKnown = false
 			return nil, errors.New("missing kid header")
 		}
-		key := s.ByKid(ctx, kid)
+		key, err := s.ByKid(ctx, kid)
+		if err != nil {
+			return nil, err
+		}
 		if key == nil {
 			kidKnown = false
 			return nil, fmt.Errorf("unknown signing key %s", kid)

@@ -32,7 +32,7 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.checkOneChallengeCookie(r); err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	var req apigen.RegisterRequest
@@ -48,12 +48,12 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Token) != "" {
 		validUser, err := domain.ValidateUsername(req.Username)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		known, unspent, err := h.RegisterTokens.CheckUnspent(r.Context(), strings.TrimSpace(req.Token))
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		if !known {
@@ -65,7 +65,7 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, exists, err := h.Users.ByUsername(r.Context(), validUser); err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		} else if exists {
 			writeAuthError(w, idpcrypto.AuthInvalidRequest("username already taken"))
@@ -75,13 +75,13 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	} else {
 		caller := h.requireBrowserSession(r.Context(), r)
 		if caller.err != nil {
-			writeError(w, caller.err)
+			h.writeError(w, r, caller.err)
 			return
 		}
 		username = caller.account.Username
 		pks, err := h.Users.ListPasskeys(r.Context(), caller.account.UserID)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		for _, pk := range pks {
@@ -91,7 +91,7 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 
 	opts, chalCookie, err := h.WebAuthn.BeginRegistration(username, excludeIDs)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	w.Header().Add("Set-Cookie", formatChallengeCookie(h.WebAuthn.CookieName, chalCookie, int64(webauthn.ChallengeTTL.Seconds()), IsSecureRequest(r)))
@@ -118,14 +118,14 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Token) != "" {
 		validUser, err := domain.ValidateUsername(req.Username)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		var newPK *domain.NewPasskey
 		if hasAttestation {
 			chalVal, err := h.checkOneChallengeCookie(r)
 			if err != nil {
-				writeError(w, err)
+				h.writeError(w, r, err)
 				return
 			}
 			verified, err := h.WebAuthn.VerifyRegistration(validUser, chalVal, req.Attestation)
@@ -143,7 +143,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		}
 		res, _, err := h.Registrations.WithToken(r.Context(), strings.TrimSpace(req.Token), validUser, newPK)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		generated := ""
@@ -165,7 +165,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	// Session path: adding a passkey to the signed-in account.
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		writeError(w, caller.err)
+		h.writeError(w, r, caller.err)
 		return
 	}
 	if !hasAttestation {
@@ -174,7 +174,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	chalVal, err := h.checkOneChallengeCookie(r)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	verified, err := h.WebAuthn.VerifyRegistration(caller.account.Username, chalVal, req.Attestation)
@@ -189,7 +189,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		PublicKeyAlgorithm: verified.PublicKeyAlgorithm,
 		Counter:            verified.Counter,
 	}); err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	setNoStore(w)
@@ -208,7 +208,7 @@ func (h *Handler) GetLoginOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.checkOneChallengeCookie(r); err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	var req apigen.LoginRequest
@@ -220,7 +220,7 @@ func (h *Handler) GetLoginOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	opts, chalCookie, err := h.WebAuthn.BeginLogin(strings.TrimSpace(req.Username))
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	w.Header().Add("Set-Cookie", formatChallengeCookie(h.WebAuthn.CookieName, chalCookie, int64(webauthn.ChallengeTTL.Seconds()), IsSecureRequest(r)))
@@ -249,13 +249,17 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if hasAssertion {
 		chalVal, err := h.checkOneChallengeCookie(r)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
-		var pkRec domain.PasskeyRecord
+		var (
+			pkRec   domain.PasskeyRecord
+			readErr error // no verdict on the assertion: its credential could not be read
+		)
 		credID, newCounter, err := h.WebAuthn.VerifyAssertion(chalVal, req.Assertion, func(id string) (webauthn.StoredCredential, error) {
 			rec, found, lookupErr := h.Users.GetPasskey(r.Context(), id)
 			if lookupErr != nil {
+				readErr = lookupErr
 				return webauthn.StoredCredential{}, lookupErr
 			}
 			if !found {
@@ -269,6 +273,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 				Counter:            rec.Counter,
 			}, nil
 		})
+		if readErr != nil {
+			h.writeError(w, r, readErr)
+			return
+		}
 		if err != nil {
 			if h.Log != nil {
 				h.Log.Warn("webauthn assertion failed", "error", err)
@@ -277,7 +285,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		loaded, found, err := h.Users.ByID(r.Context(), pkRec.UserID)
-		if err != nil || !found {
+		if err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+		if !found {
 			writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid credentials"))
 			return
 		}
@@ -290,7 +302,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	} else {
 		loaded, _, ok, err := h.Users.AuthenticatePassword(r.Context(), req.Username, req.Password)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		if !ok {
@@ -304,7 +316,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if req.Remember != nil && *req.Remember {
 		rem, err := h.Devices.Remember(r.Context(), acct, r.UserAgent())
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		opened = rem.Session
@@ -313,7 +325,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sess, err := h.Sessions.Open(r.Context(), acct, nil)
 		if err != nil {
-			writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		opened = sess
@@ -341,7 +353,7 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 	}
 	res, _, ok, err := h.Devices.Resume(r.Context(), val)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if !ok {
@@ -360,7 +372,7 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
-		writeError(w, caller.err)
+		h.writeError(w, r, caller.err)
 		return
 	}
 	_ = h.Sessions.Revoke(r.Context(), caller.session.SessionID)

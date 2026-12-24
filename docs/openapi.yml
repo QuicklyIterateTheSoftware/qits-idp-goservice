@@ -1940,6 +1940,8 @@ paths:
           description: Bad Request
         "401":
           description: "Unknown client, or a wrong secret."
+        "500":
+          description: "The request was not judged, for example because the database could not be read. The credential may be right."
       summary: Token
       tags:
       - Idp Token Controller

@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -56,8 +57,8 @@ func TestSigningKeysPersistAndPublishTheStoredKey(t *testing.T) {
 	if env.Keys.Active() != active {
 		t.Fatal("the cached key was rebuilt on a read")
 	}
-	if got := env.Keys.ByKid(ctx, active.Kid); got != active {
-		t.Fatalf("ByKid(active) = %+v", got)
+	if got, err := env.Keys.ByKid(ctx, active.Kid); err != nil || got != active {
+		t.Fatalf("ByKid(active) = %+v %v", got, err)
 	}
 }
 
@@ -67,15 +68,15 @@ func TestSigningKeysReload(t *testing.T) {
 	t.Run("an externally migrated key is found on a ByKid miss", func(t *testing.T) {
 		env := domEnv(t)
 		kid := domInsertKey(t, env, "RETIRED", time.Now().Add(-time.Hour))
-		got := env.Keys.ByKid(ctx, kid)
-		if got == nil || got.Status != "RETIRED" {
-			t.Fatalf("ByKid(migrated) = %+v", got)
+		got, err := env.Keys.ByKid(ctx, kid)
+		if err != nil || got == nil || got.Status != "RETIRED" {
+			t.Fatalf("ByKid(migrated) = %+v %v", got, err)
 		}
 		if len(env.Keys.Published()) != 2 {
 			t.Fatalf("published = %d, want 2", len(env.Keys.Published()))
 		}
-		if env.Keys.ByKid(ctx, "no-such-kid") != nil {
-			t.Fatal("an unknown kid resolved")
+		if got, err := env.Keys.ByKid(ctx, "no-such-kid"); err != nil || got != nil {
+			t.Fatalf("an unknown kid: %+v %v", got, err)
 		}
 	})
 
@@ -90,9 +91,9 @@ func TestSigningKeysReload(t *testing.T) {
 		if env.Keys.Active().Kid != kid {
 			t.Fatalf("active = %s, want %s", env.Keys.Active().Kid, kid)
 		}
-		retired := env.Keys.ByKid(ctx, old)
-		if retired == nil || retired.RetiredAt == nil {
-			t.Fatalf("retired key = %+v", retired)
+		retired, err := env.Keys.ByKid(ctx, old)
+		if err != nil || retired == nil || retired.RetiredAt == nil {
+			t.Fatalf("retired key = %+v %v", retired, err)
 		}
 	})
 
@@ -145,8 +146,8 @@ func TestSigningKeysReload(t *testing.T) {
 		if err := env.Keys.Reload(ctx); err == nil {
 			t.Fatal("reload on a closed pool succeeded")
 		}
-		if env.Keys.ByKid(ctx, "missing") != nil {
-			t.Fatal("a miss on a closed pool resolved")
+		if got, err := env.Keys.ByKid(ctx, "missing"); got != nil || !errors.Is(err, domain.ErrKeysUnread) {
+			t.Fatalf("a miss on a closed pool: %+v %v", got, err)
 		}
 		if env.Keys.Active().Kid != kid {
 			t.Fatal("the signer was dropped")

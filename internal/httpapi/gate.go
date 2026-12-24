@@ -99,11 +99,17 @@ func collector(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	}
 	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 	if err != nil {
-		return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
+		return callerResult{err: bearerRefusal(err)}
 	}
 	groups := claimStringSlice(claims["groups"])
 	sub, _ := claims["sub"].(string)
-	if !containsStr(groups, idpcrypto.RoleSystem) || strings.HasPrefix(sub, idpcrypto.DynamicClientPrefix) || !h.ServiceClients.Exists(ctx, sub) {
+	live := containsStr(groups, idpcrypto.RoleSystem) && !strings.HasPrefix(sub, idpcrypto.DynamicClientPrefix)
+	if live {
+		if live, err = h.ServiceClients.Exists(ctx, sub); err != nil {
+			return callerResult{err: err}
+		}
+	}
+	if !live {
 		return callerResult{err: idpcrypto.AccessDenied("live service client with qits:system required")}
 	}
 	return callerResult{jwtClaims: claims, collectorID: sub}
@@ -176,7 +182,7 @@ func (h *Handler) gate(op apicall.Operation, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := who(h, r.Context(), r)
 		if c.err != nil {
-			writeError(w, c.err)
+			h.writeError(w, r, c.err)
 			return
 		}
 		c.cookies = r.Header.Values("Cookie")

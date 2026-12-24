@@ -164,14 +164,18 @@ func (h *Handler) handleClientCredentials(w http.ResponseWriter, r *http.Request
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	client, _, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
+	client, _, matched, err := h.Clients.Authenticate(r.Context(), clientID, secret)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	if !matched {
 		writeOAuthError(w, idpcrypto.InvalidClient("invalid client credentials"))
 		return
 	}
 	issued, err := h.Tokens.ForClient(client)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	setNoStore(w)
@@ -192,7 +196,11 @@ func (h *Handler) handleTokenExchange(w http.ResponseWriter, r *http.Request, fo
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	actor, _, matched := h.Clients.Authenticate(r.Context(), clientID, secret)
+	actor, _, matched, err := h.Clients.Authenticate(r.Context(), clientID, secret)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	if !matched {
 		writeOAuthError(w, idpcrypto.InvalidClient("invalid client credentials"))
 		return
@@ -209,7 +217,7 @@ func (h *Handler) handleTokenExchange(w http.ResponseWriter, r *http.Request, fo
 	}
 	issued, _, err := h.Tokens.Exchanged(r.Context(), actor, subjectToken, h.CommissionedTokens)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	setNoStore(w)
@@ -256,7 +264,7 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 	}
 	grant, _, err := h.Workstations.ExchangeCode(r.Context(), pc, code, redirectURI, verifier)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	h.mintPublicTokenResponse(w, r, pc, grant)
@@ -275,7 +283,7 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 	}
 	grant, _, err := h.Workstations.Refresh(r.Context(), pc, refresh)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	h.mintPublicTokenResponse(w, r, pc, grant)
@@ -284,7 +292,7 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 func (h *Handler) mintPublicTokenResponse(w http.ResponseWriter, r *http.Request, pc config.PublicClient, grant domain.RefreshGrant) {
 	acct, found, err := h.Users.ByID(r.Context(), grant.UserID)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if !found {
@@ -293,7 +301,7 @@ func (h *Handler) mintPublicTokenResponse(w http.ResponseWriter, r *http.Request
 	}
 	issued, err := h.Tokens.ForPublicClient(pc, acct.UserID, acct.Roles)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	setNoStore(w)
@@ -347,7 +355,7 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	// Browser session check
 	sess, _, live, err := h.readSession(r.Context(), r)
 	if err != nil {
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if !live {
@@ -396,7 +404,7 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 			authorizeErr(oerr)
 			return
 		}
-		writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	target := appendQueryParam(redirectURI, "code", code)

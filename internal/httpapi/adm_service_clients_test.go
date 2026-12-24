@@ -237,7 +237,7 @@ func TestAdmCollectUnclaimedServiceClients(t *testing.T) {
 	if dry.obj()["dryRun"] != true {
 		t.Errorf("dryRun not echoed: %s", dry.raw)
 	}
-	if !e.ServiceClients.Exists(ctx, "svc-unclaimed") {
+	if !e.serviceClientExists("svc-unclaimed") {
 		t.Fatal("a dry run removed a client")
 	}
 
@@ -248,7 +248,7 @@ func TestAdmCollectUnclaimedServiceClients(t *testing.T) {
 	if verdicts(wet)[e.sysID] != "caller" {
 		t.Errorf("the bearer's own client must be kept as caller: %s", wet.raw)
 	}
-	if e.ServiceClients.Exists(ctx, "svc-unclaimed") {
+	if e.serviceClientExists("svc-unclaimed") {
 		t.Error("svc-unclaimed survived a real collection")
 	}
 

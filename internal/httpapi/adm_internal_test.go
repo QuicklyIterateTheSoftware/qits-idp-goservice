@@ -381,7 +381,7 @@ func TestAdmWriteErrorShapes(t *testing.T) {
 		{errors.New("boom"), http.StatusInternalServerError, "server_error", false},
 	} {
 		w := httptest.NewRecorder()
-		writeError(w, c.err)
+		(&Handler{}).writeError(w, httptest.NewRequest(http.MethodGet, "/", nil), c.err)
 		if w.Code != c.status || !strings.Contains(w.Body.String(), `"error":"`+c.code+`"`) {
 			t.Errorf("%v: %d %s", c.err, w.Code, w.Body.String())
 		}
@@ -438,7 +438,7 @@ func TestAdmReadBody(t *testing.T) {
 
 // An error the operation has no answer for is the 500, and says nothing of its cause.
 func TestARefusalTheDocumentLacksIsA500(t *testing.T) {
-	a, err := refuse(idpcrypto.Conflict("secret"), refusals[apigen.ListUsersAnswer]{500: apigen.ListUsers500})
+	a, err := refuse(&Handler{}, context.Background(), idpcrypto.Conflict("secret"), refusals[apigen.ListUsersAnswer]{500: apigen.ListUsers500})
 	want := noStore(apigen.ListUsers500(apigen.OAuthError{Error: "server_error", ErrorDescription: "internal server error"}))
 	if err != nil || !reflect.DeepEqual(a, want) {
 		t.Errorf("%+v, %v", a, err)
