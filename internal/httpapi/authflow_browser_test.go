@@ -119,8 +119,12 @@ func TestAuthflowPublicInstallCookiesCarryDomainAndSecure(t *testing.T) {
 	b.headers["X-Forwarded-Proto"] = "https"
 	login := b.do(http.MethodPost, "/idp/api/auth/login", map[string]any{"username": username, "password": pw, "remember": true})
 	authflowExpect(t, login, http.StatusOK, "")
-	sess := login.setCookie("qits-session")
-	for _, want := range []string{"; Domain=wohlben.eu", "; Secure"} {
+	lines := login.setCookies("qits-session")
+	if len(lines) != 2 || lines[0] != "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure" {
+		t.Fatalf("sign-in session lines = %q, want the wide clear first", lines)
+	}
+	sess := lines[1]
+	for _, want := range []string{"; Domain=qits.wohlben.eu", "; Secure"} {
 		if !strings.Contains(sess, want) {
 			t.Errorf("session cookie %q lacks %q", sess, want)
 		}
@@ -132,8 +136,12 @@ func TestAuthflowPublicInstallCookiesCarryDomainAndSecure(t *testing.T) {
 
 	out := b.do(http.MethodPost, "/idp/api/auth/logout", nil)
 	authflowExpect(t, out, http.StatusNoContent, "")
-	cleared := out.setCookie("qits-session")
-	if !strings.Contains(cleared, "; Domain=wohlben.eu") || !strings.Contains(cleared, "; Max-Age=0") || !strings.Contains(cleared, "; Secure") {
+	clearedLines := out.setCookies("qits-session")
+	if len(clearedLines) != 2 || clearedLines[0] != "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure" {
+		t.Fatalf("sign-out session lines = %q, want the wide clear first", clearedLines)
+	}
+	cleared := clearedLines[1]
+	if !strings.Contains(cleared, "; Domain=qits.wohlben.eu") || !strings.Contains(cleared, "; Max-Age=0") || !strings.Contains(cleared, "; Secure") {
 		t.Errorf("cleared session cookie = %q", cleared)
 	}
 }

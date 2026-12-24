@@ -17,7 +17,7 @@ components:
       type: apiKey
       in: cookie
       name: qits-session
-      description: The browser session of a person.
+      description: The browser session of a person. The cookie is scoped to qits.<domain>.
     RememberedDevice:
       type: apiKey
       in: cookie

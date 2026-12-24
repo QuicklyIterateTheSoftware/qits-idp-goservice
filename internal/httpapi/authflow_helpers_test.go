@@ -174,6 +174,17 @@ func (r authflowResp) setCookie(name string) string {
 	return ""
 }
 
+// setCookies answers every Set-Cookie line for name, in order.
+func (r authflowResp) setCookies(name string) []string {
+	var out []string
+	for _, line := range r.Header.Values("Set-Cookie") {
+		if strings.HasPrefix(line, name+"=") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 // cookieValue answers the value a Set-Cookie line for name carries, or "".
 func (r authflowResp) cookieValue(name string) string {
 	line := r.setCookie(name)

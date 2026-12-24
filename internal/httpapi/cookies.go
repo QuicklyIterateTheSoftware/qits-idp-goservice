@@ -119,13 +119,34 @@ func formatSessionCookie(cfg config.Config, value string, maxAge int64, secure b
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s=%s; Path=/", SessionCookieName, value)
 	if !cfg.Local() {
-		fmt.Fprintf(&b, "; Domain=%s", cfg.Domain)
+		fmt.Fprintf(&b, "; Domain=qits.%s", cfg.Domain)
 	}
 	fmt.Fprintf(&b, "; Max-Age=%d; HttpOnly; SameSite=Lax", maxAge)
 	if secure {
 		b.WriteString("; Secure")
 	}
 	return b.String()
+}
+
+// formatWideSessionClear expires, by name, the session cookie older releases scoped to the bare
+// <domain>; the browser keys a cookie by name, domain and path, so the narrow cookie does not replace it.
+func formatWideSessionClear(cfg config.Config, secure bool) string {
+	s := fmt.Sprintf("%s=; Path=/; Domain=%s; Max-Age=0; HttpOnly; SameSite=Lax", SessionCookieName, cfg.Domain)
+	if secure {
+		s += "; Secure"
+	}
+	return s
+}
+
+// addWideSessionClear adds the wide clear unless this response already carries it.
+func addWideSessionClear(w http.ResponseWriter, cfg config.Config, secure bool) {
+	line := formatWideSessionClear(cfg, secure)
+	for _, existing := range w.Header().Values("Set-Cookie") {
+		if existing == line {
+			return
+		}
+	}
+	w.Header().Add("Set-Cookie", line)
 }
 
 func deviceCookieName(cfg config.Config) string {
@@ -170,10 +191,16 @@ func formatChallengeCookie(name, value string, maxAge int64, secure bool) string
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, cfg config.Config, token string) {
+	if !cfg.Local() {
+		addWideSessionClear(w, cfg, IsSecureRequest(r))
+	}
 	w.Header().Add("Set-Cookie", formatSessionCookie(cfg, token, int64(cfg.SessionTTL.Seconds()), IsSecureRequest(r)))
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request, cfg config.Config) {
+	if !cfg.Local() {
+		addWideSessionClear(w, cfg, IsSecureRequest(r))
+	}
 	w.Header().Add("Set-Cookie", formatSessionCookie(cfg, "", 0, IsSecureRequest(r)))
 }
 
@@ -310,6 +337,9 @@ func CookieAndRouteGuards(cfg config.Config, next http.Handler) http.Handler {
 		}
 		if !cfg.Local() && StrictCookieCount(r.Header.Values("Cookie"), LocalDeviceCookieName) > 0 {
 			w.Header().Add("Set-Cookie", formatLegacyDeviceClear(IsSecureRequest(r)))
+		}
+		if !cfg.Local() && StrictCookieCount(r.Header.Values("Cookie"), SessionCookieName) > 1 {
+			addWideSessionClear(w, cfg, IsSecureRequest(r))
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -106,7 +106,9 @@ func TestAdmCookieFormats(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{formatSessionCookie(admLocalCfg, "v", 60, false), "qits-session=v; Path=/; Max-Age=60; HttpOnly; SameSite=Lax"},
 		{formatSessionCookie(admLocalCfg, "v", 60, true), "qits-session=v; Path=/; Max-Age=60; HttpOnly; SameSite=Lax; Secure"},
-		{formatSessionCookie(admPublicCfg, "", 0, true), "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure"},
+		{formatWideSessionClear(admPublicCfg, false), "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax"},
+		{formatWideSessionClear(admPublicCfg, true), "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure"},
+		{formatSessionCookie(admPublicCfg, "", 0, true), "qits-session=; Path=/; Domain=qits.wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure"},
 		// __Host- requires Path=/, Secure and no Domain, whatever the request said.
 		{formatDeviceCookie(admPublicCfg, "s", 10, false), "__Host-qits-device=s; Path=/; Max-Age=10; HttpOnly; SameSite=Lax; Secure"},
 		{formatDeviceCookie(admPublicCfg, "s", -5, true), "__Host-qits-device=s; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"},
@@ -136,8 +138,9 @@ func TestAdmCookieSetters(t *testing.T) {
 	clearDeviceCookie(w, secure, admPublicCfg)
 	got := w.Header().Values("Set-Cookie")
 	want := []string{
-		"qits-session=tok; Path=/; Domain=wohlben.eu; Max-Age=43200; HttpOnly; SameSite=Lax; Secure",
-		"qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+		"qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure", // wide clear, once
+		"qits-session=tok; Path=/; Domain=qits.wohlben.eu; Max-Age=43200; HttpOnly; SameSite=Lax; Secure",
+		"qits-session=; Path=/; Domain=qits.wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
 		"", // device with ~3600s left, checked by prefix below
 		"__Host-qits-device=expired; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
 		"__Host-qits-device=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
@@ -592,5 +595,59 @@ func TestAdmAnonymousSurfaceCheck(t *testing.T) {
 	dead.Close()
 	if err := AnonymousSurfaceCheck(func() string { return deadURL })(ctx); err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Errorf("a closed listener is unreachable: %v", err)
+	}
+}
+
+func TestGuardClearsWideSessionCookieOnDuplicate(t *testing.T) {
+	h := CookieAndRouteGuards(admPublicCfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	wide := "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+	for _, c := range []struct {
+		cookie string
+		want   int
+	}{
+		{"qits-session=a; qits-session=b", 1},
+		{"qits-session=a", 0},
+		{"", 0},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		if c.cookie != "" {
+			req.Header.Set("Cookie", c.cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		n := 0
+		for _, l := range w.Header().Values("Set-Cookie") {
+			if l == wide {
+				n++
+			}
+		}
+		if n != c.want {
+			t.Errorf("Cookie %q: wide clears = %d, want %d", c.cookie, n, c.want)
+		}
+	}
+}
+
+func TestLocalSessionCookieHasNoDomainAndNoWideClear(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	w := httptest.NewRecorder()
+	setSessionCookie(w, req, admLocalCfg, "tok")
+	clearSessionCookie(w, req, admLocalCfg)
+	got := w.Header().Values("Set-Cookie")
+	if len(got) != 2 {
+		t.Fatalf("lines = %v", got)
+	}
+	for _, l := range got {
+		if strings.Contains(l, "Domain") {
+			t.Errorf("local line carries a Domain: %q", l)
+		}
+	}
+	h := CookieAndRouteGuards(admLocalCfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Cookie", "qits-session=a; qits-session=b")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if l := w.Header().Values("Set-Cookie"); len(l) != 0 {
+		t.Errorf("local guard emitted %v", l)
 	}
 }

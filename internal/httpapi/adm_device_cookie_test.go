@@ -58,7 +58,8 @@ func TestAdmDeviceCookieOnAPublicInstall(t *testing.T) {
 		t.Fatalf("device cookie lines = %v", dev)
 	}
 	sess := admCookieLines(r, "qits-session=")
-	if len(sess) != 1 || !regexp.MustCompile(`^qits-session=[^;]+; Path=/; Domain=wohlben\.eu; Max-Age=43200; HttpOnly; SameSite=Lax; Secure$`).MatchString(sess[0]) {
+	if len(sess) != 2 || sess[0] != "qits-session=; Path=/; Domain=wohlben.eu; Max-Age=0; HttpOnly; SameSite=Lax; Secure" ||
+		!regexp.MustCompile(`^qits-session=[^;]+; Path=/; Domain=qits\.wohlben\.eu; Max-Age=43200; HttpOnly; SameSite=Lax; Secure$`).MatchString(sess[1]) {
 		t.Fatalf("session cookie lines = %v", sess)
 	}
 	rotated := strings.TrimPrefix(strings.SplitN(dev[0], ";", 2)[0], admNewDevice+"=")
