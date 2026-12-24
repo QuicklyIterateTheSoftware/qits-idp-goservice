@@ -204,7 +204,7 @@ func Start(t testing.TB, opts Options) *Env {
 	regs := domain.NewRegistrations(pool, cfg.SessionTTL)
 	sessions := domain.NewSessions(pool, users, cfg.SessionTTL)
 	devices := domain.NewDevices(pool, users, cfg, log)
-	workstations := domain.NewWorkstationCredentials(pool, cfg, users)
+	workstations := domain.NewWorkstationCredentials(pool, cfg, users, tokenSvc)
 	wa, err := webauthn.New(cfg.Domain, cfg.WebAuthnRPName, cfg.CanonicalOrigin(), cfg.ChallengeCookieName, "test-webauthn-key")
 	if err != nil {
 		t.Fatalf("init webauthn: %v", err)

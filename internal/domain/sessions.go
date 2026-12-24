@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"time"
@@ -496,7 +497,10 @@ func (d *Devices) RevokeBySecret(ctx context.Context, userID uuid.UUID, rawSecre
 	}
 	sec, err := store.New(d.pool).GetDeviceSecret(ctx, idpcrypto.HashSecret(rawSecret))
 	if err != nil {
-		return nil
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
 	}
 	_, err = d.Revoke(ctx, userID, fromPGUUID(sec.DeviceID))
 	return err
@@ -505,6 +509,7 @@ func (d *Devices) RevokeBySecret(ctx context.Context, userID uuid.UUID, rawSecre
 // RefreshGrant is returned from authorization code exchange or refresh token rotation.
 type RefreshGrant struct {
 	UserID           uuid.UUID
+	Access           IssuedToken
 	RefreshToken     string
 	RefreshExpiresIn int64
 }
@@ -523,13 +528,27 @@ type DeviceFamilyView struct {
 
 // WorkstationCredentials manages PKCE authorization codes and rotating refresh-token families.
 type WorkstationCredentials struct {
-	pool  *db.Pool
-	cfg   config.Config
-	users *Users
+	pool   *db.Pool
+	cfg    config.Config
+	users  *Users
+	tokens *TokenService
 }
 
-func NewWorkstationCredentials(pool *db.Pool, cfg config.Config, users *Users) *WorkstationCredentials {
-	return &WorkstationCredentials{pool: pool, cfg: cfg, users: users}
+func NewWorkstationCredentials(pool *db.Pool, cfg config.Config, users *Users, tokens *TokenService) *WorkstationCredentials {
+	return &WorkstationCredentials{pool: pool, cfg: cfg, users: users, tokens: tokens}
+}
+
+// mint reads the account over q and signs its access token. It runs inside the transaction that
+// spends the code or refresh token, before anything is written: a failure rolls back and leaves
+// that credential usable. It must take no connection but q's, which the caller holds with a row
+// lock. found is false when the user is gone.
+func (w *WorkstationCredentials) mint(ctx context.Context, q *store.Queries, pc config.PublicClient, userID uuid.UUID) (issued IssuedToken, found bool, err error) {
+	acct, found, err := w.users.byID(ctx, q, userID)
+	if err != nil || !found {
+		return IssuedToken{}, false, err
+	}
+	issued, err = w.tokens.ForPublicClient(pc, acct.UserID, acct.Roles)
+	return issued, true, err
 }
 
 // Authorize issues a PKCE authorization code. peerID binds the code (and the
@@ -602,7 +621,8 @@ func (w *WorkstationCredentials) familyExpiry(pc config.PublicClient, now time.T
 	return exp, absolute
 }
 
-// ExchangeCode validates and consumes an authorization code and creates a new refresh token family.
+// ExchangeCode validates and consumes an authorization code, mints the access token and creates a
+// new refresh token family, all or nothing. The code of a user who is gone is consumed and refused.
 // Returns (grant, codeKnown, err).
 func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.PublicClient, rawCode, redirectURI, codeVerifier string) (RefreshGrant, bool, error) {
 	if rawCode == "" || redirectURI == "" || !idpcrypto.ValidCodeVerifier(codeVerifier) {
@@ -629,11 +649,21 @@ func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.Pub
 		return RefreshGrant{}, true, idpcrypto.InvalidGrant("invalid authorization code")
 	}
 
+	issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID))
+	if err != nil {
+		return RefreshGrant{}, true, err
+	}
 	if err := q.ConsumeAuthorizationCode(ctx, store.ConsumeAuthorizationCodeParams{
 		ID:         row.ID,
 		ConsumedAt: pgtype.Timestamptz{Time: now, Valid: true},
 	}); err != nil {
 		return RefreshGrant{}, true, err
+	}
+	if !found {
+		if err := tx.Commit(ctx); err != nil {
+			return RefreshGrant{}, true, err
+		}
+		return RefreshGrant{}, true, idpcrypto.InvalidGrant("user no longer exists")
 	}
 
 	rawRefresh, err := idpcrypto.RandomCredential()
@@ -661,12 +691,15 @@ func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.Pub
 	}
 	return RefreshGrant{
 		UserID:           fromPGUUID(row.UserID),
+		Access:           issued,
 		RefreshToken:     rawRefresh,
 		RefreshExpiresIn: int64(refreshExp.Sub(now).Seconds()),
 	}, true, nil
 }
 
-// Refresh rotates a refresh token or revokes the entire family on replay.
+// Refresh rotates a refresh token and mints the access token, both or neither, or revokes the
+// entire family on replay. The token of a user who is gone is spent and refused. A revocation that
+// failed is an error, no refusal: the token stays refused, and its next use revokes again.
 // Returns (grant, tokenKnown, err).
 func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicClient, rawRefresh string) (RefreshGrant, bool, error) {
 	if rawRefresh == "" {
@@ -701,11 +734,21 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 			return RefreshGrant{}, true, nil
 		}
 
+		issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID))
+		if err != nil {
+			return RefreshGrant{}, true, err
+		}
 		if err := q.MarkRefreshTokenUsed(ctx, store.MarkRefreshTokenUsedParams{
 			ID:     row.ID,
 			UsedAt: pgtype.Timestamptz{Time: now, Valid: true},
 		}); err != nil {
 			return RefreshGrant{}, true, err
+		}
+		if !found {
+			if err := tx.Commit(ctx); err != nil {
+				return RefreshGrant{}, true, err
+			}
+			return RefreshGrant{}, true, idpcrypto.InvalidGrant("user no longer exists")
 		}
 
 		nextRefresh, err := idpcrypto.RandomCredential()
@@ -731,6 +774,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 		}
 		return RefreshGrant{
 			UserID:           fromPGUUID(row.UserID),
+			Access:           issued,
 			RefreshToken:     nextRefresh,
 			RefreshExpiresIn: int64(refreshExp.Sub(now).Seconds()),
 		}, true, nil
@@ -739,10 +783,12 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 	if replayFamily != nil {
 		// Revoke entire family in a separate transaction so the revocation persists.
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		_, _ = store.New(w.pool).RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
+		if _, err := store.New(w.pool).RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
 			FamilyID:  toPGUUID(*replayFamily),
 			RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		})
+		}); err != nil {
+			return RefreshGrant{}, true, fmt.Errorf("revoke the family of a reused or expired refresh token: %w", err)
+		}
 		return RefreshGrant{}, true, idpcrypto.InvalidGrant("refresh token reused or expired")
 	}
 	return grant, known, err

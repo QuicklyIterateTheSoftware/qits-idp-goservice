@@ -620,7 +620,7 @@ func TestWorkstationListAndRevoke(t *testing.T) {
 		}
 	})
 	t.Run("a closed pool", func(t *testing.T) {
-		w := domain.NewWorkstationCredentials(domClosedPool(t), env.Cfg, env.Users)
+		w := domain.NewWorkstationCredentials(domClosedPool(t), env.Cfg, env.Users, env.Tokens)
 		if _, err := w.Authorize(ctx, cli, uid, domRedirect, challenge(), nil); err == nil {
 			t.Fatal("authorize succeeded")
 		}

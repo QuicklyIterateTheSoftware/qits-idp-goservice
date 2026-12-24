@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -297,7 +299,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid credentials"))
 			return
 		}
-		_ = h.Users.RecordPasskeyCounter(r.Context(), credID, newCounter)
+		// Without the saved counter the next login could not tell a cloned key from this one.
+		if err := h.Users.RecordPasskeyCounter(r.Context(), credID, newCounter); err != nil {
+			h.writeError(w, r, fmt.Errorf("save the signature counter of a passkey: %w", err))
+			return
+		}
 		acct = loaded
 	} else {
 		loaded, _, ok, err := h.Users.AuthenticatePassword(r.Context(), req.Username, req.Password)
@@ -369,20 +375,33 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Logout tries every revocation, also after one failed, and clears the cookies in any case. A
+// failed one is answered as an error: the session or the device may still be alive.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	caller := h.requireBrowserSession(r.Context(), r)
 	if caller.err != nil {
 		h.writeError(w, r, caller.err)
 		return
 	}
-	_ = h.Sessions.Revoke(r.Context(), caller.session.SessionID)
+	var failed []error
+	if err := h.Sessions.Revoke(r.Context(), caller.session.SessionID); err != nil {
+		failed = append(failed, fmt.Errorf("revoke the session: %w", err))
+	}
 	if caller.session.DeviceID != nil {
-		_, _ = h.Devices.Revoke(r.Context(), caller.account.UserID, *caller.session.DeviceID)
+		if _, err := h.Devices.Revoke(r.Context(), caller.account.UserID, *caller.session.DeviceID); err != nil {
+			failed = append(failed, fmt.Errorf("revoke the device of the session: %w", err))
+		}
 	}
 	if devVal, present, dup := StrictCookieValue(r.Header.Values("Cookie"), deviceCookieName(h.Cfg)); present && !dup && devVal != "" {
-		_ = h.Devices.RevokeBySecret(r.Context(), caller.account.UserID, devVal)
+		if err := h.Devices.RevokeBySecret(r.Context(), caller.account.UserID, devVal); err != nil {
+			failed = append(failed, fmt.Errorf("revoke the device of the cookie: %w", err))
+		}
 	}
 	clearSessionCookie(w, r, h.Cfg)
 	clearDeviceCookie(w, r, h.Cfg)
+	if err := errors.Join(failed...); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

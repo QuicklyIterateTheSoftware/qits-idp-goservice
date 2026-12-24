@@ -178,7 +178,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	registrations := domain.NewRegistrations(pool, cfg.SessionTTL)
 	sessions := domain.NewSessions(pool, users, cfg.SessionTTL)
 	devices := domain.NewDevices(pool, users, cfg, log)
-	workstations = domain.NewWorkstationCredentials(pool, cfg, users)
+	workstations = domain.NewWorkstationCredentials(pool, cfg, users, tokenSvc)
 
 	if bus != nil {
 		bgWG.Add(1)

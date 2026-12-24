@@ -267,7 +267,7 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 		h.writeError(w, r, err)
 		return
 	}
-	h.mintPublicTokenResponse(w, r, pc, grant)
+	writePublicTokens(w, grant)
 }
 
 func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, form url.Values) {
@@ -286,24 +286,10 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 		h.writeError(w, r, err)
 		return
 	}
-	h.mintPublicTokenResponse(w, r, pc, grant)
+	writePublicTokens(w, grant)
 }
 
-func (h *Handler) mintPublicTokenResponse(w http.ResponseWriter, r *http.Request, pc config.PublicClient, grant domain.RefreshGrant) {
-	acct, found, err := h.Users.ByID(r.Context(), grant.UserID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	if !found {
-		writeOAuthError(w, idpcrypto.InvalidGrant("user no longer exists"))
-		return
-	}
-	issued, err := h.Tokens.ForPublicClient(pc, acct.UserID, acct.Roles)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
+func writePublicTokens(w http.ResponseWriter, grant domain.RefreshGrant) {
 	setNoStore(w)
 	writeJSON(w, http.StatusOK, struct {
 		AccessToken      string `json:"access_token"`
@@ -312,9 +298,9 @@ func (h *Handler) mintPublicTokenResponse(w http.ResponseWriter, r *http.Request
 		RefreshToken     string `json:"refresh_token"`
 		RefreshExpiresIn int64  `json:"refresh_expires_in"`
 	}{
-		AccessToken:      issued.AccessToken,
+		AccessToken:      grant.Access.AccessToken,
 		TokenType:        "Bearer",
-		ExpiresIn:        issued.ExpiresIn,
+		ExpiresIn:        grant.Access.ExpiresIn,
 		RefreshToken:     grant.RefreshToken,
 		RefreshExpiresIn: grant.RefreshExpiresIn,
 	})

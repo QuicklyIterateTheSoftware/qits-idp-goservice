@@ -110,7 +110,11 @@ func ValidateUsername(raw string) (string, error) {
 }
 
 func (u *Users) ByID(ctx context.Context, userID uuid.UUID) (Account, bool, error) {
-	q := store.New(u.pool)
+	return u.byID(ctx, store.New(u.pool), userID)
+}
+
+// byID is ByID over q, for a caller that already holds a transaction.
+func (u *Users) byID(ctx context.Context, q *store.Queries, userID uuid.UUID) (Account, bool, error) {
 	row, err := q.GetUserByID(ctx, toPGUUID(userID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

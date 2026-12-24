@@ -559,6 +559,8 @@ paths:
           description: Bad Request
         "401":
           description: "Wrong user name, password or passkey."
+        "500":
+          description: "The person is not signed in, for example because the database could not be read or written. The credential may be right."
       summary: Login
       tags:
       - Idp Auth Controller
@@ -599,6 +601,8 @@ paths:
           description: "No live session cookie. A bearer is not read here."
         "403":
           description: "A request that changes something and does not come from a page of the platform."
+        "500":
+          description: "The session, or the remembered browser, may still be alive. When only ending it failed, the cookies are cleared all the same."
       summary: Logout
       tags:
       - Idp Auth Controller

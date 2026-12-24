@@ -89,7 +89,11 @@ func (h *Handler) ListRememberedDevices(ctx context.Context, _ apigen.ListRememb
 		currentDevID = caller.session.DeviceID
 		if currentDevID == nil {
 			if devVal, present, dup := StrictCookieValue(caller.cookies, deviceCookieName(h.Cfg)); present && !dup && devVal != "" {
-				currentDevID, _ = h.Devices.DeviceIDForSecret(ctx, caller.account.UserID, devVal)
+				id, err := h.Devices.DeviceIDForSecret(ctx, caller.account.UserID, devVal)
+				if err != nil {
+					return refuse(h, ctx, err, refusals[apigen.ListRememberedDevicesAnswer]{500: apigen.ListRememberedDevices500})
+				}
+				currentDevID = id
 			}
 		}
 	}
