@@ -11,6 +11,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/contracts"
 )
 
 type goldenIndex struct {
@@ -159,6 +162,37 @@ func TestGoldenMasters(t *testing.T) {
 		t.Fatal("replayed 0 golden masters")
 	}
 	t.Logf("replayed %d golden master interactions across %d states", replayed, len(idx.States))
+}
+
+// TestGoldenEvents records the events the golden masters' requests publish, and
+// holds them to the recording. TestGoldenMasters holds the answers.
+func TestGoldenEvents(t *testing.T) {
+	env, s := start(t)
+	contracts.CheckGoldenMasters(t, golden(env, s))
+}
+
+// golden is how the golden masters are replayed for the events they publish:
+// by TestGoldenEvents, and by TestConsumerPacts for a consumer that reads one.
+func golden(env *testkit.Env, s *states) contracts.GoldenOptions {
+	return contracts.GoldenOptions{
+		BaseURL:              env.URL,
+		Setup:                s.setUp,
+		AnswersHeldElsewhere: true,
+		// A write with a browser cookie needs the Origin a browser sends. The
+		// recorded cookie is set after Prepare, so every write gets one.
+		Prepare: func(r *http.Request) {
+			if r.Method != http.MethodGet {
+				r.Header.Set("Origin", env.Cfg.CanonicalOrigin())
+			}
+		},
+		PublishedEvents: func() []contracts.PublishedEvent {
+			var out []contracts.PublishedEvent
+			for _, e := range env.Publisher.Take() {
+				out = append(out, contracts.PublishedEvent{Name: e.Name, Payload: e.Payload})
+			}
+			return out
+		},
+	}
 }
 
 func compareShape(t *testing.T, path string, want, got any) {

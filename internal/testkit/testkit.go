@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,12 +39,24 @@ type Options struct {
 
 // FakePublisher records UserDeleted events published during tests.
 type FakePublisher struct {
+	mu     sync.Mutex
 	Events []eventstream.Event
 }
 
 func (f *FakePublisher) Publish(_ context.Context, ev eventstream.Event) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Events = append(f.Events, ev)
 	return "00000000-0000-4000-8000-000000000001", nil
+}
+
+// Take returns the events published since the last Take and forgets them.
+func (f *FakePublisher) Take() []eventstream.Event {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	taken := f.Events
+	f.Events = nil
+	return taken
 }
 
 // Env is a fully wired in-process qits-idp-goservice backed by a private Postgres schema.

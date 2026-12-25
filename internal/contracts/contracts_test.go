@@ -2,6 +2,7 @@
 //   - TestOpenAPI: docs/openapi.yml against registered routes
 //   - TestRoles: the callers docs/openapi.yml names against this service
 //   - TestGoldenMasters: golden-masters/ replayed against this service
+//   - TestGoldenEvents: the events those requests publish, recorded beside the answers
 //   - TestConsumerPacts: every deployed consumer pact against qits-idp-service
 //   - TestOwnPacts: pacts/ for qits-certificates-service and qits-events-service
 //   - TestEveryCallHasAPact: call guard ensuring no unpacted outbound HTTP call
@@ -57,6 +58,7 @@ func TestConsumerPacts(t *testing.T) {
 			if !setUp {
 				return nil, nil
 			}
+			s.t = t // an event's replay leaves its own, finished one
 			params := fn(ps.Parameters)
 			resp := make(models.ProviderStateResponse, len(params))
 			for k, v := range params {
@@ -66,6 +68,7 @@ func TestConsumerPacts(t *testing.T) {
 		}
 	}
 	contracts.Verify(t, contracts.Options{
+		Golden: golden(env, s),
 		Request: provider.VerifyRequest{
 			ProviderBaseURL: env.URL,
 			StateHandlers:   handlers,

@@ -1,6 +1,8 @@
 {
   "formatVersion": 1,
   "provider": "qits-idp",
+  "publishesRecorded": true,
+  "payloadsRecorded": true,
   "states": [
     {
       "name": "a browser returning to a platform host",
@@ -2482,7 +2484,25 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "UserDeleted"
+          ],
+          "events": [
+            {
+              "name": "UserDeleted",
+              "file": "an-admin-signed-in-to-the-cli/deleteUser.UserDeleted.json",
+              "frozen": {
+                "ids": [
+                  "$.userId"
+                ],
+                "instants": [],
+                "strings": [
+                  "$.username"
+                ]
+              }
+            }
+          ]
         },
         {
           "operationId": "listUserSubjects",

@@ -95,4 +95,7 @@ func TestFakePublisherRecordsEvents(t *testing.T) {
 	if len(p.Events) != 2 || p.Events[0].Name != "UserDeleted" || p.Events[1].Name != "Other" {
 		t.Fatalf("events = %+v", p.Events)
 	}
+	if got := p.Take(); len(got) != 2 || len(p.Take()) != 0 {
+		t.Fatalf("Take = %+v, want both events once", got)
+	}
 }
