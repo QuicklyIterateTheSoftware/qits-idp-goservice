@@ -39,6 +39,7 @@
     "workspace",
     "branch",
     "agent",
+    "agent_id",
     "entity",
     "repository"
   ]

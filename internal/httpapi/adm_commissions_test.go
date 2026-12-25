@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,38 @@ func TestAdmCommissionClientRefusesABadBody(t *testing.T) {
 	}
 	if _, has := claims["git_refs"]; has {
 		t.Error("a commission stating no list carries no git_refs")
+	}
+}
+
+// agent_id (qits-5274) reaches the introspection answer and the JWT a service
+// reads, and changes no role: a standing agent's token with it has the roles
+// and the claims of one without it, and still no agent claim.
+func TestAdmAgentIDNamesTheAgentAndGivesNothing(t *testing.T) {
+	e := admStart(t)
+	const id = "00000000-0000-4000-8000-0000000000a1"
+	introspect := func(claims string) (map[string]any, map[string]any) {
+		t.Helper()
+		r := e.mustCommissionToken(`{"contextKind":"project-agent","contextId":"qits-developer","claims":` + claims + `,"gitRefs":[]}`)
+		in := e.do(http.MethodPost, "/idp/api/tokens/introspect", `{"token":"`+r.str("token")+`"}`, admAuth(e.sysBasic()))
+		admExpect(t, "introspect", in, http.StatusOK)
+		return in.obj(), admClaims(t, in.str("accessToken"))
+	}
+	_, before := introspect(`{"project":"p-1"}`)
+	// The same token, rotated in place, as a renewal does.
+	answer, after := introspect(`{"project":"p-1","agent_id":"` + id + `"}`)
+	if said, _ := answer["claims"].(map[string]any); said["agent_id"] != id {
+		t.Errorf("introspection claims = %v", answer["claims"])
+	}
+	if after["agent_id"] != id {
+		t.Errorf("jwt = %v", after)
+	}
+	delete(after, "agent_id")
+	for _, k := range []string{"iat", "exp", "jti"} {
+		delete(before, k)
+		delete(after, k)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("agent_id changed more than itself:\n%v\n%v", before, after)
 	}
 }
 

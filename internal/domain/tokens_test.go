@@ -403,6 +403,7 @@ func TestTokenServiceExchanged(t *testing.T) {
 	subj["sub"] = "user-1"
 	subj["groups"] = []string{"qits:admin"}
 	subj["credential_type"] = "cli"
+	subj["agent_id"] = "a-1"
 	subj["custom"] = "dropped"
 	tok, known, err := env.Tokens.Exchanged(ctx, actor, signSubject(subj), env.CommissionedTokens)
 	if err != nil || !known || tok.ExpiresIn != int64(env.Cfg.TokenExchangeTTL.Seconds()) {
@@ -410,7 +411,7 @@ func TestTokenServiceExchanged(t *testing.T) {
 	}
 	c := domClaims(t, env, tok.AccessToken)
 	act, _ := c["act"].(map[string]any)
-	if c["sub"] != "user-1" || act["sub"] != "dev-qits-egress" || c["credential_type"] != "cli" ||
+	if c["sub"] != "user-1" || act["sub"] != "dev-qits-egress" || c["credential_type"] != "cli" || c["agent_id"] != "a-1" ||
 		!domEqual(domStrings(c["groups"]), []string{"qits:admin"}) {
 		t.Fatalf("exchanged claims = %v", c)
 	}

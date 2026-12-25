@@ -224,8 +224,8 @@ func TestFormatAndParseClaims(t *testing.T) {
 	if FormatClaims(map[string]string{"region": "eu", "project": ""}) != nil {
 		t.Error("only unknown/empty entries must format to nil")
 	}
-	got := FormatClaims(map[string]string{"branch": "main", "project": "p", "repository": "r", "entity": "e", "agent": "a", "workspace": "w"})
-	if got == nil || *got != "project=p\nworkspace=w\nbranch=main\nagent=a\nentity=e\nrepository=r" {
+	got := FormatClaims(map[string]string{"branch": "main", "project": "p", "repository": "r", "entity": "e", "agent_id": "i", "agent": "a", "workspace": "w"})
+	if got == nil || *got != "project=p\nworkspace=w\nbranch=main\nagent=a\nagent_id=i\nentity=e\nrepository=r" {
 		t.Errorf("order wrong: %v", got)
 	}
 	stored := FormatClaims(map[string]string{"branch": "main", "project": "p"})

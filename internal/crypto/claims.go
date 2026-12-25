@@ -68,11 +68,15 @@ func ValidateRepoRead(claims map[string]string, gitRefs []string, expiresIn *int
 }
 
 // GrantableClaimNames is the exact ordered list of claims a commission may state.
+// None of them gives a role: the contextKind alone does. agent means "a
+// workspace agent" to the services that read it; agent_id (qits-5274) is the
+// UUID of any agent, for display and links only.
 var GrantableClaimNames = []string{
 	"project",
 	"workspace",
 	"branch",
 	"agent",
+	"agent_id",
 	"entity",
 	"repository",
 }
@@ -85,6 +89,7 @@ var ExchangedClaimNames = []string{
 	"workspace",
 	"branch",
 	"agent",
+	"agent_id",
 	"entity",
 	"repository",
 	"context_kind",

@@ -32,6 +32,12 @@ A 500 from `/idp/token` spends nothing: the authorization code or refresh token 
 
 A failed revocation is a 500 too. A reused refresh token stays refused, and its next use revokes the family again. `POST /idp/api/auth/logout` tries every revocation and clears both cookies even when one fails; the session or the remembered browser may then still be alive.
 
+## Claims of a commissioned token
+
+A service client that commissions a client or token may state these claims: `project`, `workspace`, `branch`, `agent`, `agent_id`, `entity`, `repository`. Any other name answers 400 `invalid_request`. They are in the introspection answer and in every JWT minted from the credential, also after a token exchange. None of them gives a role: only the `contextKind` does.
+
+`agent` marks a workspace agent, and services give rights by it. `agent_id` (qits-5274) is the full UUID of any agent, standing project agents included. It is for display and links only: no service may decide by it.
+
 ## Register tokens and qits-onboarding
 
 `POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.

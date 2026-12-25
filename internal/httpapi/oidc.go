@@ -60,7 +60,7 @@ func (h *Handler) GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request)
 		ClaimsSupported: []string{
 			"iss", "sub", "aud", "groups", "exp", "iat", "jti",
 			"credential_type", "git_ref_pattern",
-			"project", "workspace", "branch", "agent", "entity", "repository",
+			"project", "workspace", "branch", "agent", "agent_id", "entity", "repository",
 		},
 	})
 }

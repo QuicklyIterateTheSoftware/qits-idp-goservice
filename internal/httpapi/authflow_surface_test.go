@@ -54,7 +54,7 @@ func TestAuthflowDiscoveryDocument(t *testing.T) {
 		t.Errorf("algs/pkce = %s", d.Raw)
 	}
 	claims := strings.Join(authflowStrings(d.JSON["claims_supported"]), ",")
-	for _, c := range []string{"iss", "sub", "aud", "groups", "exp", "project", "workspace", "branch", "agent", "entity", "credential_type", "git_ref_pattern"} {
+	for _, c := range []string{"iss", "sub", "aud", "groups", "exp", "project", "workspace", "branch", "agent", "agent_id", "entity", "credential_type", "git_ref_pattern"} {
 		if !strings.Contains(","+claims+",", ","+c+",") {
 			t.Errorf("claims_supported lacks %s: %s", c, claims)
 		}
