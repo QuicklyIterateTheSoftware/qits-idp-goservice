@@ -37,6 +37,17 @@ type Options struct {
 	Adopt  map[string]string
 	// PublicEndpointRegistrars are additional to the platform's default one.
 	PublicEndpointRegistrars []string
+	// ServiceClientManagers and ServiceClientCollectors are too.
+	ServiceClientManagers   []string
+	ServiceClientCollectors []string
+}
+
+func idSet(more []string, platform ...string) map[string]bool {
+	set := map[string]bool{}
+	for _, id := range append(platform, more...) {
+		set[id] = true
+	}
+	return set
 }
 
 // FakePublisher records UserDeleted events published during tests.
@@ -144,13 +155,12 @@ func Start(t testing.TB, opts Options) *Env {
 		adoptSecrets[id] = sec
 	}
 
-	registrars := map[string]bool{"dev-qits-deployments-goservice": true}
-	for _, id := range opts.PublicEndpointRegistrars {
-		registrars[id] = true
-	}
+	registrars := idSet(opts.PublicEndpointRegistrars, "dev-qits-deployments-goservice")
 
 	cfg := config.Config{
 		PublicEndpointRegistrars: registrars,
+		ServiceClientManagers:    idSet(opts.ServiceClientManagers, "dev-qits-deployments-goservice", "dev-qits-bootstrap"),
+		ServiceClientCollectors:  idSet(opts.ServiceClientCollectors, "dev-qits-orchestrator-goservice"),
 		Environment:              "dev",
 		OnboardingApplication:    "qits-onboarding",
 		Domain:                   dom,

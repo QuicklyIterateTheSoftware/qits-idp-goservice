@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -26,6 +27,33 @@ func publicEndpointRegistrar(h *Handler, ctx context.Context, r *http.Request) c
 		return callerResult{err: idpcrypto.AccessDenied("only a registrar of public endpoints may write them")}
 	}
 	return res
+}
+
+// serviceClientManager is one of the service clients that may create, rotate and
+// delete service clients: every other one could take over any service.
+func serviceClientManager(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	res := h.requireStaticSystem(ctx, r)
+	if res.err == nil && !h.Cfg.ServiceClientManagers[res.client.ClientID] {
+		asked := r.PathValue("clientId")
+		if asked == "" { // create names the client in its body
+			var body struct {
+				ClientID string `json:"clientId"`
+			}
+			_ = json.NewDecoder(io.LimitReader(r.Body, MaxBodyBytes)).Decode(&body)
+			asked = body.ClientID
+		}
+		h.warnRefused(ctx, r, res.client.ClientID, asked)
+		return callerResult{err: idpcrypto.AccessDenied("only a manager of service clients may do this")}
+	}
+	return res
+}
+
+// warnRefused logs a service client that asks for what only named ones may do.
+func (h *Handler) warnRefused(ctx context.Context, r *http.Request, caller, asked string) {
+	if h.Log != nil {
+		h.Log.WarnContext(ctx, "a service client asked for what it may not do; it was refused",
+			"caller", caller, "asked_client", asked, "method", r.Method, "path", r.URL.Path)
+	}
 }
 
 func browserSession(h *Handler, ctx context.Context, r *http.Request) callerResult {
@@ -93,8 +121,19 @@ func tokenItselfOrSystem(h *Handler, ctx context.Context, r *http.Request) calle
 	return callerResult{opaqueToken: &rec}
 }
 
-// collector is a live service client with qits:system, by Basic or by its bearer.
-func collector(h *Handler, ctx context.Context, r *http.Request) callerResult {
+// serviceClientCollector is one of the service clients that may run the clean-up:
+// it deletes each service client that the caller does not claim.
+func serviceClientCollector(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	res := liveServiceClient(h, ctx, r)
+	if res.err == nil && !h.Cfg.ServiceClientCollectors[res.collectorID] {
+		h.warnRefused(ctx, r, res.collectorID, "")
+		return callerResult{err: idpcrypto.AccessDenied("only a collector of service clients may do this")}
+	}
+	return res
+}
+
+// liveServiceClient has qits:system, and comes by Basic or by its bearer.
+func liveServiceClient(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	tok, ok := parseBearerHeader(strings.TrimSpace(r.Header.Get("Authorization")))
 	if !ok {
 		res := h.requireStaticSystem(ctx, r)
@@ -154,13 +193,13 @@ var callers = map[apicall.Operation]caller{
 	apigen.OpReplaceTokenGitRefs:  staticSystem,
 	apigen.OpDeleteToken:          tokenItselfOrSystem,
 
-	apigen.OpCreateServiceClient:                 staticSystem,
+	apigen.OpCreateServiceClient:                 serviceClientManager,
 	apigen.OpListServiceClients:                  serviceClientReader,
 	apigen.OpGetServiceClient:                    serviceClientReader,
-	apigen.OpRotateServiceClientSecret:           staticSystem,
-	apigen.OpDeleteServiceClient:                 staticSystem,
+	apigen.OpRotateServiceClientSecret:           serviceClientManager,
+	apigen.OpDeleteServiceClient:                 serviceClientManager,
 	apigen.OpReplaceServiceClientPublicEndpoints: publicEndpointRegistrar,
-	apigen.OpCollectServiceClients:               collector,
+	apigen.OpCollectServiceClients:               serviceClientCollector,
 }
 
 // open are the operations without a gate: they need no credential, or check their own.

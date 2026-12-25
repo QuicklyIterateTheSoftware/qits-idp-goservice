@@ -697,8 +697,8 @@ func CollectServiceClients401() CollectServiceClientsAnswer {
 	return CollectServiceClientsAnswer{apicall.Empty(401)}
 }
 
-// CollectServiceClients403 answers 403. Not a live service client with qits:system. A
-// commissioned client or token is refused.
+// CollectServiceClients403 answers 403. Not a live service client with qits:system, or not
+// one of QITS_IDP_SERVICE_CLIENT_COLLECTORS. A commissioned client or token is refused.
 func CollectServiceClients403() CollectServiceClientsAnswer {
 	return CollectServiceClientsAnswer{apicall.Empty(403)}
 }
@@ -1025,8 +1025,8 @@ func CreateServiceClient401() CreateServiceClientAnswer {
 	return CreateServiceClientAnswer{apicall.Empty(401)}
 }
 
-// CreateServiceClient403 answers 403. Not a service client with qits:system. A commissioned
-// client is refused.
+// CreateServiceClient403 answers 403. Not a service client with qits:system, or not one of
+// QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused.
 func CreateServiceClient403() CreateServiceClientAnswer {
 	return CreateServiceClientAnswer{apicall.Empty(403)}
 }
@@ -1113,8 +1113,8 @@ func DeleteServiceClient401() DeleteServiceClientAnswer {
 	return DeleteServiceClientAnswer{apicall.Empty(401)}
 }
 
-// DeleteServiceClient403 answers 403. Not a service client with qits:system. A commissioned
-// client is refused.
+// DeleteServiceClient403 answers 403. Not a service client with qits:system, or not one of
+// QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused.
 func DeleteServiceClient403() DeleteServiceClientAnswer {
 	return DeleteServiceClientAnswer{apicall.Empty(403)}
 }
@@ -1228,8 +1228,8 @@ func RotateServiceClientSecret401() RotateServiceClientSecretAnswer {
 	return RotateServiceClientSecretAnswer{apicall.Empty(401)}
 }
 
-// RotateServiceClientSecret403 answers 403. Not a service client with qits:system. A
-// commissioned client is refused.
+// RotateServiceClientSecret403 answers 403. Not a service client with qits:system, or not one
+// of QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused.
 func RotateServiceClientSecret403() RotateServiceClientSecretAnswer {
 	return RotateServiceClientSecretAnswer{apicall.Empty(403)}
 }

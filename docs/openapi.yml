@@ -1000,7 +1000,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a live service client with qits:system. A commissioned client or token is refused."
+          description: "Not a live service client with qits:system, or not one of QITS_IDP_SERVICE_CLIENT_COLLECTORS. A commissioned client or token is refused."
         "409":
           description: "What is there does not allow it; error_description says why"
           content:
@@ -1316,7 +1316,7 @@ paths:
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
-          description: "Not a service client with qits:system. A commissioned client is refused."
+          description: "Not a service client with qits:system, or not one of QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused."
         "409":
           description: "What is there does not allow it; error_description says why"
           content:
@@ -1387,7 +1387,7 @@ paths:
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
-          description: "Not a service client with qits:system. A commissioned client is refused."
+          description: "Not a service client with qits:system, or not one of QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused."
         "404":
           description: "Nothing of the caller has this id or value"
           content:
@@ -1479,7 +1479,7 @@ paths:
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
-          description: "Not a service client with qits:system. A commissioned client is refused."
+          description: "Not a service client with qits:system, or not one of QITS_IDP_SERVICE_CLIENT_MANAGERS. A commissioned client is refused."
         "404":
           description: "Nothing of the caller has this id or value"
           content:

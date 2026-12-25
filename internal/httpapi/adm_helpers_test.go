@@ -30,7 +30,7 @@ type admEnv struct {
 
 func admStart(t *testing.T) *admEnv {
 	t.Helper()
-	env := testkit.Start(t, testkit.Options{})
+	env := testkit.Start(t, testkit.Options{ServiceClientManagers: []string{"test-broad"}, ServiceClientCollectors: []string{"test-broad"}})
 	e := &admEnv{Env: env, t: t, sysID: "test-broad"}
 	e.sysSecret = e.createServiceClient("test-broad")
 	return e

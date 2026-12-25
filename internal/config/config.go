@@ -86,6 +86,19 @@ type Config struct {
 	// a public path.
 	PublicEndpointRegistrars map[string]bool
 
+	// ServiceClientManagers are the service clients that may create, rotate and
+	// delete service clients (qits-5325, QITS_IDP_SERVICE_CLIENT_MANAGERS,
+	// default the deployer's client and the bootstrap's, <environment>-qits-
+	// deployments-goservice and <environment>-qits-bootstrap). Whoever may
+	// rotate a client gets its new secret, and with it all its rights.
+	ServiceClientManagers map[string]bool
+
+	// ServiceClientCollectors are the service clients that may run the clean-up
+	// of service clients (qits-5325, QITS_IDP_SERVICE_CLIENT_COLLECTORS, default
+	// the orchestrator's client, <environment>-qits-orchestrator-goservice). It
+	// deletes each client that the caller does not claim.
+	ServiceClientCollectors map[string]bool
+
 	// HTTP / TLS / Direct ingress
 	PlainAddr       string
 	TLSAddr         string
@@ -271,6 +284,8 @@ func Load() (Config, error) {
 		SelfClientSecret:         os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
 		OnboardingApplication:    envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
 		PublicEndpointRegistrars: envSet("QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", env+"-qits-deployments-goservice"),
+		ServiceClientManagers:    envNames("QITS_IDP_SERVICE_CLIENT_MANAGERS", env+"-qits-deployments-goservice,"+env+"-qits-bootstrap"),
+		ServiceClientCollectors:  envNames("QITS_IDP_SERVICE_CLIENT_COLLECTORS", env+"-qits-orchestrator-goservice"),
 		PlainAddr:                envOr("QITS_HTTP_ADDR", ":8080"),
 		TLSAddr:                  envOr("QITS_TLS_ADDR", ":443"),
 		TLSEnabled:               tlsEnabled,
@@ -350,6 +365,19 @@ func envSet(key, fallback string) map[string]bool {
 		if v = strings.TrimSpace(v); v != "" {
 			set[v] = true
 		}
+	}
+	return set
+}
+
+// envNames is envSet for a list that may not be empty: a value without a name
+// counts as missing, so that a slip does not lock every caller out.
+func envNames(key, fallback string) map[string]bool {
+	if set := envSet(key, fallback); len(set) > 0 {
+		return set
+	}
+	set := make(map[string]bool)
+	for _, v := range strings.Split(fallback, ",") {
+		set[v] = true
 	}
 	return set
 }

@@ -25,7 +25,7 @@ var cfgEnvKeys = []string{
 	"QITS_IDP_SPA_CLIENT_ID", "QITS_IDP_ANDROID_CLIENT_ID", "QITS_IDP_WEBAUTHN_RP_NAME",
 	"QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "QITS_IDP_SEED_CLIENT_ID", "QITS_IDP_SEED_CLIENT_SECRET",
 	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_RESOURCE_IDP_CLIENT_SECRET", "QITS_IDP_ONBOARDING_APPLICATION",
-	"QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS",
+	"QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", "QITS_IDP_SERVICE_CLIENT_MANAGERS", "QITS_IDP_SERVICE_CLIENT_COLLECTORS",
 	"QITS_HTTP_ADDR", "QITS_TLS_ADDR", "QITS_IDP_WEBUI_DIR",
 }
 
@@ -66,6 +66,8 @@ func TestLoadDefaults(t *testing.T) {
 		{"TokenExchangeTTL", c.TokenExchangeTTL, 5 * time.Minute},
 		{"TokenExchangeActors", c.TokenExchangeActors, map[string]bool{"dev-qits-egress-goservice": true, "dev-qits-egress": true}},
 		{"PublicEndpointRegistrars", c.PublicEndpointRegistrars, map[string]bool{"dev-qits-deployments-goservice": true}},
+		{"ServiceClientManagers", c.ServiceClientManagers, map[string]bool{"dev-qits-deployments-goservice": true, "dev-qits-bootstrap": true}},
+		{"ServiceClientCollectors", c.ServiceClientCollectors, map[string]bool{"dev-qits-orchestrator-goservice": true}},
 		{"RefreshTokenTTL", c.RefreshTokenTTL, 720 * time.Hour},
 		{"SessionTTL", c.SessionTTL, 12 * time.Hour},
 		{"DeviceIdleTTL", c.DeviceIdleTTL, 720 * time.Hour},
@@ -213,6 +215,23 @@ func TestLoadPublicEndpointRegistrars(t *testing.T) {
 		c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS": value})
 		if !reflect.DeepEqual(c.PublicEndpointRegistrars, want) {
 			t.Errorf("%q: %v, want %v", value, c.PublicEndpointRegistrars, want)
+		}
+	}
+}
+
+// A list without a name must not lock the deployer and the bootstrap out.
+func TestLoadServiceClientManagersAndCollectors(t *testing.T) {
+	managers := map[string]bool{"prod-qits-deployments-goservice": true, "prod-qits-bootstrap": true}
+	collectors := map[string]bool{"prod-qits-orchestrator-goservice": true}
+	named := map[string]bool{"a": true, "b": true}
+	for value, want := range map[string][2]map[string]bool{
+		"":         {managers, collectors},
+		" , ":      {managers, collectors},
+		" a ,, b ": {named, named},
+	} {
+		c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_SERVICE_CLIENT_MANAGERS": value, "QITS_IDP_SERVICE_CLIENT_COLLECTORS": value})
+		if got := [2]map[string]bool{c.ServiceClientManagers, c.ServiceClientCollectors}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %v, want %v", value, got, want)
 		}
 	}
 }

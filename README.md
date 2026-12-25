@@ -53,6 +53,18 @@ A service client that commissions a client or token may state these claims: `pro
 - The token of a client without a statement has no such claim: it has exactly the claims it had before.
 - It is read from the database for each token, so another task's change counts at once. When the database does not answer within 2 s, the token states what this task read last. A stored value that no longer parses is left out, with an ERROR in the log; the token is issued.
 
+## Who may manage service clients
+
+Whoever may rotate a service client's secret gets the new one, and with it all rights of that service. So `qits:system` alone is not enough for these routes (qits-5325):
+
+| Route | Who, by default | Setting (comma list of client ids) |
+| --- | --- | --- |
+| `POST /idp/api/service-clients`, `POST …/{clientId}/secret`, `DELETE …/{clientId}` | `<QITS_ENVIRONMENT>-qits-deployments-goservice` (the deployer) and `<QITS_ENVIRONMENT>-qits-bootstrap` | `QITS_IDP_SERVICE_CLIENT_MANAGERS` |
+| `POST /idp/api/gc/service-clients` | `<QITS_ENVIRONMENT>-qits-orchestrator-goservice` | `QITS_IDP_SERVICE_CLIENT_COLLECTORS` |
+
+- Every other service client answers 403, also for its own client, and the log has a WARN with the caller and the client it asked for.
+- A setting that is missing or names nobody counts as the default, so a slip does not lock out the deployer or the bootstrap.
+
 ## Register tokens and qits-onboarding
 
 `POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.

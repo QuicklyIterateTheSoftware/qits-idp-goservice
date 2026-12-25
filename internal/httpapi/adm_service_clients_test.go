@@ -72,10 +72,10 @@ func TestAdmServiceClientWrites(t *testing.T) {
 
 	// aServiceClientMayNotDeleteItsOwnRow, deleteRemovesTheRowAnd404sTwice
 	bSecret := create(`{"clientId":"svc-b"}`).str("secret")
-	admExpect(t, "self delete", e.do(http.MethodDelete, "/idp/api/service-clients/svc-b", "", admAuth(admBasic("svc-b", bSecret))), http.StatusConflict, "conflict")
+	admExpect(t, "self delete", e.do(http.MethodDelete, "/idp/api/service-clients/"+e.sysID, "", admAuth(e.sysBasic())), http.StatusConflict, "conflict")
 	admExpect(t, "still there", e.do(http.MethodGet, "/idp/api/service-clients/svc-b", "", admAuth(e.sysBasic())), http.StatusOK)
-	admExpect(t, "delete other", e.do(http.MethodDelete, "/idp/api/service-clients/svc-a", "", admAuth(admBasic("svc-b", bSecret))), http.StatusNoContent)
-	admExpect(t, "delete twice", e.do(http.MethodDelete, "/idp/api/service-clients/svc-a", "", admAuth(admBasic("svc-b", bSecret))), http.StatusNotFound, "not_found")
+	admExpect(t, "delete other", e.do(http.MethodDelete, "/idp/api/service-clients/svc-a", "", admAuth(e.sysBasic())), http.StatusNoContent)
+	admExpect(t, "delete twice", e.do(http.MethodDelete, "/idp/api/service-clients/svc-a", "", admAuth(e.sysBasic())), http.StatusNotFound, "not_found")
 	admExpect(t, "get deleted", e.do(http.MethodGet, "/idp/api/service-clients/svc-a", "", admAuth(e.sysBasic())), http.StatusNotFound, "not_found")
 
 	// aCommissionedCallerIsRefused, everyVerbNeedsCredentials
