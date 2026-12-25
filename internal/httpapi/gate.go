@@ -19,6 +19,15 @@ func staticSystem(h *Handler, ctx context.Context, r *http.Request) callerResult
 	return h.requireStaticSystem(ctx, r)
 }
 
+// publicEndpointRegistrar is one of the service clients that may say what a service publishes.
+func publicEndpointRegistrar(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	res := h.requireStaticSystem(ctx, r)
+	if res.err == nil && !h.Cfg.PublicEndpointRegistrars[res.client.ClientID] {
+		return callerResult{err: idpcrypto.AccessDenied("only a registrar of public endpoints may write them")}
+	}
+	return res
+}
+
 func browserSession(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	return h.requireBrowserSession(ctx, r)
 }
@@ -145,12 +154,13 @@ var callers = map[apicall.Operation]caller{
 	apigen.OpReplaceTokenGitRefs:  staticSystem,
 	apigen.OpDeleteToken:          tokenItselfOrSystem,
 
-	apigen.OpCreateServiceClient:       staticSystem,
-	apigen.OpListServiceClients:        serviceClientReader,
-	apigen.OpGetServiceClient:          serviceClientReader,
-	apigen.OpRotateServiceClientSecret: staticSystem,
-	apigen.OpDeleteServiceClient:       staticSystem,
-	apigen.OpCollectServiceClients:     collector,
+	apigen.OpCreateServiceClient:                 staticSystem,
+	apigen.OpListServiceClients:                  serviceClientReader,
+	apigen.OpGetServiceClient:                    serviceClientReader,
+	apigen.OpRotateServiceClientSecret:           staticSystem,
+	apigen.OpDeleteServiceClient:                 staticSystem,
+	apigen.OpReplaceServiceClientPublicEndpoints: publicEndpointRegistrar,
+	apigen.OpCollectServiceClients:               collector,
 }
 
 // open are the operations without a gate: they need no credential, or check their own.

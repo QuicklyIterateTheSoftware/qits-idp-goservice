@@ -415,6 +415,36 @@ components:
           type: string
         rotatedAt:
           type: string
+    PublicEndpoints:
+      description: "What a service may publish at the public ingress. The package publicgrant of qits-integrations-golib has its rules. At most 4096 bytes."
+      # Handed on as it came: publicgrant.Parse reads the request, and refuses an unknown member too.
+      x-qits-raw: true
+      type: object
+      properties:
+        host:
+          description: "The project's public host, <project>.public.<QITS_DOMAIN>. It may be left out when there are no paths."
+          type: string
+        issuer:
+          description: "The service may send the public keys of download keys for the host."
+          type: boolean
+        paths:
+          description: "The path prefixes, at most 32. None: nothing is stated."
+          type: array
+          items:
+            type: object
+            required: [path, access]
+            properties:
+              path:
+                type: string
+              access:
+                description: "open: anyone may ask. key: only a request with a valid download key."
+                type: string
+                enum: [open, key]
+              cookies:
+                description: "The cookies the service may set under the path, at most 4 names over all paths."
+                type: array
+                items:
+                  type: string
     ServiceClientView:
       type: object
       required: [clientId, source, createdAt, rotatedAt]
@@ -430,6 +460,9 @@ components:
           type:
           - string
           - "null"
+        publicEndpoints:
+          description: "What the client's service may publish at the public ingress, as its token states it. Left out when it states nothing."
+          $ref: "#/components/schemas/PublicEndpoints"
     SessionView:
       type: object
       required: [userId, username, roles, expiresAt]
@@ -1374,6 +1407,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
       summary: Delete
+      tags:
+      - Idp Service Clients Controller
+  /idp/api/service-clients/{clientId}/public-endpoints:
+    put:
+      operationId: replaceServiceClientPublicEndpoints
+      security:
+      - Basic: [qits:system]
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicEndpoints"
+        required: true
+      responses:
+        "200":
+          description: "What the client states from now on. Without paths in the request it states nothing."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceClientView"
+        "400":
+          description: "A rule of publicgrant is broken, or the host is not below public.<QITS_DOMAIN>; error_description says which"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "401":
+          description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
+        "403":
+          description: "Not a service client with qits:system, or not one of QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS. A commissioned client is refused."
+        "404":
+          description: "No service client has this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Replace Public Endpoints
       tags:
       - Idp Service Clients Controller
   /idp/api/service-clients/{clientId}/secret:

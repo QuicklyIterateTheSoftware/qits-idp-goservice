@@ -20,6 +20,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-integrations-golib/publicgrant"
 )
 
 // CommissionedTokenRecord is the domain representation of an idp_token row.
@@ -342,8 +343,9 @@ func (t *TokenService) sign(claims jwt.MapClaims) (string, error) {
 	return tok.SignedString(active.Private)
 }
 
-// ForClient mints a client_credentials JWT for a service or commissioned client.
-func (t *TokenService) ForClient(c Client) (IssuedToken, error) {
+// ForClient mints a client_credentials JWT for a service or commissioned client. Only a service
+// client's states public endpoints, and only when there are some.
+func (t *TokenService) ForClient(ctx context.Context, c Client) (IssuedToken, error) {
 	now := time.Now().UTC()
 	ttl := int64(t.cfg.TokenTTL.Seconds())
 	groups := make([]string, 0, len(c.Roles)+1)
@@ -361,6 +363,9 @@ func (t *TokenService) ForClient(c Client) (IssuedToken, error) {
 	}
 	if !c.Commissioned {
 		claims["project"] = "*"
+		if g := t.clients.PublicEndpoints(ctx, c.ClientID); g != nil {
+			claims[publicgrant.Claim] = g.Normal()
+		}
 	} else {
 		for _, k := range idpcrypto.GrantableClaimNames {
 			if v, ok := c.Claims[k]; ok && v != "" {
@@ -599,7 +604,7 @@ func (s *SelfTokenSource) Token(ctx context.Context) (string, error) {
 	if s.cached != "" && time.Now().Add(30*time.Second).Before(s.expiry) {
 		return s.cached, nil
 	}
-	issued, err := s.tokens.ForClient(Client{
+	issued, err := s.tokens.ForClient(ctx, Client{
 		ClientID:     s.clientID,
 		Commissioned: false,
 		Roles:        []string{idpcrypto.RoleSystem},

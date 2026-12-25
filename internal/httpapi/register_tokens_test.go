@@ -28,7 +28,7 @@ func serviceBearer(t *testing.T, env *testkit.Env, clientID string) string {
 			t.Fatalf("create service client %s: %v", clientID, err)
 		}
 	}
-	tok, err := env.Tokens.ForClient(domain.Client{
+	tok, err := env.Tokens.ForClient(context.Background(), domain.Client{
 		ClientID: clientID,
 		Roles:    []string{idpcrypto.RoleSystem},
 		Claims:   map[string]string{"project": "*"},

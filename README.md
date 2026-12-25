@@ -38,6 +38,21 @@ A service client that commissions a client or token may state these claims: `pro
 
 `agent` marks a workspace agent, and services give rights by it. `agent_id` (qits-5274) is the full UUID of any agent, standing project agents included. It is for display and links only: no service may decide by it.
 
+## Public endpoints of a service client
+
+`PUT /idp/api/service-clients/{clientId}/public-endpoints` (qits-5263) states what the client's service may publish at the public ingress:
+
+```json
+{"host":"nodes.public.example.org","issuer":false,"paths":[{"path":"/join","access":"open","cookies":["state"]}]}
+```
+
+- The rules are those of the package `publicgrant` of qits-integrations-golib, and the host has to be `<project>.public.<QITS_DOMAIN>` (`localhost` without that setting). A broken rule or an unknown member answers 400. A body without paths (`{}`) clears the statement.
+- Only the service clients in `QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS` may write it, by Basic. It is a comma list; the default is the deployer's client, `<QITS_ENVIRONMENT>-qits-deployments-goservice`. Every other client answers 403, since a service could otherwise give itself a public path.
+- The view of a service client shows it as `publicEndpoints`, left out when there is none.
+- The client's own token (`client_credentials`) has it as the object claim `public_endpoints`. The claim cannot be commissioned, and no token exchange or introspection hands it on.
+- The token of a client without a statement has no such claim: it has exactly the claims it had before.
+- It is read from the database for each token, so another task's change counts at once. When the database does not answer within 2 s, the token states what this task read last. A stored value that no longer parses is left out, with an ERROR in the log; the token is issued.
+
 ## Register tokens and qits-onboarding
 
 `POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.

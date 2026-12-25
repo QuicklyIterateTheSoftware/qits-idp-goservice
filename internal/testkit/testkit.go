@@ -35,6 +35,8 @@ func Main(m *testing.M) {
 type Options struct {
 	Domain string
 	Adopt  map[string]string
+	// PublicEndpointRegistrars are additional to the platform's default one.
+	PublicEndpointRegistrars []string
 }
 
 // FakePublisher records UserDeleted events published during tests.
@@ -142,7 +144,13 @@ func Start(t testing.TB, opts Options) *Env {
 		adoptSecrets[id] = sec
 	}
 
+	registrars := map[string]bool{"dev-qits-deployments-goservice": true}
+	for _, id := range opts.PublicEndpointRegistrars {
+		registrars[id] = true
+	}
+
 	cfg := config.Config{
+		PublicEndpointRegistrars: registrars,
 		Environment:              "dev",
 		OnboardingApplication:    "qits-onboarding",
 		Domain:                   dom,

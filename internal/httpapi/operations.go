@@ -13,6 +13,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-integrations-golib/publicgrant"
 )
 
 // The typed operations of docs/openapi.yml. Each finds its caller, whom the gate has let in (gate.go),
@@ -514,7 +515,30 @@ func (h *Handler) GetServiceClient(ctx context.Context, call apigen.GetServiceCl
 }
 
 func serviceClientViewOf(rec domain.ServiceClientRecord) apigen.ServiceClientView {
-	return apigen.ServiceClientView{ClientID: rec.ClientID, Source: rec.Source, CreatedAt: formatInstant(rec.CreatedAt), RotatedAt: formatOptional(rec.RotatedAt)}
+	return apigen.ServiceClientView{
+		ClientID: rec.ClientID, Source: rec.Source, CreatedAt: formatInstant(rec.CreatedAt), RotatedAt: formatOptional(rec.RotatedAt),
+		PublicEndpoints: rec.PublicEndpoints,
+	}
+}
+
+func (h *Handler) ReplaceServiceClientPublicEndpoints(ctx context.Context, call apigen.ReplaceServiceClientPublicEndpointsCall) (apigen.ReplaceServiceClientPublicEndpointsAnswer, error) {
+	refused := refusals[apigen.ReplaceServiceClientPublicEndpointsAnswer]{400: apigen.ReplaceServiceClientPublicEndpoints400, 404: apigen.ReplaceServiceClientPublicEndpoints404, 500: apigen.ReplaceServiceClientPublicEndpoints500}
+	raw, err := call.Body(MaxBodyBytes)
+	if err != nil {
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
+	}
+	grant, err := publicgrant.Parse(raw)
+	if err == nil {
+		err = grant.Validate(h.Cfg.Domain)
+	}
+	if err != nil {
+		return refuse(h, ctx, idpcrypto.InvalidRequest(err.Error()), refused)
+	}
+	rec, err := h.ServiceClients.ReplacePublicEndpoints(ctx, call.ClientID(), callerOf(ctx).client.ClientID, grant)
+	if err != nil {
+		return refuse(h, ctx, err, refused)
+	}
+	return apigen.ReplaceServiceClientPublicEndpoints200(serviceClientViewOf(rec)), nil
 }
 
 func (h *Handler) DeleteServiceClient(ctx context.Context, call apigen.DeleteServiceClientCall) (apigen.DeleteServiceClientAnswer, error) {

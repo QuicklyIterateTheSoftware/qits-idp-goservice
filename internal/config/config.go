@@ -79,6 +79,13 @@ type Config struct {
 	// and read them back by id; no other client gains anything from it.
 	OnboardingApplication string
 
+	// PublicEndpointRegistrars are the service clients that may write what a
+	// service client publishes at the public ingress (qits-5263,
+	// QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS, default the deployer's client,
+	// <environment>-qits-deployments-goservice). Any other could give itself
+	// a public path.
+	PublicEndpointRegistrars map[string]bool
+
 	// HTTP / TLS / Direct ingress
 	PlainAddr       string
 	TLSAddr         string
@@ -120,17 +127,7 @@ func Load() (Config, error) {
 	maxExpiresIn := envInt64("QITS_IDP_TOKEN_MAX_EXPIRES_IN_SECONDS", 86400)
 	exchangeTTL := time.Duration(envInt64("QITS_IDP_TOKEN_EXCHANGE_TTL_SECONDS", 300)) * time.Second
 
-	actorsRaw := os.Getenv("QITS_IDP_TOKEN_EXCHANGE_ACTORS")
-	if strings.TrimSpace(actorsRaw) == "" {
-		actorsRaw = fmt.Sprintf("%s-qits-egress-goservice,%s-qits-egress", env, env)
-	}
-	actors := make(map[string]bool)
-	for _, a := range strings.Split(actorsRaw, ",") {
-		a = strings.TrimSpace(a)
-		if a != "" {
-			actors[a] = true
-		}
-	}
+	actors := envSet("QITS_IDP_TOKEN_EXCHANGE_ACTORS", fmt.Sprintf("%s-qits-egress-goservice,%s-qits-egress", env, env))
 
 	wsCodeTTL, err := envDuration("QITS_IDP_WORKSTATION_AUTHORIZATION_CODE_TTL", 2*time.Minute)
 	if err != nil {
@@ -263,27 +260,28 @@ func Load() (Config, error) {
 			CodeTTL:        cliCodeTTL,
 			AccessTokenTTL: cliAccessTTL,
 		},
-		WebAuthnRPName:        envOr("QITS_IDP_WEBAUTHN_RP_NAME", "qits platform"),
-		WebAuthnChallengeKey:  challengeKey,
-		ChallengeCookieName:   envOr("QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "_quarkus_webauthn_challenge"),
-		SeedClientID:          strings.TrimSpace(os.Getenv("QITS_IDP_SEED_CLIENT_ID")),
-		SeedClientSecret:      os.Getenv("QITS_IDP_SEED_CLIENT_SECRET"),
-		AdoptClientIDs:        adoptIDs,
-		AdoptSecrets:          adoptSecrets,
-		SelfClientID:          strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
-		SelfClientSecret:      os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
-		OnboardingApplication: envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
-		PlainAddr:             envOr("QITS_HTTP_ADDR", ":8080"),
-		TLSAddr:               envOr("QITS_TLS_ADDR", ":443"),
-		TLSEnabled:            tlsEnabled,
-		CertFile:              certFile,
-		KeyFile:               keyFile,
-		ServedHosts:           servedHosts,
-		ShutdownDelay:         5 * time.Second,
-		DBRetryDeadline:       15 * time.Second,
-		EventstreamEnabled:    eventstreamEnabled,
-		EventsURL:             eventsURL,
-		WebUIDir:              envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),
+		WebAuthnRPName:           envOr("QITS_IDP_WEBAUTHN_RP_NAME", "qits platform"),
+		WebAuthnChallengeKey:     challengeKey,
+		ChallengeCookieName:      envOr("QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "_quarkus_webauthn_challenge"),
+		SeedClientID:             strings.TrimSpace(os.Getenv("QITS_IDP_SEED_CLIENT_ID")),
+		SeedClientSecret:         os.Getenv("QITS_IDP_SEED_CLIENT_SECRET"),
+		AdoptClientIDs:           adoptIDs,
+		AdoptSecrets:             adoptSecrets,
+		SelfClientID:             strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
+		SelfClientSecret:         os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
+		OnboardingApplication:    envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
+		PublicEndpointRegistrars: envSet("QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", env+"-qits-deployments-goservice"),
+		PlainAddr:                envOr("QITS_HTTP_ADDR", ":8080"),
+		TLSAddr:                  envOr("QITS_TLS_ADDR", ":443"),
+		TLSEnabled:               tlsEnabled,
+		CertFile:                 certFile,
+		KeyFile:                  keyFile,
+		ServedHosts:              servedHosts,
+		ShutdownDelay:            5 * time.Second,
+		DBRetryDeadline:          15 * time.Second,
+		EventstreamEnabled:       eventstreamEnabled,
+		EventsURL:                eventsURL,
+		WebUIDir:                 envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),
 	}, nil
 }
 
@@ -343,6 +341,17 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// envSet is the comma list of key, or of fallback when key is blank.
+func envSet(key, fallback string) map[string]bool {
+	set := make(map[string]bool)
+	for _, v := range strings.Split(envOr(key, fallback), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			set[v] = true
+		}
+	}
+	return set
 }
 
 func envInt(key string, fallback int) int {

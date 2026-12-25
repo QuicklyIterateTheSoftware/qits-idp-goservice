@@ -173,7 +173,7 @@ func (h *Handler) handleClientCredentials(w http.ResponseWriter, r *http.Request
 		writeOAuthError(w, idpcrypto.InvalidClient("invalid client credentials"))
 		return
 	}
-	issued, err := h.Tokens.ForClient(client)
+	issued, err := h.Tokens.ForClient(r.Context(), client)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

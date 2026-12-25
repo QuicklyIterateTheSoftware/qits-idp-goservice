@@ -441,7 +441,7 @@ func (q *Queries) GetRegisterTokenByID(ctx context.Context, id pgtype.UUID) (Idp
 }
 
 const getServiceClient = `-- name: GetServiceClient :one
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
 FROM idp_service_client
 WHERE client_id = $1
 `
@@ -457,8 +457,21 @@ func (q *Queries) GetServiceClient(ctx context.Context, clientID string) (IdpSer
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.RotatedAt,
+		&i.PublicEndpoints,
 	)
 	return i, err
+}
+
+const getServiceClientPublicEndpoints = `-- name: GetServiceClientPublicEndpoints :one
+SELECT public_endpoints FROM idp_service_client WHERE client_id = $1
+`
+
+// What a token states is read alone: a whole row read here could put an older secret into the cache.
+func (q *Queries) GetServiceClientPublicEndpoints(ctx context.Context, clientID string) (*string, error) {
+	row := q.db.QueryRow(ctx, getServiceClientPublicEndpoints, clientID)
+	var public_endpoints *string
+	err := row.Scan(&public_endpoints)
+	return public_endpoints, err
 }
 
 const getSessionByHash = `-- name: GetSessionByHash :one
@@ -855,7 +868,7 @@ func (q *Queries) InsertSeedMarker(ctx context.Context, arg InsertSeedMarkerPara
 const insertServiceClient = `-- name: InsertServiceClient :one
 INSERT INTO idp_service_client (client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at)
 VALUES ($1, $2, NULL, NULL, $3, $4, NULL)
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
 `
 
 type InsertServiceClientParams struct {
@@ -881,6 +894,7 @@ func (q *Queries) InsertServiceClient(ctx context.Context, arg InsertServiceClie
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.RotatedAt,
+		&i.PublicEndpoints,
 	)
 	return i, err
 }
@@ -1309,7 +1323,7 @@ func (q *Queries) ListRefreshTokensByUser(ctx context.Context, userID pgtype.UUI
 }
 
 const listServiceClients = `-- name: ListServiceClients :many
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
 FROM idp_service_client
 ORDER BY created_at ASC, client_id ASC
 `
@@ -1332,6 +1346,7 @@ func (q *Queries) ListServiceClients(ctx context.Context) ([]IdpServiceClient, e
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.RotatedAt,
+			&i.PublicEndpoints,
 		); err != nil {
 			return nil, err
 		}
@@ -1613,7 +1628,7 @@ SET previous_secret_hash = secret_hash,
     secret_hash = $3,
     rotated_at = $4
 WHERE client_id = $1
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
 `
 
 type RotateServiceClientSecretParams struct {
@@ -1639,6 +1654,7 @@ func (q *Queries) RotateServiceClientSecret(ctx context.Context, arg RotateServi
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.RotatedAt,
+		&i.PublicEndpoints,
 	)
 	return i, err
 }
@@ -1728,6 +1744,36 @@ func (q *Queries) UpdateCommissionedTokenGitRefs(ctx context.Context, arg Update
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const updateServiceClientPublicEndpoints = `-- name: UpdateServiceClientPublicEndpoints :one
+UPDATE idp_service_client
+SET public_endpoints = $1
+WHERE client_id = $2
+  AND public_endpoints IS DISTINCT FROM $1
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
+`
+
+type UpdateServiceClientPublicEndpointsParams struct {
+	PublicEndpoints *string
+	ClientID        string
+}
+
+// No row: there is no such client, or it states the same already.
+func (q *Queries) UpdateServiceClientPublicEndpoints(ctx context.Context, arg UpdateServiceClientPublicEndpointsParams) (IdpServiceClient, error) {
+	row := q.db.QueryRow(ctx, updateServiceClientPublicEndpoints, arg.PublicEndpoints, arg.ClientID)
+	var i IdpServiceClient
+	err := row.Scan(
+		&i.ClientID,
+		&i.SecretHash,
+		&i.PreviousSecretHash,
+		&i.PreviousValidUntil,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.RotatedAt,
+		&i.PublicEndpoints,
 	)
 	return i, err
 }

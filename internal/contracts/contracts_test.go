@@ -34,7 +34,8 @@ func TestMain(m *testing.M) {
 
 func start(t *testing.T) (*testkit.Env, *states) {
 	env := testkit.Start(t, testkit.Options{
-		Adopt: adoptedClients(),
+		Adopt:                    adoptedClients(),
+		PublicEndpointRegistrars: []string{stateCaller},
 	})
 	return env, newStates(t, env)
 }

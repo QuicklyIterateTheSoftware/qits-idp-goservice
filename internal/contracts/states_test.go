@@ -18,6 +18,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/publicgrant"
 )
 
 const (
@@ -418,6 +419,24 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			}
 			return stateResult{params: cloneWith(s.caller(), "clientId", cid), uniqueTokens: []string{h}}
 		},
+		"a service client that states public endpoints": func(_ map[string]any) stateResult {
+			h := randHex4()
+			cid := "contract-" + h
+			if _, err := s.env.ServiceClients.Create(s.ctx(), cid, stateCaller); err != nil {
+				s.t.Fatalf("create service client: %v", err)
+			}
+			if _, err := s.env.ServiceClients.ReplacePublicEndpoints(s.ctx(), cid, stateCaller, publicgrant.Grant{
+				Host:   publicgrant.Host("contract", s.env.Cfg.Domain),
+				Issuer: true,
+				Paths: []publicgrant.Path{
+					{Path: "/join", Access: publicgrant.AccessOpen, Cookies: []string{"state"}},
+					{Path: "/files", Access: publicgrant.AccessKey},
+				},
+			}); err != nil {
+				s.t.Fatalf("state public endpoints: %v", err)
+			}
+			return stateResult{params: cloneWith(s.caller(), "clientId", cid), uniqueTokens: []string{h}}
+		},
 		"a database service client, read by an admin signed in to the CLI": func(_ map[string]any) stateResult {
 			h := randHex4()
 			cid := "contract-" + h
@@ -536,7 +555,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			if !ok {
 				s.t.Fatal("authenticate caller")
 			}
-			tok, err := s.env.Tokens.ForClient(c)
+			tok, err := s.env.Tokens.ForClient(s.ctx(), c)
 			if err != nil {
 				s.t.Fatalf("mint caller bearer: %v", err)
 			}
@@ -575,7 +594,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			if !ok {
 				s.t.Fatal("authenticate caller")
 			}
-			tok, err := s.env.Tokens.ForClient(c)
+			tok, err := s.env.Tokens.ForClient(s.ctx(), c)
 			if err != nil {
 				s.t.Fatalf("mint caller bearer: %v", err)
 			}
@@ -775,7 +794,7 @@ func (s *states) onboardingCalling(id *uuid.UUID) stateResult {
 			s.t.Fatalf("create onboarding client: %v", err)
 		}
 	}
-	tok, err := s.env.Tokens.ForClient(domain.Client{
+	tok, err := s.env.Tokens.ForClient(s.ctx(), domain.Client{
 		ClientID: clientID,
 		Roles:    []string{idpcrypto.RoleSystem},
 		Claims:   map[string]string{"project": "*"},
@@ -847,7 +866,7 @@ func (s *states) unclaimedServiceClients(withBearer bool) stateResult {
 		if !ok {
 			s.t.Fatal("authenticate caller")
 		}
-		tok, err := s.env.Tokens.ForClient(c)
+		tok, err := s.env.Tokens.ForClient(s.ctx(), c)
 		if err != nil {
 			s.t.Fatalf("mint caller bearer: %v", err)
 		}

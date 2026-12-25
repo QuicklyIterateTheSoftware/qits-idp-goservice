@@ -74,6 +74,7 @@ erDiagram
     varchar created_by "not null, length 128"
     varchar previous_secret_hash "length 255"
     timestamptz previous_valid_until
+    text public_endpoints
     timestamptz rotated_at
     varchar secret_hash "not null, length 255"
   }

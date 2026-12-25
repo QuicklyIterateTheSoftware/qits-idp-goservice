@@ -245,6 +245,10 @@ type RotatedResponse struct {
 	RotatedAt string `json:"rotatedAt"`
 }
 
+// PublicEndpoints: What a service may publish at the public ingress. The package publicgrant
+// of qits-integrations-golib has its rules. At most 4096 bytes.
+type PublicEndpoints = json.RawMessage
+
 // ServiceClientView is the document's schema.
 type ServiceClientView struct {
 	ClientID  string `json:"clientId"`
@@ -252,6 +256,9 @@ type ServiceClientView struct {
 	CreatedAt string `json:"createdAt"`
 	// When the secret was last rotated; null for never.
 	RotatedAt *string `json:"rotatedAt"`
+	// What the client's service may publish at the public ingress, as its token states it. Left
+	// out when it states nothing.
+	PublicEndpoints PublicEndpoints `json:"publicEndpoints,omitempty"`
 }
 
 // SessionView is the document's schema.
@@ -1128,6 +1135,69 @@ func DeleteServiceClient500(body OAuthError) DeleteServiceClientAnswer {
 	return DeleteServiceClientAnswer{apicall.JSON(500, body)}
 }
 
+// OpReplaceServiceClientPublicEndpoints is the operation replaceServiceClientPublicEndpoints.
+var OpReplaceServiceClientPublicEndpoints = apicall.Operation{ID: "replaceServiceClientPublicEndpoints", Pattern: "PUT /idp/api/service-clients/{clientId}/public-endpoints"}
+
+// ReplaceServiceClientPublicEndpointsCall is a call of replaceServiceClientPublicEndpoints.
+type ReplaceServiceClientPublicEndpointsCall struct{ isReplaceServiceClientPublicEndpointsCall apicall.Call }
+
+// ClientID is the path parameter clientId.
+func (c ReplaceServiceClientPublicEndpointsCall) ClientID() string {
+	return c.isReplaceServiceClientPublicEndpointsCall.Text("path", "clientId")
+}
+
+// Body is the call's body, of at most limit bytes.
+func (c ReplaceServiceClientPublicEndpointsCall) Body(limit int64) (PublicEndpoints, error) {
+	return apicall.Body[PublicEndpoints](c.isReplaceServiceClientPublicEndpointsCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c ReplaceServiceClientPublicEndpointsCall) ContentType() string {
+	return c.isReplaceServiceClientPublicEndpointsCall.ContentType()
+}
+
+// ReplaceServiceClientPublicEndpointsAnswer is an answer of replaceServiceClientPublicEndpoints. Only the functions below make one.
+type ReplaceServiceClientPublicEndpointsAnswer struct{ isReplaceServiceClientPublicEndpointsAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ReplaceServiceClientPublicEndpointsAnswer) With(name, value string) ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{a.isReplaceServiceClientPublicEndpointsAnswer.With(name, value)}
+}
+
+// ReplaceServiceClientPublicEndpoints200 answers 200. What the client states from now on.
+// Without paths in the request it states nothing.
+func ReplaceServiceClientPublicEndpoints200(body ServiceClientView) ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.JSON(200, body)}
+}
+
+// ReplaceServiceClientPublicEndpoints400 answers 400. A rule of publicgrant is broken, or the
+// host is not below public.<QITS_DOMAIN>; error_description says which
+func ReplaceServiceClientPublicEndpoints400(body OAuthError) ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.JSON(400, body)}
+}
+
+// ReplaceServiceClientPublicEndpoints401 answers 401. No Basic client credentials, or wrong
+// ones. A bearer or a session is not taken here.
+func ReplaceServiceClientPublicEndpoints401() ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.Empty(401)}
+}
+
+// ReplaceServiceClientPublicEndpoints403 answers 403. Not a service client with qits:system,
+// or not one of QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS. A commissioned client is refused.
+func ReplaceServiceClientPublicEndpoints403() ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.Empty(403)}
+}
+
+// ReplaceServiceClientPublicEndpoints404 answers 404. No service client has this id
+func ReplaceServiceClientPublicEndpoints404(body OAuthError) ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.JSON(404, body)}
+}
+
+// ReplaceServiceClientPublicEndpoints500 answers 500. The idp could not answer
+func ReplaceServiceClientPublicEndpoints500(body OAuthError) ReplaceServiceClientPublicEndpointsAnswer {
+	return ReplaceServiceClientPublicEndpointsAnswer{apicall.JSON(500, body)}
+}
+
 // OpRotateServiceClientSecret is the operation rotateServiceClientSecret.
 var OpRotateServiceClientSecret = apicall.Operation{ID: "rotateServiceClientSecret", Pattern: "POST /idp/api/service-clients/{clientId}/secret"}
 
@@ -1908,6 +1978,9 @@ type IdpServiceClientsControllerEndpoints interface {
 	// DeleteServiceClient answers DELETE /idp/api/service-clients/{clientId}.
 	// Delete
 	DeleteServiceClient(ctx context.Context, call DeleteServiceClientCall) (DeleteServiceClientAnswer, error)
+	// ReplaceServiceClientPublicEndpoints answers PUT /idp/api/service-clients/{clientId}/public-endpoints.
+	// Replace Public Endpoints
+	ReplaceServiceClientPublicEndpoints(ctx context.Context, call ReplaceServiceClientPublicEndpointsCall) (ReplaceServiceClientPublicEndpointsAnswer, error)
 	// RotateServiceClientSecret answers POST /idp/api/service-clients/{clientId}/secret.
 	// Rotate
 	RotateServiceClientSecret(ctx context.Context, call RotateServiceClientSecretCall) (RotateServiceClientSecretAnswer, error)
@@ -1931,6 +2004,10 @@ func RegisterIdpServiceClientsController(mux apicall.Mux, h IdpServiceClientsCon
 	mux.Handle(OpDeleteServiceClient.Pattern, gate(OpDeleteServiceClient, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.DeleteServiceClient(ctx, DeleteServiceClientCall{c})
 		return a.isDeleteServiceClientAnswer, err
+	}, options...)))
+	mux.Handle(OpReplaceServiceClientPublicEndpoints.Pattern, gate(OpReplaceServiceClientPublicEndpoints, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ReplaceServiceClientPublicEndpoints(ctx, ReplaceServiceClientPublicEndpointsCall{c})
+		return a.isReplaceServiceClientPublicEndpointsAnswer, err
 	}, options...)))
 	mux.Handle(OpRotateServiceClientSecret.Pattern, gate(OpRotateServiceClientSecret, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RotateServiceClientSecret(ctx, RotateServiceClientSecretCall{c})

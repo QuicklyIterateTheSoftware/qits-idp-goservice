@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,11 +20,16 @@ import (
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-integrations-golib/db"
+	"qits.wohlben.eu/qits-integrations-golib/publicgrant"
 )
 
 const (
 	PreviousSecretGrace = 15 * time.Minute
 	UnclaimedGCGrace    = 6 * time.Hour
+
+	// publicEndpointsPatience is how long a token waits for the database to say what its client may
+	// publish. The pool alone would hold it for 15 s when the database is away.
+	publicEndpointsPatience = 2 * time.Second
 )
 
 // Client is the authenticated representation of either a service client or commissioned client.
@@ -56,6 +62,8 @@ type ServiceClientRecord struct {
 	CreatedBy string
 	CreatedAt time.Time
 	RotatedAt *time.Time
+	// PublicEndpoints is what the client's token states (publicgrant.Claim), as JSON; nil for nothing.
+	PublicEndpoints json.RawMessage
 }
 
 // CreatedServiceClient holds the one-time secret returned on create.
@@ -425,6 +433,89 @@ func (s *ServiceClients) Get(ctx context.Context, clientID string) (ServiceClien
 	return toServiceClientRecord(row), nil
 }
 
+// ReplacePublicEndpoints stores what the service of clientID may publish; a grant without paths clears
+// it. g has to be valid. One that is there already is not written again.
+func (s *ServiceClients) ReplacePublicEndpoints(ctx context.Context, clientID, callerID string, g publicgrant.Grant) (ServiceClientRecord, error) {
+	var stated *string
+	if !g.Empty() {
+		raw, err := g.Encode()
+		if err != nil {
+			return ServiceClientRecord{}, err
+		}
+		text := string(raw)
+		stated = &text
+	}
+	if !storable(clientID) {
+		return ServiceClientRecord{}, idpcrypto.NotFound("no such service client")
+	}
+	row, err := store.New(s.pool).UpdateServiceClientPublicEndpoints(ctx, store.UpdateServiceClientPublicEndpointsParams{
+		ClientID:        clientID,
+		PublicEndpoints: stated,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.Get(ctx, clientID)
+	}
+	if err != nil {
+		return ServiceClientRecord{}, err
+	}
+	s.mu.Lock()
+	s.byID[row.ClientID] = row
+	s.mu.Unlock()
+	if s.log != nil {
+		s.log.InfoContext(ctx, "the public endpoints of a service client changed",
+			"clientId", row.ClientID, "caller", callerID, "host", g.Host, "issuer", g.Issuer, "paths", g.Normal().Paths)
+	}
+	return toServiceClientRecord(row), nil
+}
+
+// PublicEndpoints is what a new token of clientID states, nil for nothing. It reads the database, as
+// another task may have changed the row, and takes the cached statement only when that fails.
+func (s *ServiceClients) PublicEndpoints(ctx context.Context, clientID string) *publicgrant.Grant {
+	if !storable(clientID) {
+		return nil
+	}
+	readCtx, cancel := context.WithTimeout(ctx, publicEndpointsPatience)
+	defer cancel()
+	stated, err := store.New(s.pool).GetServiceClientPublicEndpoints(readCtx, clientID)
+	switch {
+	case err == nil:
+		s.mu.Lock()
+		if row, ok := s.byID[clientID]; ok {
+			row.PublicEndpoints = stated
+			s.byID[clientID] = row
+		}
+		s.mu.Unlock()
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	default:
+		s.mu.RLock()
+		stated = s.byID[clientID].PublicEndpoints
+		s.mu.RUnlock()
+		if s.log != nil && ctx.Err() == nil {
+			s.log.WarnContext(ctx, "a token states the cached public endpoints: the database could not be read",
+				"clientId", idpcrypto.LoggableClientID(clientID), "error", err)
+		}
+	}
+	grant, err := parsePublicEndpoints(stated)
+	if err != nil && s.log != nil {
+		s.log.ErrorContext(ctx, "the stored public endpoints of a service client do not parse: its token states none",
+			"clientId", idpcrypto.LoggableClientID(clientID), "error", err)
+	}
+	return grant
+}
+
+// parsePublicEndpoints reads the column public_endpoints: nil for NULL and for a grant of nothing.
+func parsePublicEndpoints(raw *string) (*publicgrant.Grant, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	g, err := publicgrant.Parse([]byte(*raw))
+	if err != nil || g.Empty() {
+		return nil, err
+	}
+	return &g, nil
+}
+
 func (s *ServiceClients) Delete(ctx context.Context, clientID, callerID string) error {
 	if callerID != "" && clientID == callerID {
 		return idpcrypto.Conflict("a service client cannot delete itself")
@@ -448,12 +539,18 @@ func toServiceClientRecord(r store.IdpServiceClient) ServiceClientRecord {
 		t := r.RotatedAt.Time.UTC()
 		rot = &t
 	}
+	var stated json.RawMessage
+	// One that does not parse is stated nowhere; ServiceClients.PublicEndpoints logs it.
+	if g, err := parsePublicEndpoints(r.PublicEndpoints); err == nil && g != nil {
+		stated = json.RawMessage(*r.PublicEndpoints)
+	}
 	return ServiceClientRecord{
-		ClientID:  r.ClientID,
-		Source:    "database",
-		CreatedBy: r.CreatedBy,
-		CreatedAt: r.CreatedAt.Time.UTC(),
-		RotatedAt: rot,
+		ClientID:        r.ClientID,
+		Source:          "database",
+		CreatedBy:       r.CreatedBy,
+		CreatedAt:       r.CreatedAt.Time.UTC(),
+		RotatedAt:       rot,
+		PublicEndpoints: stated,
 	}
 }
 

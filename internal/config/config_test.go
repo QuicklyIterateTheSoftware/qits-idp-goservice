@@ -25,6 +25,7 @@ var cfgEnvKeys = []string{
 	"QITS_IDP_SPA_CLIENT_ID", "QITS_IDP_ANDROID_CLIENT_ID", "QITS_IDP_WEBAUTHN_RP_NAME",
 	"QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "QITS_IDP_SEED_CLIENT_ID", "QITS_IDP_SEED_CLIENT_SECRET",
 	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_RESOURCE_IDP_CLIENT_SECRET", "QITS_IDP_ONBOARDING_APPLICATION",
+	"QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS",
 	"QITS_HTTP_ADDR", "QITS_TLS_ADDR", "QITS_IDP_WEBUI_DIR",
 }
 
@@ -64,6 +65,7 @@ func TestLoadDefaults(t *testing.T) {
 		{"TokenMaxExpiresInSeconds", c.TokenMaxExpiresInSeconds, int64(86400)},
 		{"TokenExchangeTTL", c.TokenExchangeTTL, 5 * time.Minute},
 		{"TokenExchangeActors", c.TokenExchangeActors, map[string]bool{"dev-qits-egress-goservice": true, "dev-qits-egress": true}},
+		{"PublicEndpointRegistrars", c.PublicEndpointRegistrars, map[string]bool{"dev-qits-deployments-goservice": true}},
 		{"RefreshTokenTTL", c.RefreshTokenTTL, 720 * time.Hour},
 		{"SessionTTL", c.SessionTTL, 12 * time.Hour},
 		{"DeviceIdleTTL", c.DeviceIdleTTL, 720 * time.Hour},
@@ -199,6 +201,19 @@ func TestLoadExchangeActorsDefaultFollowsEnvironment(t *testing.T) {
 	c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_TOKEN_EXCHANGE_ACTORS": "   "})
 	if !reflect.DeepEqual(c.TokenExchangeActors, map[string]bool{"prod-qits-egress-goservice": true, "prod-qits-egress": true}) {
 		t.Errorf("actors = %v", c.TokenExchangeActors)
+	}
+}
+
+func TestLoadPublicEndpointRegistrars(t *testing.T) {
+	for value, want := range map[string]map[string]bool{
+		"  ":       {"prod-qits-deployments-goservice": true},
+		" a ,, b ": {"a": true, "b": true},
+		",":        {},
+	} {
+		c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS": value})
+		if !reflect.DeepEqual(c.PublicEndpointRegistrars, want) {
+			t.Errorf("%q: %v, want %v", value, c.PublicEndpointRegistrars, want)
+		}
 	}
 }
 

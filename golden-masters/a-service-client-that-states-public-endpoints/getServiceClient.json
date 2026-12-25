@@ -1,0 +1,24 @@
+{
+  "clientId": "contract-00000001",
+  "source": "database",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "rotatedAt": null,
+  "publicEndpoints": {
+    "host": "contract.public.localhost",
+    "issuer": true,
+    "paths": [
+      {
+        "path": "/files",
+        "access": "key",
+        "cookies": []
+      },
+      {
+        "path": "/join",
+        "access": "open",
+        "cookies": [
+          "state"
+        ]
+      }
+    ]
+  }
+}

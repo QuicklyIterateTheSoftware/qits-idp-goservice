@@ -579,6 +579,40 @@
           }
         },
         {
+          "operationId": "replaceServiceClientPublicEndpoints",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/public-endpoints",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "host": "contract.public.localhost",
+            "issuer": false,
+            "paths": [
+              {
+                "path": "/join",
+                "access": "open",
+                "cookies": [
+                  "state"
+                ]
+              }
+            ]
+          },
+          "status": 200,
+          "file": "a-database-service-client/replaceServiceClientPublicEndpoints.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.clientId"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "rotateServiceClientSecret",
           "method": "POST",
           "path": "/idp/api/service-clients/{clientId}/secret",
@@ -1660,6 +1694,64 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a service client that states public endpoints",
+      "slug": "a-service-client-that-states-public-endpoints",
+      "params": {
+        "authorization": "Basic dGVzdC1icm9hZDp0ZXN0LWJyb2FkLXNlY3JldA==",
+        "callerClientId": "test-broad",
+        "clientId": "contract-00000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getServiceClient",
+          "method": "GET",
+          "path": "/idp/api/service-clients/{clientId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-service-client-that-states-public-endpoints/getServiceClient.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.clientId"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceServiceClientPublicEndpoints",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/public-endpoints",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "host": "",
+            "issuer": false,
+            "paths": []
+          },
+          "status": 200,
+          "file": "a-service-client-that-states-public-endpoints/replaceServiceClientPublicEndpoints.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.clientId"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3167,6 +3259,36 @@
           },
           "status": 404,
           "file": "no-service-client-with-the-given-id/getServiceClient.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceServiceClientPublicEndpoints",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/public-endpoints",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "host": "contract.public.localhost",
+            "issuer": false,
+            "paths": [
+              {
+                "path": "/join",
+                "access": "open",
+                "cookies": [
+                  "state"
+                ]
+              }
+            ]
+          },
+          "status": 404,
+          "file": "no-service-client-with-the-given-id/replaceServiceClientPublicEndpoints.json",
           "frozen": {
             "ids": [],
             "instants": [],

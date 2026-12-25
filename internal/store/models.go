@@ -78,6 +78,7 @@ type IdpServiceClient struct {
 	CreatedBy          string
 	CreatedAt          pgtype.Timestamptz
 	RotatedAt          pgtype.Timestamptz
+	PublicEndpoints    *string
 }
 
 type IdpSession struct {

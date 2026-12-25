@@ -285,7 +285,7 @@ func TestTokenServiceForClient(t *testing.T) {
 
 	// aServiceTokenHasTheOneAudienceTheFixedRolesAndItsSelfRole; the self-role is minted, never granted
 	svc := domain.Client{ClientID: "dev-qits-ci", Roles: []string{idpcrypto.RoleSystem}}
-	tok, err := env.Tokens.ForClient(svc)
+	tok, err := env.Tokens.ForClient(ctx, svc)
 	if err != nil || tok.ExpiresIn != int64(env.Cfg.TokenTTL.Seconds()) {
 		t.Fatalf("issued = %+v %v", tok, err)
 	}
@@ -305,7 +305,7 @@ func TestTokenServiceForClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	client, _, _, _ := env.Clients.Authenticate(ctx, rec.ClientID, rec.Secret)
-	tok, err = env.Tokens.ForClient(client)
+	tok, err = env.Tokens.ForClient(ctx, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestTokenServiceForClient(t *testing.T) {
 	// aCommissionThatStatesNoListCarriesItsKindAndNoRefs
 	norefs, _ := env.DynamicClients.Commission(ctx, "dev-qits-ci", "workspace", "ws-2", nil, nil)
 	client, _, _, _ = env.Clients.Authenticate(ctx, norefs.ClientID, norefs.Secret)
-	tok, _ = env.Tokens.ForClient(client)
+	tok, _ = env.Tokens.ForClient(ctx, client)
 	c = domClaims(t, env, tok.AccessToken)
 	if _, has := c["git_refs"]; has || c["context_kind"] != "workspace" {
 		t.Fatalf("no-list claims = %v", c)
@@ -531,7 +531,7 @@ func TestTokenServiceWithoutASigningKey(t *testing.T) {
 	unloaded := domain.NewSigningKeys(env.Pool, env.Cfg, nil)
 	ts := domain.NewTokenService(unloaded, env.ServiceClients, env.Cfg)
 
-	if _, err := ts.ForClient(domain.Client{ClientID: "x"}); err == nil {
+	if _, err := ts.ForClient(ctx, domain.Client{ClientID: "x"}); err == nil {
 		t.Fatal("ForClient signed")
 	}
 	if _, err := ts.ForPublicClient(env.Cfg.CLIClient, uuid.New(), nil); err == nil {
