@@ -1,0 +1,88 @@
+{
+  "consumer": {
+    "name": "qits-idp-goservice"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "references": {
+          "qits-event": {
+            "app": "qits-network-access-service",
+            "event": "PeerRevoked",
+            "listener": "qits-idp-goservice.PeerRevoked",
+            "operationId": "revokePeer"
+          }
+        }
+      },
+      "contents": {
+        "content": {
+          "kind": "DEVICE",
+          "peerId": "00000000-0000-4000-8000-000000000001",
+          "peerName": "laptop",
+          "reason": "REVOKED"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "PeerRevoked published by revokePeer to qits-idp-goservice.PeerRevoked",
+      "matchingRules": {
+        "body": {
+          "$.kind": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.peerId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          },
+          "$.peerName": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.reason": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device peer behind an announced private edge",
+          "params": {
+            "peerId": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "qits-network-access-service"
+  }
+}

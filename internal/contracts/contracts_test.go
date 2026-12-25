@@ -4,7 +4,8 @@
 //   - TestGoldenMasters: golden-masters/ replayed against this service
 //   - TestGoldenEvents: the events those requests publish, recorded beside the answers
 //   - TestConsumerPacts: every deployed consumer pact against qits-idp-service
-//   - TestOwnPacts: pacts/ for qits-certificates-service and qits-events-service
+//   - TestOwnPacts: pacts/ for qits-certificates-service, qits-events-service and
+//     qits-network-access-service, the calls and the events the listeners read
 //   - TestEveryCallHasAPact: call guard ensuring no unpacted outbound HTTP call
 //   - TestEntityDiagram & TestEntityExposure: docs/database/ and docs/entities.json
 package contracts_test
@@ -82,7 +83,7 @@ func TestConsumerPacts(t *testing.T) {
 }
 
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
-	return []contracts.ConsumerPact{
+	return contracts.Merge(t,
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{
 			Fetch: tlscert.PactFetch,
 		}),
@@ -97,7 +98,9 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
 			},
 		}),
-	}
+		certificateEventsPact(t),
+		peerRevokedPact(t),
+	)
 }
 
 func TestOwnPacts(t *testing.T) {
