@@ -36,7 +36,7 @@ A failed revocation is a 500 too. A reused refresh token stays refused, and its 
 
 A service client that commissions a client or token may state these claims: `project`, `workspace`, `branch`, `agent`, `agent_id`, `entity`, `repository`. Any other name answers 400 `invalid_request`. They are in the introspection answer and in every JWT minted from the credential, also after a token exchange. None of them gives a role: only the `contextKind` does.
 
-`agent` marks a workspace agent, and services give rights by it. `agent_id` (qits-5274) is the full UUID of any agent, standing project agents included. It is for display and links only: no service may decide by it.
+`agent` marks a workspace agent, and services give rights by it. `agent_id` (qits-5274) is the full UUID of any agent, standing project agents included. It is for display and links. No service may decide by it, with one exception (qits-5427): for a `project-agent` token without a `project` claim, qits-projects decides by it which work items the agent holds, after it checked at qits-workspaces that the id is that of an active standing agent. qits-egress names an agent whose token has no `project` claim by it, in its log and when it looks for a grant to that one agent.
 
 ## Public endpoints of a service client
 
