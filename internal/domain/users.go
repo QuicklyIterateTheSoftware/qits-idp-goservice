@@ -26,6 +26,14 @@ type EventPublisher interface {
 	Publish(ctx context.Context, ev eventstream.Event) (string, error)
 }
 
+// EventUserDeleted is the one event this service publishes.
+const EventUserDeleted = "UserDeleted"
+
+// keepUserDeleted is how long qits-events keeps it. The publisher decides: the events consumers
+// rebuild their state from are for good, as this one is (qits-network-access replays it), and
+// every other one is kept at least 8 days, as waits read 7 days back (qits-5391).
+var keepUserDeleted = eventstream.KeepForever
+
 // Account is a loaded user with sorted roles.
 type Account struct {
 	UserID    uuid.UUID
@@ -305,7 +313,8 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 
 	if u.publisher != nil {
 		if _, pubErr := u.publisher.Publish(ctx, eventstream.Event{
-			Name: "UserDeleted",
+			Name: EventUserDeleted,
+			Keep: keepUserDeleted,
 			Payload: struct {
 				UserID   string `json:"userId"`
 				Username string `json:"username"`

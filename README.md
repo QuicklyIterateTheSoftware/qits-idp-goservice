@@ -6,7 +6,7 @@ Go implementation of the qits platform identity provider (`qits-idp`), replacing
 
 - OIDC discovery (`GET /idp/.well-known/openid-configuration`), JWKS (`GET /idp/jwks`), RS256 signing keys, `/idp/authorize` (PKCE S256 for the public clients below), and `/idp/token` (`client_credentials`, `authorization_code`, rotating `refresh_token`, RFC 8693 `token-exchange`).
 - Service clients (`/idp/api/service-clients`), commissioned clients (`/idp/api/clients`), opaque `qits_tok_*` commissioned tokens (`/idp/api/tokens`, `/idp/api/tokens/introspect`), session introspection (`/idp/api/sessions/introspect`), and unclaimed service client GC (`/idp/api/gc/service-clients`).
-- User accounts (`/idp/api/users`, `/idp/api/user-subjects`, `UserDeleted` eventstream publish), invite/register tokens (`/idp/api/register-tokens`), passwords (`bcrypt:$2a$10$...`), WebAuthn passkeys (X.509 SPKI DER + COSE alg ID), opaque `qits-session` cookies (scoped to `qits.<domain>`), remembered devices (`__Host-qits-device`), and workstation refresh-token families.
+- User accounts (`/idp/api/users`, `/idp/api/user-subjects`, `UserDeleted` eventstream publish, kept for good), invite/register tokens (`/idp/api/register-tokens`), passwords (`bcrypt:$2a$10$...`), WebAuthn passkeys (X.509 SPKI DER + COSE alg ID), opaque `qits-session` cookies (scoped to `qits.<domain>`), remembered devices (`__Host-qits-device`), and workstation refresh-token families.
 - Serves `qits-idp-frontend` at `/idp/` with strict protocol-prefix isolation and `StaticCacheControl` headers.
 - Direct ingress TLS on `:443` with in-memory certificate reload (`tlscert.Holder`), plain HTTP on `:8080`, and `AnonymousSurfaceReadiness` on `/idp/q/health/ready`.
 
