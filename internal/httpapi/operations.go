@@ -517,7 +517,7 @@ func (h *Handler) GetServiceClient(ctx context.Context, call apigen.GetServiceCl
 func serviceClientViewOf(rec domain.ServiceClientRecord) apigen.ServiceClientView {
 	return apigen.ServiceClientView{
 		ClientID: rec.ClientID, Source: rec.Source, CreatedAt: formatInstant(rec.CreatedAt), RotatedAt: formatOptional(rec.RotatedAt),
-		PublicEndpoints: rec.PublicEndpoints,
+		PublicEndpoints: rec.PublicEndpoints, ServiceProject: rec.ServiceProject,
 	}
 }
 
@@ -539,6 +539,19 @@ func (h *Handler) ReplaceServiceClientPublicEndpoints(ctx context.Context, call 
 		return refuse(h, ctx, err, refused)
 	}
 	return apigen.ReplaceServiceClientPublicEndpoints200(serviceClientViewOf(rec)), nil
+}
+
+func (h *Handler) ReplaceServiceClientProject(ctx context.Context, call apigen.ReplaceServiceClientProjectCall) (apigen.ReplaceServiceClientProjectAnswer, error) {
+	refused := refusals[apigen.ReplaceServiceClientProjectAnswer]{400: apigen.ReplaceServiceClientProject400, 404: apigen.ReplaceServiceClientProject404, 500: apigen.ReplaceServiceClientProject500}
+	req, err := call.Body(MaxBodyBytes)
+	if err != nil {
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
+	}
+	rec, err := h.ServiceClients.ReplaceProject(ctx, call.ClientID(), callerOf(ctx).client.ClientID, req.Project)
+	if err != nil {
+		return refuse(h, ctx, err, refused)
+	}
+	return apigen.ReplaceServiceClientProject200(serviceClientViewOf(rec)), nil
 }
 
 func (h *Handler) DeleteServiceClient(ctx context.Context, call apigen.DeleteServiceClientCall) (apigen.DeleteServiceClientAnswer, error) {

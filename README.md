@@ -53,6 +53,16 @@ A service client that commissions a client or token may state these claims: `pro
 - The token of a client without a statement has no such claim: it has exactly the claims it had before.
 - It is read from the database for each token, so another task's change counts at once. When the database does not answer within 2 s, the token states what this task read last. A stored value that no longer parses is left out, with an ERROR in the log; the token is issued.
 
+## The project of a service client
+
+`PUT /idp/api/service-clients/{clientId}/service-project` with `{"project":"qits"}` (qits-5401) states which project the client's service belongs to, by its slug. The client's own token (`client_credentials`) then has the claim `service_project`, and services may decide by it: nodes-control allows the host directories below `/srv/<project>`.
+
+- Only the service clients in `QITS_IDP_SERVICE_PROJECT_REGISTRARS` may write it, by Basic. It is a comma list; the default is the deployer's client. Every other client answers 403, `qits:system` or not, since a service could otherwise claim the project of another one.
+- What is no slug, a project's id included, answers 400.
+- It is not the claim `project`, which says where the caller may act and is `*` for every service client. `service_project` gives no right by itself.
+- It cannot be commissioned, and no token exchange or introspection hands it on. A client whose project is not known has no such claim.
+- It is shown as `serviceProject` and read for each token, both as the public endpoints are.
+
 ## Who may manage service clients
 
 Whoever may rotate a service client's secret gets the new one, and with it all rights of that service. So `qits:system` alone is not enough for these routes (qits-5325):

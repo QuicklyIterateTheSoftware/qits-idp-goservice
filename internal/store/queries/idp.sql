@@ -18,19 +18,19 @@ DELETE FROM idp_signing_key;
 
 -- Service clients
 -- name: ListServiceClients :many
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
 FROM idp_service_client
 ORDER BY created_at ASC, client_id ASC;
 
 -- name: GetServiceClient :one
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
 FROM idp_service_client
 WHERE client_id = $1;
 
 -- name: InsertServiceClient :one
 INSERT INTO idp_service_client (client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at)
 VALUES ($1, $2, NULL, NULL, $3, $4, NULL)
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints;
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project;
 
 -- name: InsertServiceClientDoNothing :exec
 INSERT INTO idp_service_client (client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at)
@@ -44,11 +44,11 @@ SET previous_secret_hash = secret_hash,
     secret_hash = $3,
     rotated_at = $4
 WHERE client_id = $1
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints;
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project;
 
 -- What a token states is read alone: a whole row read here could put an older secret into the cache.
--- name: GetServiceClientPublicEndpoints :one
-SELECT public_endpoints FROM idp_service_client WHERE client_id = $1;
+-- name: GetServiceClientStatement :one
+SELECT public_endpoints, service_project FROM idp_service_client WHERE client_id = $1;
 
 -- No row: there is no such client, or it states the same already.
 -- name: UpdateServiceClientPublicEndpoints :one
@@ -56,7 +56,15 @@ UPDATE idp_service_client
 SET public_endpoints = sqlc.narg(public_endpoints)
 WHERE client_id = sqlc.arg(client_id)
   AND public_endpoints IS DISTINCT FROM sqlc.narg(public_endpoints)
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints;
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project;
+
+-- No row: there is no such client, or it belongs to that project already.
+-- name: UpdateServiceClientProject :one
+UPDATE idp_service_client
+SET service_project = sqlc.arg(service_project)::varchar
+WHERE client_id = sqlc.arg(client_id)
+  AND service_project IS DISTINCT FROM sqlc.arg(service_project)::varchar
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project;
 
 -- name: DeleteServiceClient :execrows
 DELETE FROM idp_service_client WHERE client_id = $1;

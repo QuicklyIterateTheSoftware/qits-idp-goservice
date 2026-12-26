@@ -65,6 +65,7 @@ func TestLoadDefaults(t *testing.T) {
 		{"TokenMaxExpiresInSeconds", c.TokenMaxExpiresInSeconds, int64(86400)},
 		{"TokenExchangeTTL", c.TokenExchangeTTL, 5 * time.Minute},
 		{"TokenExchangeActors", c.TokenExchangeActors, map[string]bool{"dev-qits-egress-goservice": true, "dev-qits-egress": true}},
+		{"ServiceProjectRegistrars", c.ServiceProjectRegistrars, map[string]bool{"dev-qits-deployments-goservice": true}},
 		{"PublicEndpointRegistrars", c.PublicEndpointRegistrars, map[string]bool{"dev-qits-deployments-goservice": true}},
 		{"ServiceClientManagers", c.ServiceClientManagers, map[string]bool{"dev-qits-deployments-goservice": true, "dev-qits-bootstrap": true}},
 		{"ServiceClientCollectors", c.ServiceClientCollectors, map[string]bool{"dev-qits-orchestrator-goservice": true}},
@@ -215,6 +216,19 @@ func TestLoadPublicEndpointRegistrars(t *testing.T) {
 		c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS": value})
 		if !reflect.DeepEqual(c.PublicEndpointRegistrars, want) {
 			t.Errorf("%q: %v, want %v", value, c.PublicEndpointRegistrars, want)
+		}
+	}
+}
+
+func TestLoadServiceProjectRegistrars(t *testing.T) {
+	for value, want := range map[string]map[string]bool{
+		"  ":       {"prod-qits-deployments-goservice": true},
+		" a ,, b ": {"a": true, "b": true},
+		",":        {},
+	} {
+		c := cfgLoad(t, map[string]string{"QITS_ENVIRONMENT": "prod", "QITS_IDP_SERVICE_PROJECT_REGISTRARS": value})
+		if !reflect.DeepEqual(c.ServiceProjectRegistrars, want) {
+			t.Errorf("%q: %v, want %v", value, c.ServiceProjectRegistrars, want)
 		}
 	}
 }

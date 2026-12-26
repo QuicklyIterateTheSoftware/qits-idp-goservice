@@ -579,6 +579,30 @@
           }
         },
         {
+          "operationId": "replaceServiceClientProject",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/service-project",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "project": "contract"
+          },
+          "status": 200,
+          "file": "a-database-service-client/replaceServiceClientProject.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.clientId"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "replaceServiceClientPublicEndpoints",
           "method": "PUT",
           "path": "/idp/api/service-clients/{clientId}/public-endpoints",
@@ -3259,6 +3283,26 @@
           },
           "status": 404,
           "file": "no-service-client-with-the-given-id/getServiceClient.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceServiceClientProject",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/service-project",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "project": "contract"
+          },
+          "status": 404,
+          "file": "no-service-client-with-the-given-id/replaceServiceClientProject.json",
           "frozen": {
             "ids": [],
             "instants": [],

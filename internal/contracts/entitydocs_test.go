@@ -15,7 +15,7 @@ var entityDocs = entitydocs.Options{
 		"idp_adoption":                  entitydocs.Technical("One-row marker that environment client adoption has run"),
 		"idp_seed":                      entitydocs.Technical("One-row marker that first-boot seed client creation has run"),
 		"idp_signing_key":               entitydocs.Domain("getJwks", "getOpenIdConfiguration", "issueToken"),
-		"idp_service_client":            entitydocs.Domain("createServiceClient", "getServiceClient", "listServiceClients", "rotateServiceClientSecret", "replaceServiceClientPublicEndpoints", "deleteServiceClient", "collectServiceClients", "issueToken"),
+		"idp_service_client":            entitydocs.Domain("createServiceClient", "getServiceClient", "listServiceClients", "rotateServiceClientSecret", "replaceServiceClientPublicEndpoints", "replaceServiceClientProject", "deleteServiceClient", "collectServiceClients", "issueToken"),
 		"idp_client":                    entitydocs.Domain("commissionClient", "listClients", "replaceClientGitRefs", "decommissionClient", "issueToken"),
 		"idp_token":                     entitydocs.Domain("commissionToken", "listTokens", "replaceTokenGitRefs", "deleteToken", "introspectToken", "issueToken"),
 		"idp_user":                      entitydocs.Domain("register", "login", "setPassword", "listUsers", "deleteUser", "listUserSubjects"),

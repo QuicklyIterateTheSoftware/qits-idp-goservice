@@ -445,6 +445,13 @@ components:
                 type: array
                 items:
                   type: string
+    ServiceProject:
+      type: object
+      required: [project]
+      properties:
+        project:
+          description: "The project's slug, not its id."
+          type: string
     ServiceClientView:
       type: object
       required: [clientId, source, createdAt, rotatedAt]
@@ -463,6 +470,9 @@ components:
         publicEndpoints:
           description: "What the client's service may publish at the public ingress, as its token states it. Left out when it states nothing."
           $ref: "#/components/schemas/PublicEndpoints"
+        serviceProject:
+          description: "The slug of the project that the client's service belongs to, as its token states it. Left out when it is not known."
+          type: string
     SessionView:
       type: object
       required: [userId, username, roles, expiresAt]
@@ -1456,6 +1466,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
       summary: Replace Public Endpoints
+      tags:
+      - Idp Service Clients Controller
+  /idp/api/service-clients/{clientId}/service-project:
+    put:
+      operationId: replaceServiceClientProject
+      security:
+      - Basic: [qits:system]
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceProject"
+        required: true
+      responses:
+        "200":
+          description: "The project that the client's own token names from now on, as service_project."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceClientView"
+        "400":
+          description: "The project is no slug"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "401":
+          description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
+        "403":
+          description: "Not a service client with qits:system, or not one of QITS_IDP_SERVICE_PROJECT_REGISTRARS. A commissioned client is refused."
+        "404":
+          description: "No service client has this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Replace Service Project
       tags:
       - Idp Service Clients Controller
   /idp/api/service-clients/{clientId}/secret:

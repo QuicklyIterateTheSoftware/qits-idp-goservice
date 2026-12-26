@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -81,6 +83,12 @@ var GrantableClaimNames = []string{
 	"repository",
 }
 
+// ServiceProjectClaim names the project, by its slug, that the service of a
+// service client belongs to (qits-5401). Services decide by it, so it is in
+// neither GrantableClaimNames nor ExchangedClaimNames: only a service's own
+// token has it.
+const ServiceProjectClaim = "service_project"
+
 // ExchangedClaimNames are the only claims copied during RFC 8693 token exchange.
 var ExchangedClaimNames = []string{
 	"sub",
@@ -104,6 +112,7 @@ var (
 	reContextKind       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	reFixedSubjectCtxID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}-[a-z][a-z0-9-]{0,31}$`)
 	reClaimValue        = regexp.MustCompile(`^[A-Za-z0-9._:@/+-]{1,256}$`)
+	reProjectSlug       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`) // qits-projects' own rule
 	reLoggableClientID  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	reCodeChallenge     = regexp.MustCompile(`^[A-Za-z0-9_-]{43,128}$`)
 	reCodeVerifier      = regexp.MustCompile(`^[A-Za-z0-9\-._~]{43,128}$`)
@@ -366,4 +375,15 @@ func HasISOControl(s string) bool {
 		}
 	}
 	return false
+}
+
+// ValidateProjectSlug refuses what is no project's slug. An id has the form of one, and is refused too.
+func ValidateProjectSlug(project string) error {
+	if !reProjectSlug.MatchString(project) {
+		return InvalidRequest("project must be the slug of a project")
+	}
+	if _, err := uuid.Parse(project); err == nil {
+		return InvalidRequest("project must be the slug of a project, not its id")
+	}
+	return nil
 }

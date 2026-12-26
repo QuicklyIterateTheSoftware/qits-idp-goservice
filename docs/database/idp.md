@@ -77,6 +77,7 @@ erDiagram
     text public_endpoints
     timestamptz rotated_at
     varchar secret_hash "not null, length 255"
+    varchar service_project "length 40"
   }
   %% idp_session: qits.wohlben.eu/qits-idp-goservice/internal/store.IdpSession (service)
   idp_session {

@@ -86,6 +86,12 @@ type Config struct {
 	// a public path.
 	PublicEndpointRegistrars map[string]bool
 
+	// ServiceProjectRegistrars are the service clients that may write which
+	// project a service client belongs to (qits-5401,
+	// QITS_IDP_SERVICE_PROJECT_REGISTRARS, default the deployer's client). Any
+	// other could claim the project of another service.
+	ServiceProjectRegistrars map[string]bool
+
 	// ServiceClientManagers are the service clients that may create, rotate and
 	// delete service clients (qits-5325, QITS_IDP_SERVICE_CLIENT_MANAGERS,
 	// default the deployer's client and the bootstrap's, <environment>-qits-
@@ -284,6 +290,7 @@ func Load() (Config, error) {
 		SelfClientSecret:         os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
 		OnboardingApplication:    envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
 		PublicEndpointRegistrars: envSet("QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", env+"-qits-deployments-goservice"),
+		ServiceProjectRegistrars: envSet("QITS_IDP_SERVICE_PROJECT_REGISTRARS", env+"-qits-deployments-goservice"),
 		ServiceClientManagers:    envNames("QITS_IDP_SERVICE_CLIENT_MANAGERS", env+"-qits-deployments-goservice,"+env+"-qits-bootstrap"),
 		ServiceClientCollectors:  envNames("QITS_IDP_SERVICE_CLIENT_COLLECTORS", env+"-qits-orchestrator-goservice"),
 		PlainAddr:                envOr("QITS_HTTP_ADDR", ":8080"),

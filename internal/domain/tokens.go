@@ -344,7 +344,7 @@ func (t *TokenService) sign(claims jwt.MapClaims) (string, error) {
 }
 
 // ForClient mints a client_credentials JWT for a service or commissioned client. Only a service
-// client's states public endpoints, and only when there are some.
+// client's states public endpoints and the project of its service, each only when there is one.
 func (t *TokenService) ForClient(ctx context.Context, c Client) (IssuedToken, error) {
 	now := time.Now().UTC()
 	ttl := int64(t.cfg.TokenTTL.Seconds())
@@ -363,8 +363,12 @@ func (t *TokenService) ForClient(ctx context.Context, c Client) (IssuedToken, er
 	}
 	if !c.Commissioned {
 		claims["project"] = "*"
-		if g := t.clients.PublicEndpoints(ctx, c.ClientID); g != nil {
-			claims[publicgrant.Claim] = g.Normal()
+		published, project := t.clients.Stated(ctx, c.ClientID)
+		if published != nil {
+			claims[publicgrant.Claim] = published.Normal()
+		}
+		if project != "" {
+			claims[idpcrypto.ServiceProjectClaim] = project
 		}
 	} else {
 		for _, k := range idpcrypto.GrantableClaimNames {

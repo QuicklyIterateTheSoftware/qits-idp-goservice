@@ -29,6 +29,15 @@ func publicEndpointRegistrar(h *Handler, ctx context.Context, r *http.Request) c
 	return res
 }
 
+// serviceProjectRegistrar is one of the service clients that may say which project a service belongs to.
+func serviceProjectRegistrar(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	res := h.requireStaticSystem(ctx, r)
+	if res.err == nil && !h.Cfg.ServiceProjectRegistrars[res.client.ClientID] {
+		return callerResult{err: idpcrypto.AccessDenied("only a registrar of service projects may write them")}
+	}
+	return res
+}
+
 // serviceClientManager is one of the service clients that may create, rotate and
 // delete service clients: every other one could take over any service.
 func serviceClientManager(h *Handler, ctx context.Context, r *http.Request) callerResult {
@@ -199,6 +208,7 @@ var callers = map[apicall.Operation]caller{
 	apigen.OpRotateServiceClientSecret:           serviceClientManager,
 	apigen.OpDeleteServiceClient:                 serviceClientManager,
 	apigen.OpReplaceServiceClientPublicEndpoints: publicEndpointRegistrar,
+	apigen.OpReplaceServiceClientProject:         serviceProjectRegistrar,
 	apigen.OpCollectServiceClients:               serviceClientCollector,
 }
 

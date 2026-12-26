@@ -30,7 +30,7 @@ func TestRoles(t *testing.T) {
 	for _, op := range []string{
 		"introspectSession", "commissionClient", "listClients", "replaceClientGitRefs", "decommissionClient",
 		"commissionToken", "listTokens", "introspectToken", "replaceTokenGitRefs", "deleteToken",
-		"createServiceClient", "rotateServiceClientSecret", "replaceServiceClientPublicEndpoints", "deleteServiceClient",
+		"createServiceClient", "rotateServiceClientSecret", "replaceServiceClientPublicEndpoints", "replaceServiceClientProject", "deleteServiceClient",
 	} {
 		exceptions[op+" any token"] = basicOnly
 	}

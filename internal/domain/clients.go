@@ -27,9 +27,9 @@ const (
 	PreviousSecretGrace = 15 * time.Minute
 	UnclaimedGCGrace    = 6 * time.Hour
 
-	// publicEndpointsPatience is how long a token waits for the database to say what its client may
-	// publish. The pool alone would hold it for 15 s when the database is away.
-	publicEndpointsPatience = 2 * time.Second
+	// statementPatience is how long a token waits for the database to say what it states of its client.
+	// The pool alone would hold it for 15 s when the database is away.
+	statementPatience = 2 * time.Second
 )
 
 // Client is the authenticated representation of either a service client or commissioned client.
@@ -64,6 +64,8 @@ type ServiceClientRecord struct {
 	RotatedAt *time.Time
 	// PublicEndpoints is what the client's token states (publicgrant.Claim), as JSON; nil for nothing.
 	PublicEndpoints json.RawMessage
+	// ServiceProject is the slug of the project the client's service belongs to; "" when it is not known.
+	ServiceProject string
 }
 
 // CreatedServiceClient holds the one-time secret returned on create.
@@ -468,40 +470,77 @@ func (s *ServiceClients) ReplacePublicEndpoints(ctx context.Context, clientID, c
 	return toServiceClientRecord(row), nil
 }
 
-// PublicEndpoints is what a new token of clientID states, nil for nothing. It reads the database, as
-// another task may have changed the row, and takes the cached statement only when that fails.
-func (s *ServiceClients) PublicEndpoints(ctx context.Context, clientID string) *publicgrant.Grant {
-	if !storable(clientID) {
-		return nil
+// ReplaceProject stores the project, by its slug, that the service of clientID belongs to. The same one
+// is not written again.
+func (s *ServiceClients) ReplaceProject(ctx context.Context, clientID, callerID, project string) (ServiceClientRecord, error) {
+	if err := idpcrypto.ValidateProjectSlug(project); err != nil {
+		return ServiceClientRecord{}, err
 	}
-	readCtx, cancel := context.WithTimeout(ctx, publicEndpointsPatience)
+	if !storable(clientID) {
+		return ServiceClientRecord{}, idpcrypto.NotFound("no such service client")
+	}
+	row, err := store.New(s.pool).UpdateServiceClientProject(ctx, store.UpdateServiceClientProjectParams{
+		ClientID: clientID, ServiceProject: project,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.Get(ctx, clientID)
+	}
+	if err != nil {
+		return ServiceClientRecord{}, err
+	}
+	s.mu.Lock()
+	s.byID[row.ClientID] = row
+	s.mu.Unlock()
+	if s.log != nil {
+		s.log.InfoContext(ctx, "the project of a service client changed",
+			"clientId", row.ClientID, "caller", callerID, "project", project)
+	}
+	return toServiceClientRecord(row), nil
+}
+
+// Stated is what a new token of clientID states: what it may publish, nil for nothing, and the project
+// of its service, "" when that is not known. It reads the database, as another task may have changed the
+// row, and takes the cached statement only when that fails.
+func (s *ServiceClients) Stated(ctx context.Context, clientID string) (*publicgrant.Grant, string) {
+	if !storable(clientID) {
+		return nil, ""
+	}
+	readCtx, cancel := context.WithTimeout(ctx, statementPatience)
 	defer cancel()
-	stated, err := store.New(s.pool).GetServiceClientPublicEndpoints(readCtx, clientID)
+	stated, err := store.New(s.pool).GetServiceClientStatement(readCtx, clientID)
 	switch {
 	case err == nil:
 		s.mu.Lock()
 		if row, ok := s.byID[clientID]; ok {
-			row.PublicEndpoints = stated
+			row.PublicEndpoints, row.ServiceProject = stated.PublicEndpoints, stated.ServiceProject
 			s.byID[clientID] = row
 		}
 		s.mu.Unlock()
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil
+		return nil, ""
 	default:
 		s.mu.RLock()
-		stated = s.byID[clientID].PublicEndpoints
+		row := s.byID[clientID]
+		stated = store.GetServiceClientStatementRow{PublicEndpoints: row.PublicEndpoints, ServiceProject: row.ServiceProject}
 		s.mu.RUnlock()
 		if s.log != nil && ctx.Err() == nil {
-			s.log.WarnContext(ctx, "a token states the cached public endpoints: the database could not be read",
+			s.log.WarnContext(ctx, "a token states what is cached of its client: the database could not be read",
 				"clientId", idpcrypto.LoggableClientID(clientID), "error", err)
 		}
 	}
-	grant, err := parsePublicEndpoints(stated)
+	grant, err := parsePublicEndpoints(stated.PublicEndpoints)
 	if err != nil && s.log != nil {
 		s.log.ErrorContext(ctx, "the stored public endpoints of a service client do not parse: its token states none",
 			"clientId", idpcrypto.LoggableClientID(clientID), "error", err)
 	}
-	return grant
+	return grant, projectOf(stated.ServiceProject)
+}
+
+func projectOf(slug *string) string {
+	if slug == nil {
+		return ""
+	}
+	return *slug
 }
 
 // parsePublicEndpoints reads the column public_endpoints: nil for NULL and for a grant of nothing.
@@ -540,7 +579,7 @@ func toServiceClientRecord(r store.IdpServiceClient) ServiceClientRecord {
 		rot = &t
 	}
 	var stated json.RawMessage
-	// One that does not parse is stated nowhere; ServiceClients.PublicEndpoints logs it.
+	// One that does not parse is stated nowhere; ServiceClients.Stated logs it.
 	if g, err := parsePublicEndpoints(r.PublicEndpoints); err == nil && g != nil {
 		stated = json.RawMessage(*r.PublicEndpoints)
 	}
@@ -551,6 +590,7 @@ func toServiceClientRecord(r store.IdpServiceClient) ServiceClientRecord {
 		CreatedAt:       r.CreatedAt.Time.UTC(),
 		RotatedAt:       rot,
 		PublicEndpoints: stated,
+		ServiceProject:  projectOf(r.ServiceProject),
 	}
 }
 

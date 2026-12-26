@@ -287,6 +287,14 @@
           "cardinality": "list"
         },
         {
+          "operationId": "replaceServiceClientProject",
+          "method": "PUT",
+          "path": "/idp/api/service-clients/{clientId}/service-project",
+          "dto": "ServiceClientView",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "replaceServiceClientPublicEndpoints",
           "method": "PUT",
           "path": "/idp/api/service-clients/{clientId}/public-endpoints",
