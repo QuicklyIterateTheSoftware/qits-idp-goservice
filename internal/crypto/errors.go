@@ -43,6 +43,9 @@ func NotFound(desc string) *OAuthError {
 func Conflict(desc string) *OAuthError {
 	return &OAuthError{Status: http.StatusConflict, Code: "conflict", Description: desc}
 }
+func Unavailable(desc string) *OAuthError {
+	return &OAuthError{Status: http.StatusServiceUnavailable, Code: "temporarily_unavailable", Description: desc}
+}
 
 // AuthError maps to browser auth JSON (NEVER attaches WWW-Authenticate).
 type AuthError struct {

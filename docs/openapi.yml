@@ -243,12 +243,26 @@ components:
     Invitation:
       type: object
       description: "A register token as the list shows it: never the token or its hash."
-      required: [id, state, mintedBy, mintedByName, createdAt, expiresAt, consumedAt, createdUserId, createdUsername, revokedAt, revokedBy, revokedByName]
+      required: [id, state, purpose, userId, username, deviceName, joinedAt, mintedBy, mintedByName, createdAt, expiresAt, consumedAt, createdUserId, createdUsername, revokedAt, revokedBy, revokedByName]
       properties:
         id:
           type: string
         state:
           $ref: "#/components/schemas/RegisterTokenState"
+        purpose:
+          $ref: "#/components/schemas/RegisterTokenPurpose"
+        userId:
+          type: string
+          description: "Whose device the token connects. For an INVITATION: the id reserved for the person, who may not exist yet."
+        username:
+          type: [string, "null"]
+          description: "The name of that user; null while, or once, there is none."
+        deviceName:
+          type: [string, "null"]
+          description: "The device that used the token; null while none has. The token is that device's alone."
+        joinedAt:
+          type: [string, "null"]
+          description: "When that device was connected first."
         mintedBy:
           type: string
           description: "Who made it: user:<the user's id>, or the id of a service client."
@@ -361,6 +375,120 @@ components:
         ttl:
           type: string
           description: "How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it: 24h."
+        connect:
+          type: boolean
+          description: "true: the token also connects one device of the new person to the private network. The answer then has the links, and may take 15 seconds. qits-onboarding may not ask for it."
+    MintDeviceRequest:
+      type: object
+      properties:
+        userId:
+          type: string
+          description: "Whose device it is. Without it: the caller's. Only qits:admin may name somebody else, and a service client has to name a user."
+        ttl:
+          type: string
+          description: "How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it: 24h. It ends at the latest 15 minutes after the device joined."
+    DeviceToken:
+      type: object
+      required: [id, token, userId, createdAt, expiresAt, privateUrl, publicUrl, publicOpen]
+      properties:
+        id:
+          type: string
+        token:
+          type: string
+        userId:
+          type: string
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        privateUrl:
+          type: string
+          description: "The page that connects a device, on the private network."
+        publicUrl:
+          type: [string, "null"]
+          description: "The same page on the public host; null where the platform has no public ingress."
+        publicOpen:
+          type: boolean
+          description: "Whether publicUrl answered already. If not, show the private link."
+    JoinRequest:
+      type: object
+      required: [token, publicKey, name]
+      properties:
+        token:
+          type: string
+        publicKey:
+          type: string
+          description: "The WireGuard public key of the device, 32 bytes as base64. The device keeps the pair until it has an answer: the token is bound to it."
+        name:
+          type: string
+          description: "The device's name: a DNS label of up to 63 characters."
+        client:
+          type: string
+          description: "qits-app when the qits app keeps the tunnel's config current. Without it the config stays as it is."
+    JoinAnswer:
+      type: object
+      required: [connection, next]
+      properties:
+        connection:
+          $ref: "#/components/schemas/Connection"
+        next:
+          $ref: "#/components/schemas/NextStep"
+    Connection:
+      type: object
+      description: "A WireGuard tunnel."
+      required: [network, id, address, addressRange, dns, domain, mtu, server]
+      properties:
+        network:
+          type: string
+          description: "Which network keeps the device. A client that does not know the value stores nothing and says that it needs an update."
+        id:
+          type: string
+          description: "The device in that network. qits-app sends it as peer_id when it signs in."
+        address:
+          type: string
+        addressRange:
+          type: string
+        dns:
+          type: string
+        domain:
+          type: string
+          description: "What dns answers for."
+        mtu:
+          type: integer
+          format: int32
+        server:
+          $ref: "#/components/schemas/ConnectionServer"
+    ConnectionServer:
+      type: object
+      required: [publicKey, endpoint, allowedIps]
+      properties:
+        publicKey:
+          type: string
+        endpoint:
+          type: string
+        allowedIps:
+          type: array
+          items:
+            type: string
+    NextStep:
+      type: object
+      required: [step, url]
+      properties:
+        step:
+          type: string
+          enum: [register, sign-in]
+        url:
+          type: string
+          description: "The page to open over the tunnel. For register the client adds ?token= with the token it holds."
+    JoinRefusal:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: "bad-request, token-refused, used-by-another-device, name-taken, revoked, too-large or try-again"
+        message:
+          type: string
     MintResponse:
       type: object
       required: [id, token, createdAt, expiresAt]
@@ -374,6 +502,15 @@ components:
         expiresAt:
           type: string
           description: "Nobody registers with the token from then on."
+        privateUrl:
+          type: string
+          description: "The page that connects a device, on the private network. Only with connect."
+        publicUrl:
+          type: string
+          description: "The same page on the public host. Only with connect, and only where the platform has a public ingress."
+        publicOpen:
+          type: boolean
+          description: "Whether publicUrl answered already. If not, show the private link. Only with connect."
     Passkey:
       type: object
       required: [credentialId, aaguid, createdAt]
@@ -567,9 +704,13 @@ components:
           type: string
         expiresAt:
           type: [string, "null"]
+    RegisterTokenPurpose:
+      type: string
+      description: "INVITATION: it registers one new user. DEVICE: it connects one device of a user who exists, and registers nobody."
+      enum: [INVITATION, DEVICE]
     RegisterTokenState:
       type: string
-      description: "OPEN: one person can register with it. The other states are final."
+      description: "OPEN: one person can register with it, or a DEVICE token can be used. The other states are final. A DEVICE token is never USED: it is EXPIRED 15 minutes after its device joined."
       enum: [OPEN, USED, EXPIRED, REVOKED]
     RegisterTokenView:
       type: object
@@ -1143,6 +1284,130 @@ paths:
       summary: Delete
       tags:
       - Idp Passkeys Controller
+  /idp/api/device-tokens:
+    get:
+      operationId: listDeviceTokens
+      security:
+      - SecurityScheme: []
+      - Session: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invitation"
+        "401":
+          description: "No credentials, or invalid ones."
+        "403":
+          description: "Not a person. Every service client and commissioned token is refused."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: List Devices
+      description: "The DEVICE tokens for the caller's own devices, newest first, whoever made them. GET /idp/api/register-tokens has all tokens, for qits:admin."
+      tags:
+      - Idp Device Tokens Controller
+    post:
+      operationId: mintDeviceToken
+      security:
+      - SecurityScheme: []
+      - Session: []
+      - Basic: [qits:system]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MintDeviceRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceToken"
+        "400":
+          description: "The ttl is no duration from 1m to 168h, userId is no id, a service client names no user, or the body is no JSON"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "401":
+          description: "No credentials, or invalid ones."
+        "403":
+          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a commissioned token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "404":
+          description: "No user with this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "503":
+          description: "No token that connects a device can be made now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Mint
+      description: "Mints one token that connects one device of a user who exists. It registers nobody and signs nobody in. It ends with the user, and with the person who made it. May take 15 seconds: it waits until the public link answers."
+      tags:
+      - Idp Device Tokens Controller
+  /idp/api/device-tokens/{id}:
+    delete:
+      operationId: revokeDeviceToken
+      security:
+      - SecurityScheme: []
+      - Session: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: "No credentials, or invalid ones."
+        "403":
+          description: "Not a person. Every service client and commissioned token is refused."
+        "404":
+          description: "The caller has no DEVICE token with this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "409":
+          description: "The token is expired or revoked already"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Revoke
+      description: "Ends an open DEVICE token of the caller at once. A device that joined with it stays; qits-network-access removes it. An admin revokes any token at /idp/api/register-tokens/{id}."
+      tags:
+      - Idp Device Tokens Controller
   /idp/api/register-tokens:
     get:
       operationId: listRegisterTokens
@@ -1207,7 +1472,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MintResponse"
         "400":
-          description: "The ttl is no duration from 1m to 168h, or the body is no JSON"
+          description: "The ttl is no duration from 1m to 168h, qits-onboarding asks for connect, or the body is no JSON"
           content:
             application/json:
               schema:
@@ -1218,6 +1483,12 @@ paths:
           description: "Not a person who holds qits:admin now (by session or bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is a commissioned token."
         "500":
           description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "503":
+          description: "No token that connects a device can be made now"
           content:
             application/json:
               schema:
@@ -1279,6 +1550,7 @@ paths:
         summary: "Take back an open invitation: nobody can register with it any more."
         notes:
         - "The id is the ID column of `qits users invitations list`."
+        - "The device an INVITATION connected is disconnected within about 2 minutes, unless its person registered. The device a DEVICE token connected stays: `qits network-access` removes it."
         - "A user who has registered already stays; `qits users delete` removes one."
         - "HTTP 403: managing users needs qits:admin."
         - "HTTP 404: there is no such invitation. HTTP 409: it is not open any more."
@@ -2188,6 +2460,64 @@ paths:
       summary: Authorize
       tags:
       - Idp Workstation Controller
+  /idp/join/redeem:
+    post:
+      operationId: connectDevice
+      x-qits-raw: "the handler that also answers it on the public host, which is no part of this service's private routes"
+      x-qits-open: "The register token in the body is the credential."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinRequest"
+        required: true
+      responses:
+        "201":
+          description: "The device is connected. The same device gets it again until the token ends."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinAnswer"
+        "400":
+          description: "bad-request: the body is not what it has to be"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+        "403":
+          description: "token-refused: the token is unknown, used, expired or revoked, or connects no device. Which, it does not say."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+        "409":
+          description: "used-by-another-device; name-taken: the person has a device of that name, the same device may ask again with another one; revoked: the device was removed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+        "413":
+          description: "too-large: the body is larger than 4 KiB"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+        "429":
+          description: "try-again: too many refused tokens. Never the answer to a right one."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+        "503":
+          description: "try-again: nothing is decided. The token stays this device's."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRefusal"
+      summary: Connect
+      description: "Connects one device to the private network: the first device that asks owns the token."
+      tags:
+      - Idp Join Controller
   /idp/jwks:
     get:
       operationId: getJwks

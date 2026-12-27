@@ -55,6 +55,12 @@ type IdpDeviceSecret struct {
 	SupersededAt pgtype.Timestamptz
 }
 
+type IdpDownloadSigningKey struct {
+	ID        int16
+	Seed      []byte
+	CreatedAt pgtype.Timestamptz
+}
+
 type IdpRegisterToken struct {
 	ID              pgtype.UUID
 	TokenHash       string
@@ -67,6 +73,15 @@ type IdpRegisterToken struct {
 	RevokedBy       *string
 	CreatedUsername *string
 	UserID          pgtype.UUID
+	Purpose         string
+	KeyID           *string
+	KeyUntil        pgtype.Timestamptz
+	DeviceKey       *string
+	DeviceName      *string
+	BoundAt         pgtype.Timestamptz
+	JoinedAt        pgtype.Timestamptz
+	SweepAt         pgtype.Timestamptz
+	SweptAt         pgtype.Timestamptz
 }
 
 type IdpSeed struct {

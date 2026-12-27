@@ -218,7 +218,7 @@ WHERE id = $1;
 -- name: OpenRegisterTokenExists :one
 SELECT EXISTS (
     SELECT 1 FROM idp_register_token t
-    WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
+    WHERE t.token_hash = $1 AND t.purpose = 'INVITATION' AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
       AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
           SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
 );
@@ -228,7 +228,7 @@ SELECT EXISTS (
 -- name: LockRegisterToken :one
 SELECT id, user_id, expires_at, consumed_at, revoked_at
 FROM idp_register_token
-WHERE token_hash = $1
+WHERE token_hash = $1 AND purpose = 'INVITATION'
 FOR UPDATE;
 
 -- ConsumeRegisterToken asks again whether the maker is an admin, like
@@ -255,8 +255,10 @@ WHERE minted_by = sqlc.arg(minted_by) AND consumed_at IS NULL AND revoked_at IS 
 -- name: ListRegisterTokens :many
 SELECT t.id, t.minted_by, t.created_at, t.expires_at, t.consumed_at, t.revoked_at, t.revoked_by,
        t.created_user_id, t.created_username,
+       t.purpose, t.user_id, holder.username AS user_username, t.device_name, t.joined_at,
        made.username AS made_username, minter.username AS minted_by_username, revoker.username AS revoked_by_username
 FROM idp_register_token t
+LEFT JOIN idp_user holder ON holder.id = t.user_id
 LEFT JOIN idp_user made ON made.id = t.created_user_id
 LEFT JOIN idp_user minter ON t.minted_by = 'user:' || minter.id::text
 LEFT JOIN idp_user revoker ON t.revoked_by = 'user:' || revoker.id::text

@@ -134,8 +134,18 @@ type Instant = time.Time
 
 // Invitation: A register token as the list shows it: never the token or its hash.
 type Invitation struct {
-	ID    string             `json:"id"`
-	State RegisterTokenState `json:"state"`
+	ID      string               `json:"id"`
+	State   RegisterTokenState   `json:"state"`
+	Purpose RegisterTokenPurpose `json:"purpose"`
+	// Whose device the token connects. For an INVITATION: the id reserved for the person, who may
+	// not exist yet.
+	UserID string `json:"userId"`
+	// The name of that user; null while, or once, there is none.
+	Username *string `json:"username"`
+	// The device that used the token; null while none has. The token is that device's alone.
+	DeviceName *string `json:"deviceName"`
+	// When that device was connected first.
+	JoinedAt *string `json:"joinedAt"`
 	// Who made it: user:<the user's id>, or the id of a service client.
 	MintedBy string `json:"mintedBy"`
 	// The same for people: the username, or the id of a service client. A deleted user is
@@ -208,6 +218,132 @@ type MintRequest struct {
 	// How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it:
 	// 24h.
 	TTL string `json:"ttl,omitempty"`
+	// true: the token also connects one device of the new person to the private network. The
+	// answer then has the links, and may take 15 seconds. qits-onboarding may not ask for it.
+	Connect *bool `json:"connect,omitempty"`
+}
+
+// MintDeviceRequest is the document's schema.
+type MintDeviceRequest struct {
+	// Whose device it is. Without it: the caller's. Only qits:admin may name somebody else, and a
+	// service client has to name a user.
+	UserID string `json:"userId,omitempty"`
+	// How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it:
+	// 24h. It ends at the latest 15 minutes after the device joined.
+	TTL string `json:"ttl,omitempty"`
+}
+
+// DeviceToken is the document's schema.
+type DeviceToken struct {
+	ID        string `json:"id"`
+	Token     string `json:"token"`
+	UserID    string `json:"userId"`
+	CreatedAt string `json:"createdAt"`
+	ExpiresAt string `json:"expiresAt"`
+	// The page that connects a device, on the private network.
+	PrivateURL string `json:"privateUrl"`
+	// The same page on the public host; null where the platform has no public ingress.
+	PublicURL *string `json:"publicUrl"`
+	// Whether publicUrl answered already. If not, show the private link.
+	PublicOpen bool `json:"publicOpen"`
+}
+
+// JoinRequest is the document's schema.
+type JoinRequest struct {
+	Token string `json:"token"`
+	// The WireGuard public key of the device, 32 bytes as base64. The device keeps the pair until
+	// it has an answer: the token is bound to it.
+	PublicKey string `json:"publicKey"`
+	// The device's name: a DNS label of up to 63 characters.
+	Name string `json:"name"`
+	// qits-app when the qits app keeps the tunnel's config current. Without it the config stays
+	// as it is.
+	Client string `json:"client,omitempty"`
+}
+
+// JoinAnswer is the document's schema.
+type JoinAnswer struct {
+	Connection Connection `json:"connection"`
+	Next       NextStep   `json:"next"`
+}
+
+// Connection: A WireGuard tunnel.
+type Connection struct {
+	// Which network keeps the device. A client that does not know the value stores nothing and
+	// says that it needs an update.
+	Network string `json:"network"`
+	// The device in that network. qits-app sends it as peer_id when it signs in.
+	ID           string `json:"id"`
+	Address      string `json:"address"`
+	AddressRange string `json:"addressRange"`
+	Dns          string `json:"dns"`
+	// What dns answers for.
+	Domain string           `json:"domain"`
+	Mtu    int32            `json:"mtu"`
+	Server ConnectionServer `json:"server"`
+}
+
+// ConnectionServer is the document's schema.
+type ConnectionServer struct {
+	PublicKey  string   `json:"publicKey"`
+	Endpoint   string   `json:"endpoint"`
+	AllowedIps []string `json:"allowedIps"`
+}
+
+// NextStepStep is the document's schema.
+type NextStepStep struct{ isNextStepStep string }
+
+// The values of NextStepStep. There are no others: the zero NextStepStep is no value, and is not written.
+var (
+	NextStepStepRegister = NextStepStep{"register"}
+	NextStepStepSignIn   = NextStepStep{"sign-in"}
+)
+
+// ParseNextStepStep is the NextStepStep that s names, or an *apicall.EnumError.
+func ParseNextStepStep(s string) (NextStepStep, error) {
+	switch s {
+	case "register":
+		return NextStepStepRegister, nil
+	case "sign-in":
+		return NextStepStepSignIn, nil
+	}
+	return NextStepStep{}, &apicall.EnumError{Enum: "NextStepStep", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero NextStepStep.
+func (e NextStepStep) String() string { return e.isNextStepStep }
+
+// IsZero reports whether e is no value.
+func (e NextStepStep) IsZero() bool { return e == NextStepStep{} }
+
+// MarshalText refuses the zero NextStepStep.
+func (e NextStepStep) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "NextStepStep"}
+	}
+	return []byte(e.isNextStepStep), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *NextStepStep) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseNextStepStep(string(text))
+	return err
+}
+
+// NextStep is the document's schema.
+type NextStep struct {
+	Step NextStepStep `json:"step"`
+	// The page to open over the tunnel. For register the client adds ?token= with the token it
+	// holds.
+	URL string `json:"url"`
+}
+
+// JoinRefusal is the document's schema.
+type JoinRefusal struct {
+	// bad-request, token-refused, used-by-another-device, name-taken, revoked, too-large or
+	// try-again
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // MintResponse is the document's schema.
@@ -217,6 +353,13 @@ type MintResponse struct {
 	CreatedAt string `json:"createdAt"`
 	// Nobody registers with the token from then on.
 	ExpiresAt string `json:"expiresAt"`
+	// The page that connects a device, on the private network. Only with connect.
+	PrivateURL string `json:"privateUrl,omitempty"`
+	// The same page on the public host. Only with connect, and only where the platform has a
+	// public ingress.
+	PublicURL string `json:"publicUrl,omitempty"`
+	// Whether publicUrl answered already. If not, show the private link. Only with connect.
+	PublicOpen *bool `json:"publicOpen,omitempty"`
 }
 
 // Passkey is the document's schema.
@@ -330,7 +473,50 @@ type TokenView struct {
 	ExpiresAt   *string           `json:"expiresAt"`
 }
 
-// RegisterTokenState: OPEN: one person can register with it. The other states are final.
+// RegisterTokenPurpose: INVITATION: it registers one new user. DEVICE: it connects one device
+// of a user who exists, and registers nobody.
+type RegisterTokenPurpose struct{ isRegisterTokenPurpose string }
+
+// The values of RegisterTokenPurpose. There are no others: the zero RegisterTokenPurpose is no value, and is not written.
+var (
+	RegisterTokenPurposeInvitation = RegisterTokenPurpose{"INVITATION"}
+	RegisterTokenPurposeDevice     = RegisterTokenPurpose{"DEVICE"}
+)
+
+// ParseRegisterTokenPurpose is the RegisterTokenPurpose that s names, or an *apicall.EnumError.
+func ParseRegisterTokenPurpose(s string) (RegisterTokenPurpose, error) {
+	switch s {
+	case "INVITATION":
+		return RegisterTokenPurposeInvitation, nil
+	case "DEVICE":
+		return RegisterTokenPurposeDevice, nil
+	}
+	return RegisterTokenPurpose{}, &apicall.EnumError{Enum: "RegisterTokenPurpose", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero RegisterTokenPurpose.
+func (e RegisterTokenPurpose) String() string { return e.isRegisterTokenPurpose }
+
+// IsZero reports whether e is no value.
+func (e RegisterTokenPurpose) IsZero() bool { return e == RegisterTokenPurpose{} }
+
+// MarshalText refuses the zero RegisterTokenPurpose.
+func (e RegisterTokenPurpose) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "RegisterTokenPurpose"}
+	}
+	return []byte(e.isRegisterTokenPurpose), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *RegisterTokenPurpose) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseRegisterTokenPurpose(string(text))
+	return err
+}
+
+// RegisterTokenState: OPEN: one person can register with it, or a DEVICE token can be used.
+// The other states are final. A DEVICE token is never USED: it is EXPIRED 15 minutes after
+// its device joined.
 type RegisterTokenState struct{ isRegisterTokenState string }
 
 // The values of RegisterTokenState. There are no others: the zero RegisterTokenState is no value, and is not written.
@@ -877,6 +1063,143 @@ func DeletePasskey500(body OAuthError) DeletePasskeyAnswer {
 	return DeletePasskeyAnswer{apicall.JSON(500, body)}
 }
 
+// OpListDeviceTokens is the operation listDeviceTokens.
+var OpListDeviceTokens = apicall.Operation{ID: "listDeviceTokens", Pattern: "GET /idp/api/device-tokens"}
+
+// ListDeviceTokensCall is a call of listDeviceTokens.
+type ListDeviceTokensCall struct{ isListDeviceTokensCall apicall.Call }
+
+// ListDeviceTokensAnswer is an answer of listDeviceTokens. Only the functions below make one.
+type ListDeviceTokensAnswer struct{ isListDeviceTokensAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ListDeviceTokensAnswer) With(name, value string) ListDeviceTokensAnswer {
+	return ListDeviceTokensAnswer{a.isListDeviceTokensAnswer.With(name, value)}
+}
+
+// ListDeviceTokens200 answers 200. OK
+func ListDeviceTokens200(body []Invitation) ListDeviceTokensAnswer {
+	return ListDeviceTokensAnswer{apicall.JSON(200, body)}
+}
+
+// ListDeviceTokens401 answers 401. No credentials, or invalid ones.
+func ListDeviceTokens401() ListDeviceTokensAnswer { return ListDeviceTokensAnswer{apicall.Empty(401)} }
+
+// ListDeviceTokens403 answers 403. Not a person. Every service client and commissioned token
+// is refused.
+func ListDeviceTokens403() ListDeviceTokensAnswer { return ListDeviceTokensAnswer{apicall.Empty(403)} }
+
+// ListDeviceTokens500 answers 500. The idp could not answer
+func ListDeviceTokens500(body OAuthError) ListDeviceTokensAnswer {
+	return ListDeviceTokensAnswer{apicall.JSON(500, body)}
+}
+
+// OpMintDeviceToken is the operation mintDeviceToken.
+var OpMintDeviceToken = apicall.Operation{ID: "mintDeviceToken", Pattern: "POST /idp/api/device-tokens"}
+
+// MintDeviceTokenCall is a call of mintDeviceToken.
+type MintDeviceTokenCall struct{ isMintDeviceTokenCall apicall.Call }
+
+// Body is the call's body, of at most limit bytes.
+func (c MintDeviceTokenCall) Body(limit int64) (*MintDeviceRequest, error) {
+	return apicall.OptionalBody[MintDeviceRequest](c.isMintDeviceTokenCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c MintDeviceTokenCall) ContentType() string { return c.isMintDeviceTokenCall.ContentType() }
+
+// MintDeviceTokenAnswer is an answer of mintDeviceToken. Only the functions below make one.
+type MintDeviceTokenAnswer struct{ isMintDeviceTokenAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a MintDeviceTokenAnswer) With(name, value string) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{a.isMintDeviceTokenAnswer.With(name, value)}
+}
+
+// MintDeviceToken201 answers 201. Created
+func MintDeviceToken201(body DeviceToken) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(201, body)}
+}
+
+// MintDeviceToken400 answers 400. The ttl is no duration from 1m to 168h, userId is no id, a
+// service client names no user, or the body is no JSON
+func MintDeviceToken400(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(400, body)}
+}
+
+// MintDeviceToken401 answers 401. No credentials, or invalid ones.
+func MintDeviceToken401() MintDeviceTokenAnswer { return MintDeviceTokenAnswer{apicall.Empty(401)} }
+
+// MintDeviceToken403 answers 403. A person without qits:admin who names somebody else, a
+// service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a
+// commissioned token
+func MintDeviceToken403(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(403, body)}
+}
+
+// MintDeviceToken404 answers 404. No user with this id
+func MintDeviceToken404(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(404, body)}
+}
+
+// MintDeviceToken500 answers 500. The idp could not answer
+func MintDeviceToken500(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(500, body)}
+}
+
+// MintDeviceToken503 answers 503. No token that connects a device can be made now
+func MintDeviceToken503(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(503, body)}
+}
+
+// OpRevokeDeviceToken is the operation revokeDeviceToken.
+var OpRevokeDeviceToken = apicall.Operation{ID: "revokeDeviceToken", Pattern: "DELETE /idp/api/device-tokens/{id}"}
+
+// RevokeDeviceTokenCall is a call of revokeDeviceToken.
+type RevokeDeviceTokenCall struct{ isRevokeDeviceTokenCall apicall.Call }
+
+// ID is the path parameter id.
+func (c RevokeDeviceTokenCall) ID() UUID { return c.isRevokeDeviceTokenCall.Text("path", "id") }
+
+// RevokeDeviceTokenAnswer is an answer of revokeDeviceToken. Only the functions below make one.
+type RevokeDeviceTokenAnswer struct{ isRevokeDeviceTokenAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a RevokeDeviceTokenAnswer) With(name, value string) RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{a.isRevokeDeviceTokenAnswer.With(name, value)}
+}
+
+// RevokeDeviceToken204 answers 204. No Content
+func RevokeDeviceToken204() RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.Empty(204)}
+}
+
+// RevokeDeviceToken401 answers 401. No credentials, or invalid ones.
+func RevokeDeviceToken401() RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.Empty(401)}
+}
+
+// RevokeDeviceToken403 answers 403. Not a person. Every service client and commissioned token
+// is refused.
+func RevokeDeviceToken403() RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.Empty(403)}
+}
+
+// RevokeDeviceToken404 answers 404. The caller has no DEVICE token with this id
+func RevokeDeviceToken404(body OAuthError) RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.JSON(404, body)}
+}
+
+// RevokeDeviceToken409 answers 409. The token is expired or revoked already
+func RevokeDeviceToken409(body OAuthError) RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.JSON(409, body)}
+}
+
+// RevokeDeviceToken500 answers 500. The idp could not answer
+func RevokeDeviceToken500(body OAuthError) RevokeDeviceTokenAnswer {
+	return RevokeDeviceTokenAnswer{apicall.JSON(500, body)}
+}
+
 // OpListRegisterTokens is the operation listRegisterTokens.
 var OpListRegisterTokens = apicall.Operation{ID: "listRegisterTokens", Pattern: "GET /idp/api/register-tokens"}
 
@@ -939,8 +1262,8 @@ func MintRegisterToken201(body MintResponse) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(201, body)}
 }
 
-// MintRegisterToken400 answers 400. The ttl is no duration from 1m to 168h, or the body is no
-// JSON
+// MintRegisterToken400 answers 400. The ttl is no duration from 1m to 168h, qits-onboarding
+// asks for connect, or the body is no JSON
 func MintRegisterToken400(body OAuthError) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(400, body)}
 }
@@ -961,6 +1284,11 @@ func MintRegisterToken403() MintRegisterTokenAnswer {
 // MintRegisterToken500 answers 500. The idp could not answer
 func MintRegisterToken500(body OAuthError) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(500, body)}
+}
+
+// MintRegisterToken503 answers 503. No token that connects a device can be made now
+func MintRegisterToken503(body OAuthError) MintRegisterTokenAnswer {
+	return MintRegisterTokenAnswer{apicall.JSON(503, body)}
 }
 
 // OpGetRegisterToken is the operation getRegisterToken.
@@ -1955,6 +2283,9 @@ func RevokeWorkstation500(body OAuthError) RevokeWorkstationAnswer {
 // OpAuthorize is the operation authorize.
 var OpAuthorize = apicall.Operation{ID: "authorize", Pattern: "GET /idp/authorize"}
 
+// OpConnectDevice is the operation connectDevice.
+var OpConnectDevice = apicall.Operation{ID: "connectDevice", Pattern: "POST /idp/join/redeem"}
+
 // OpGetJwks is the operation getJwks.
 var OpGetJwks = apicall.Operation{ID: "getJwks", Pattern: "GET /idp/jwks"}
 
@@ -2163,6 +2494,36 @@ func RegisterIdpPasskeysController(mux apicall.Mux, h IdpPasskeysControllerEndpo
 	mux.Handle(OpDeletePasskey.Pattern, gate(OpDeletePasskey, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.DeletePasskey(ctx, DeletePasskeyCall{c})
 		return a.isDeletePasskeyAnswer, err
+	}, options...)))
+}
+
+// IdpDeviceTokensControllerEndpoints are the operations of the tag Idp Device Tokens Controller.
+type IdpDeviceTokensControllerEndpoints interface {
+	// ListDeviceTokens answers GET /idp/api/device-tokens.
+	// List Devices
+	ListDeviceTokens(ctx context.Context, call ListDeviceTokensCall) (ListDeviceTokensAnswer, error)
+	// MintDeviceToken answers POST /idp/api/device-tokens.
+	// Mint
+	MintDeviceToken(ctx context.Context, call MintDeviceTokenCall) (MintDeviceTokenAnswer, error)
+	// RevokeDeviceToken answers DELETE /idp/api/device-tokens/{id}.
+	// Revoke
+	RevokeDeviceToken(ctx context.Context, call RevokeDeviceTokenCall) (RevokeDeviceTokenAnswer, error)
+}
+
+// RegisterIdpDeviceTokensController registers them on mux, each behind gate. fail is the body of a 500.
+// options, one at most, say how calls are read and answers written.
+func RegisterIdpDeviceTokensController(mux apicall.Mux, h IdpDeviceTokensControllerEndpoints, gate apicall.Gate, fail apicall.Failure, options ...apicall.Options) {
+	mux.Handle(OpListDeviceTokens.Pattern, gate(OpListDeviceTokens, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ListDeviceTokens(ctx, ListDeviceTokensCall{c})
+		return a.isListDeviceTokensAnswer, err
+	}, options...)))
+	mux.Handle(OpMintDeviceToken.Pattern, gate(OpMintDeviceToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.MintDeviceToken(ctx, MintDeviceTokenCall{c})
+		return a.isMintDeviceTokenAnswer, err
+	}, options...)))
+	mux.Handle(OpRevokeDeviceToken.Pattern, gate(OpRevokeDeviceToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.RevokeDeviceToken(ctx, RevokeDeviceTokenCall{c})
+		return a.isRevokeDeviceTokenAnswer, err
 	}, options...)))
 }
 
@@ -2381,6 +2742,20 @@ func RegisterIdpUsersController(mux apicall.Mux, h IdpUsersControllerEndpoints, 
 		a, err := h.DeleteUser(ctx, DeleteUserCall{c})
 		return a.isDeleteUserAnswer, err
 	}, options...)))
+}
+
+// IdpJoinControllerEndpoints are the operations of the tag Idp Join Controller.
+type IdpJoinControllerEndpoints interface {
+	// ConnectDevice answers POST /idp/join/redeem.
+	// Connect
+	// It is raw: the handler that also answers it on the public host, which is no part of this service's private routes
+	ConnectDevice(w http.ResponseWriter, r *http.Request)
+}
+
+// RegisterIdpJoinController registers them on mux, each behind gate. fail is the body of a 500.
+// options, one at most, say how calls are read and answers written.
+func RegisterIdpJoinController(mux apicall.Mux, h IdpJoinControllerEndpoints, gate apicall.Gate, fail apicall.Failure, options ...apicall.Options) {
+	mux.Handle(OpConnectDevice.Pattern, gate(OpConnectDevice, http.HandlerFunc(h.ConnectDevice)))
 }
 
 // IdpTokenControllerEndpoints are the operations of the tag Idp Token Controller.

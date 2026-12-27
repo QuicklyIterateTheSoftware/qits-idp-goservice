@@ -15,6 +15,7 @@ import (
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
+	"qits.wohlben.eu/qits-idp-goservice/internal/downloadkeys"
 	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-integrations-golib/db"
 )
@@ -116,6 +117,7 @@ type Invitation struct {
 	RevokedAt       *time.Time
 	RevokedBy       *string
 	RevokedByName   *string
+	JoinRecord
 }
 
 // registerTokenState is derived, never stored.
@@ -356,6 +358,14 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	if _, err := q.DeleteUser(ctx, pgUID); err != nil {
 		return err
 	}
+	// Last: a token minted for the user meanwhile held the deletion up, and is seen now.
+	if err := q.RevokeDeviceTokensOfUser(ctx, store.RevokeDeviceTokensOfUserParams{
+		UserID:    pgUID,
+		RevokedBy: &by,
+		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+	}); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
@@ -490,10 +500,11 @@ func toPasskeyRecord(r store.IdpWebauthnCredential) PasskeyRecord {
 // RegisterTokens manages invite/register tokens.
 type RegisterTokens struct {
 	pool *db.Pool
+	keys *downloadkeys.Store // signs the keys of the tokens that connect a device
 }
 
 func NewRegisterTokens(pool *db.Pool) *RegisterTokens {
-	return &RegisterTokens{pool: pool}
+	return &RegisterTokens{pool: pool, keys: downloadkeys.NewStore(pool)}
 }
 
 // Mint mints a token that ends after ttl.
@@ -572,6 +583,10 @@ func (r *RegisterTokens) List(ctx context.Context) ([]Invitation, error) {
 			RevokedAt:           optionalInstant(row.RevokedAt),
 			RevokedBy:           row.RevokedBy,
 			RevokedByName:       row.RevokedBy,
+			JoinRecord: JoinRecord{
+				Purpose: purposeOf(row.Purpose), UserID: fromPGUUID(row.UserID), Username: row.UserUsername,
+				DeviceName: row.DeviceName, JoinedAt: optionalInstant(row.JoinedAt),
+			},
 		}
 		if row.MintedByUsername != nil {
 			inv.MintedByName = *row.MintedByUsername
