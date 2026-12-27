@@ -116,7 +116,7 @@ func TestWhoeverHasOnlySSHGetsBackIn(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
-	for _, want := range []string{"makes a new account, an admin", "ssh -D 1080", "--proxy-server=socks5://127.0.0.1:1080", "no public address"} {
+	for _, want := range []string{"makes a new account, an admin", "ssh -D 1080", `--user-data-dir="$HOME/qits-connect" --proxy-server=socks5://127.0.0.1:1080`, "An earlier one stays good until its own end", "no public address"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output does not say %q:\n%s", want, out)
 		}

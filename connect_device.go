@@ -9,17 +9,12 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"time"
 
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-integrations-golib/db"
 )
-
-// connectDeviceTTL is short: whoever runs the command is about to use the link, and nothing of it may
-// stay behind.
-const connectDeviceTTL = time.Hour
 
 const commandUsage = `usage: qits-idp-goservice                                      run the service
        qits-idp-goservice connect-device                       a link for a device and a new account, an admin
@@ -72,7 +67,7 @@ func connectDevice(ctx context.Context, username string, stdout, stderr io.Write
 	var mint domain.ConnectingMint
 	what := "It connects one device and then makes a new account, an admin."
 	if username == "" {
-		mint, err = tokens.MintConnecting(ctx, domain.MintedOnServer, connectDeviceTTL)
+		mint, err = tokens.MintConnecting(ctx, domain.MintedOnServer, domain.MintedOnServerTTL)
 	} else {
 		what = "It connects one device of " + username + ", who then signs in as before."
 		users := domain.NewUsers(pool, nil, slog.New(slog.DiscardHandler))
@@ -83,7 +78,7 @@ func connectDevice(ctx context.Context, username string, stdout, stderr io.Write
 		if !found {
 			return noSuchUser(ctx, users, username)
 		}
-		mint, err = tokens.MintDevice(ctx, domain.MintedOnServer, connectDeviceTTL, account.UserID)
+		mint, err = tokens.MintDevice(ctx, domain.MintedOnServer, domain.MintedOnServerTTL, account.UserID)
 	}
 	if err != nil {
 		return err
@@ -91,7 +86,7 @@ func connectDevice(ctx context.Context, username string, stdout, stderr io.Write
 
 	door := &connect.Door{PublicOrigin: cfg.PublicOrigin, Roots: roots, Log: slog.New(slog.DiscardHandler)}
 	private := cfg.CanonicalOrigin() + connect.PrivatePage + "#t=" + mint.Token
-	fmt.Fprintf(stdout, "\nA link, good for one device until %s UTC.\n%s\n", mint.ExpiresAt.UTC().Format("15:04"), what)
+	fmt.Fprintf(stdout, "\nA link, good for one device until %s UTC.\n%s\nRun again, the command makes another link. An earlier one stays good until its own end.\n", mint.ExpiresAt.UTC().Format("15:04"), what)
 	if public := door.PublicLink(mint.Key, mint.Token); public != "" {
 		fmt.Fprintln(stderr, "Waiting until the public address answers, 45 seconds at most ...")
 		if door.AwaitOther(ctx, mint.Key) {
@@ -102,11 +97,13 @@ func connectDevice(ctx context.Context, username string, stdout, stderr io.Write
 	} else {
 		fmt.Fprint(stdout, "\nThis platform has no public address. Use the private page:\n")
 	}
+	// The profile is below $HOME, since a passkey made in that browser is kept there and /tmp is not.
 	fmt.Fprintf(stdout, `
   On a computer that is connected with "ssh -D 1080" to this server, while that connection is open:
 
-  google-chrome --user-data-dir=/tmp/qits-connect --proxy-server=socks5://127.0.0.1:1080 '%s'
+  google-chrome --user-data-dir="$HOME/qits-connect" --proxy-server=socks5://127.0.0.1:1080 '%s'
 
+  A passkey made there stays in ~/qits-connect: keep that folder.
   Any other browser: SOCKS v5 proxy 127.0.0.1, port 1080, with DNS through the proxy.
   To connect a phone, scan the code on that page with its WireGuard app.
 

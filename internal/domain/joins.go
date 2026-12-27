@@ -276,6 +276,10 @@ func (r *RegisterTokens) Swept(ctx context.Context, token uuid.UUID) error {
 // command (qits-5482). It is neither a client's id nor user:<id>, and the list shows it as it is.
 const MintedOnServer = "the server"
 
+// MintedOnServerTTL is how long such a token is good. It is short: whoever makes one is about to use it,
+// and nothing of it may stay behind.
+const MintedOnServerTTL = time.Hour
+
 // MadeOnServer are the tokens made on the server since then, oldest first.
 func (r *RegisterTokens) MadeOnServer(ctx context.Context, since time.Time) ([]ServerToken, error) {
 	rows, err := store.New(r.pool).MadeOnServer(ctx, store.MadeOnServerParams{MintedBy: MintedOnServer, CreatedAt: pgtype.Timestamptz{Time: since, Valid: true}})

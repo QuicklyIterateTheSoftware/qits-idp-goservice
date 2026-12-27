@@ -39,10 +39,11 @@ func (w *ServerWatch) Run(ctx context.Context) {
 	}
 }
 
-// Look is one round. The first goes back a minute: a token may be older than this task by a moment.
+// Look is one round. It goes back as far as such a token can live before this task began: one may have
+// been made while no task ran.
 func (w *ServerWatch) Look(ctx context.Context) {
 	if w.since.IsZero() {
-		w.since, w.said = time.Now().Add(-time.Minute), map[uuid.UUID]bool{}
+		w.since, w.said = time.Now().Add(-domain.MintedOnServerTTL), map[uuid.UUID]bool{}
 	}
 	reading, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()

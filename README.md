@@ -112,11 +112,12 @@ It prints a link, good for one hour and one device. Open it on the new device. T
 
 - **You can still sign in**, with a password or a passkey that is not lost: put `--user <username>` after `connect-device`. The link then connects a device of yours, and makes no account.
 - **Your sign-in is lost too:** nobody can reset one. Make the new account, and delete the old one on the Users page. That also disconnects its devices.
-- **The public address does not answer:** the output has a second link, to the idp's private page, and the command that opens it in a browser through this SSH connection (`-D 1080`). This needs the server itself to be in the private network, which a server of the platform is.
+- **The public address does not answer:** the output has a second link, to the idp's private page, and the command that opens it in a browser through this SSH connection (`-D 1080`). That browser keeps its profile, and a passkey made in it, in `~/qits-connect`: do not delete it. This needs the server itself to be in the private network, which a server of the platform is.
 - **Another platform:** `node.<QITS_DOMAIN>` is its server, and the service is `<QITS_ENVIRONMENT>-qits-idp-goservice`. The report of qits-bootstrap prints the line filled in.
-- **To take the link back,** revoke it in the list of the invitations, or let it end.
+- **To take the link back,** revoke it in the list of the invitations, or let it end. Running the command again makes another link; the earlier one stays good until its own end.
+- **Another user than `root`** works too, if they are allowed to use docker on the server.
 
-`connect-device` writes one register token into the idp's database by the idp's own code and ends. It needs no service client and leaves no secret behind. It opens nothing new either: whoever can run it in the container has the password of that database. The list of the invitations has `the server` as its maker, and each running task writes a WARN, `a register token was made on the server`, within 15 seconds. The service opens the public path for it as for every other token, so the command waits up to 45 seconds until the page answers.
+`connect-device` writes one register token into the idp's database by the idp's own code and ends. It needs no service client and leaves no secret behind. It opens nothing new either: whoever can run it in the container has the password of that database. The list of the invitations has `the server` as its maker, and each running task writes a WARN, `a register token was made on the server`, within 15 seconds, or when it starts, if none ran then. The service opens the public path for it as for every other token, so the command waits up to 45 seconds until the page answers.
 
 ## Connecting a device with a register token
 
