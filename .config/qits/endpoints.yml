@@ -1,0 +1,13 @@
+# What of this application is public on https://<project>.public.<domain>/, the public ingress
+# (qits-5479). qits-deployments reads it at the release tag. A person approves it.
+#
+# The page on which a device joins with a register token, and its redeem: nothing else of the idp. The
+# service opens the path only while such a token is open (internal/connect/door.go), so it is down most
+# of the time, on purpose: `on_demand`. Every request needs the download key in the token, and this
+# application is the issuer of those keys. README, "Connecting a device with a register token".
+version: 1
+issuer: true
+endpoints:
+  - https: /connect
+    access: key
+    on_demand: true
