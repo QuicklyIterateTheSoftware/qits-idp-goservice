@@ -578,6 +578,25 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			}
 			return stateResult{params: map[string]string{"token": mint.Token}, uniqueTokens: []string{mint.Token}}
 		},
+		"an open invitation whose device joined": func(_ map[string]any) stateResult {
+			mint, err := s.env.RegisterTokens.MintConnecting(s.ctx(), stateCaller, domain.RegisterTokenTTL)
+			if err != nil {
+				s.t.Fatalf("mint invitation: %v", err)
+			}
+			const key = "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+			bound, err := s.env.RegisterTokens.BindDevice(s.ctx(), mint.Token, key, "phone")
+			if err == nil {
+				err = s.env.RegisterTokens.MarkJoined(s.ctx(), bound.ID, key)
+			}
+			if err != nil {
+				s.t.Fatalf("join: %v", err)
+			}
+			h := randHex4()
+			return stateResult{
+				params:       map[string]string{"token": mint.Token, "username": "contract-" + h},
+				uniqueTokens: []string{mint.Token, h},
+			}
+		},
 		"no user with the given name": func(_ map[string]any) stateResult {
 			adm := s.adminBearer()
 			return stateResult{params: cloneWith(adm.params, "username", "contract-unknown-user"), uniqueTokens: adm.uniqueTokens}

@@ -3643,6 +3643,62 @@
           }
         }
       ]
+    },
+    {
+      "name": "an open invitation whose device joined",
+      "slug": "an-open-invitation-whose-device-joined",
+      "params": {
+        "token": "opaque",
+        "username": "contract-00000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRegisterDevice",
+          "method": "POST",
+          "path": "/idp/api/auth/register-device",
+          "contentType": "application/json",
+          "body": {
+            "token": "{token}"
+          },
+          "status": 200,
+          "file": "an-open-invitation-whose-device-joined/getRegisterDevice.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.joinedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "register",
+          "method": "POST",
+          "path": "/idp/api/auth/register",
+          "contentType": "application/json",
+          "body": {
+            "username": "{username}",
+            "token": "{token}",
+            "keepDevice": true
+          },
+          "status": 200,
+          "file": "an-open-invitation-whose-device-joined/register.json",
+          "frozen": {
+            "ids": [
+              "$.userId"
+            ],
+            "instants": [
+              "$.expiresAt"
+            ],
+            "strings": [
+              "$.username",
+              "$.password"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
     }
   ]
 }
