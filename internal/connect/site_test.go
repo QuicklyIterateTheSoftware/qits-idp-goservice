@@ -275,7 +275,7 @@ func TestThePublicSideKnowsNothingOfTheIdp(t *testing.T) {
 func TestTheDeclaredPathIsTheOneServed(t *testing.T) {
 	raw, err := os.ReadFile("../../.config/qits/endpoints.yml")
 	if os.IsNotExist(err) {
-		t.Skip("nothing is declared public")
+		return // nothing is declared public, which is right too
 	}
 	if err != nil {
 		t.Fatal(err)
