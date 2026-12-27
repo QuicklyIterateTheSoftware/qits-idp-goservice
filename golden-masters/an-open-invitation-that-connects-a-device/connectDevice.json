@@ -1,0 +1,22 @@
+{
+  "connection": {
+    "network": "qits-private",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "address": "10.9.0.7",
+    "addressRange": "10.9.0.0/24",
+    "dns": "10.9.0.1",
+    "domain": "example.test",
+    "mtu": 1420,
+    "server": {
+      "publicKey": "AAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=",
+      "endpoint": "192.0.2.1:51820",
+      "allowedIps": [
+        "10.9.0.1/32"
+      ]
+    }
+  },
+  "next": {
+    "step": "register",
+    "url": "opaque"
+  }
+}

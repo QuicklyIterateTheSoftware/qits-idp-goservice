@@ -177,6 +177,16 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpDownloadSigningKey",
+      "table": "idp_download_signing_key",
+      "marking": "technical",
+      "reason": "One-row seed of the key that signs the download keys of the register tokens",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
       "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpRegisterToken",
       "table": "idp_register_token",
       "marking": "domain",
@@ -185,6 +195,14 @@
       "knownGap": null,
       "dtos": [],
       "operations": [
+        {
+          "operationId": "connectDevice",
+          "method": "POST",
+          "path": "/idp/join/redeem",
+          "dto": "JoinAnswer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
         {
           "operationId": "getRegisterOptions",
           "method": "POST",
@@ -202,12 +220,28 @@
           "cardinality": "single"
         },
         {
+          "operationId": "listDeviceTokens",
+          "method": "GET",
+          "path": "/idp/api/device-tokens",
+          "dto": "Invitation",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
           "operationId": "listRegisterTokens",
           "method": "GET",
           "path": "/idp/api/register-tokens",
           "dto": "Invitation",
           "kind": "schema",
           "cardinality": "list"
+        },
+        {
+          "operationId": "mintDeviceToken",
+          "method": "POST",
+          "path": "/idp/api/device-tokens",
+          "dto": "DeviceToken",
+          "kind": "schema",
+          "cardinality": "single"
         },
         {
           "operationId": "mintRegisterToken",
@@ -223,6 +257,14 @@
           "path": "/idp/api/auth/register",
           "dto": "RegisteredView",
           "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "revokeDeviceToken",
+          "method": "DELETE",
+          "path": "/idp/api/device-tokens/{id}",
+          "dto": null,
+          "kind": null,
           "cardinality": "single"
         },
         {

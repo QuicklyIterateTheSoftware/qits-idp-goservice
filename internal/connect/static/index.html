@@ -78,8 +78,7 @@ li { margin-bottom: 6px; }
       <label for="token">Token <span class="hint">it starts with qits_idp_ and is in your link already</span></label>
       <input id="token" name="token" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" required>
       <label for="name">Device name <span class="hint">lower-case letters, digits and dashes, such as pixel-8</span></label>
-      <input id="name" name="name" type="text" value="device" spellcheck="false" autocapitalize="off"
-             pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" maxlength="63" required>
+      <input id="name" name="name" type="text" value="device" spellcheck="false" autocapitalize="off" maxlength="63" required>
       <button id="join-button" type="submit">Connect</button>
       <p id="join-error" class="error" role="alert" hidden></p>
       <p id="stay" class="hint" hidden>Stay on this page: the link now belongs to it. If you close it, you need a new link.</p>
@@ -293,7 +292,9 @@ li { margin-bottom: 6px; }
         credentials: "omit", cache: "no-store"
       }).then(function (res) {
         return res.json().catch(function () { return null; }).then(function (answer) {
-          if (res.status === 201 && answer && answer.connection) {
+          if (res.status === 201 && answer && answer.connection && answer.connection.network !== "qits-private") {
+            fail("This page does not know the kind of network it got. Reload it and use a new link.");
+          } else if (res.status === 201 && answer && answer.connection) {
             joined(answer, token, name, keys.privateKey);
           } else if (res.status === 401) { // the ingress: the key in the link has ended
             fail("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");

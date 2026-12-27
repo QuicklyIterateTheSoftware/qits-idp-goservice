@@ -11,6 +11,11 @@
     "createdUsername": null,
     "revokedAt": null,
     "revokedBy": null,
-    "revokedByName": null
+    "revokedByName": null,
+    "purpose": "INVITATION",
+    "userId": "00000000-0000-4000-8000-000000000002",
+    "username": null,
+    "deviceName": null,
+    "joinedAt": null
   }
 ]

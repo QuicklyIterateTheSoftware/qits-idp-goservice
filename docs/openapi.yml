@@ -1290,6 +1290,7 @@ paths:
       security:
       - SecurityScheme: []
       - Session: []
+      x-qits-any-caller: "Any person, by their own bearer or session. It lists the tokens for themself."
       responses:
         "200":
           description: OK
@@ -1373,6 +1374,7 @@ paths:
       security:
       - SecurityScheme: []
       - Session: []
+      x-qits-any-caller: "Any person, by their own bearer or session. It ends a token for themself."
       parameters:
       - name: id
         in: path

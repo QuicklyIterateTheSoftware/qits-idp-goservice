@@ -2,13 +2,16 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
+	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
@@ -195,4 +198,39 @@ func TestWithoutTheSigningKey(t *testing.T) {
 	admExpect(t, "a device token", e.do(http.MethodPost, deviceTokensDoor, "", by), http.StatusServiceUnavailable, "temporarily_unavailable")
 	authflowPasswordAccount(t, e.Env)
 	admExpect(t, "readiness", e.do(http.MethodGet, "/idp/q/health/ready", ""), http.StatusOK)
+}
+
+// People sign in as always while network-access hangs and every join waits for it.
+func TestSignInWhileNetworkAccessHangs(t *testing.T) {
+	e := admStart(t)
+	username, password, _ := authflowPasswordAccount(t, e.Env)
+	leave, inside := make(chan struct{}), make(chan struct{})
+	e.Network.Fail(func(connect.Device) error { inside <- struct{}{}; <-leave; return errors.New("no route") })
+	done := make(chan int)
+	for range 4 {
+		m, err := e.RegisterTokens.MintConnecting(t.Context(), "test", time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			res, err := http.Post(e.URL+"/idp/join/redeem", "application/json", strings.NewReader(joinBody(m.Token, joinKey)))
+			if err != nil {
+				done <- 0
+				return
+			}
+			res.Body.Close()
+			done <- res.StatusCode
+		}()
+		<-inside
+	}
+	admExpect(t, "a fifth join", e.do(http.MethodPost, "/idp/join/redeem", "{}"), http.StatusServiceUnavailable)
+	login := authflowNewBrowser(t, e.Env).do(http.MethodPost, "/idp/api/auth/login", map[string]any{"username": username, "password": password})
+	authflowExpect(t, login, http.StatusOK, "")
+	admExpect(t, "readiness", e.do(http.MethodGet, "/idp/q/health/ready", ""), http.StatusOK)
+	close(leave)
+	for range 4 {
+		if status := <-done; status != http.StatusServiceUnavailable {
+			t.Errorf("a join: %d, want 503", status)
+		}
+	}
 }

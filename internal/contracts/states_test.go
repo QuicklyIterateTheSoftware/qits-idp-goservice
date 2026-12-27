@@ -553,6 +553,31 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			id := mint.ID.String()
 			return stateResult{params: cloneWith(adm.params, "id", id), uniqueTokens: append(adm.uniqueTokens, id)}
 		},
+		// Of a user who is no admin: whoever has an account may connect their own devices.
+		"a token for a device, read by its user signed in to the CLI": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			acct := s.person(false)
+			tok, err := s.env.Tokens.ForPublicClient(s.env.Cfg.CLIClient, acct.UserID, acct.Roles)
+			if err != nil {
+				s.t.Fatalf("mint cli token: %v", err)
+			}
+			mint, err := s.env.RegisterTokens.MintDevice(s.ctx(), "user:"+acct.UserID.String(), domain.RegisterTokenTTL, acct.UserID)
+			if err != nil {
+				s.t.Fatalf("mint device token: %v", err)
+			}
+			id := mint.ID.String()
+			return stateResult{
+				params:       map[string]string{"authorization": "Bearer " + tok.AccessToken, "userId": acct.UserID.String(), "id": id},
+				uniqueTokens: []string{tok.AccessToken, id},
+			}
+		},
+		"an open invitation that connects a device": func(_ map[string]any) stateResult {
+			mint, err := s.env.RegisterTokens.MintConnecting(s.ctx(), stateCaller, domain.RegisterTokenTTL)
+			if err != nil {
+				s.t.Fatalf("mint invitation: %v", err)
+			}
+			return stateResult{params: map[string]string{"token": mint.Token}, uniqueTokens: []string{mint.Token}}
+		},
 		"no user with the given name": func(_ map[string]any) stateResult {
 			adm := s.adminBearer()
 			return stateResult{params: cloneWith(adm.params, "username", "contract-unknown-user"), uniqueTokens: adm.uniqueTokens}

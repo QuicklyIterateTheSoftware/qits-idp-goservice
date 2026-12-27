@@ -75,6 +75,654 @@
         }
       ],
       "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "enrollPeer"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: enrollPeer",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device to enroll for qits-idp behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "management": "MANUAL",
+            "name": "phone",
+            "ownerUserId": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/network-access/api/enrollments"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "edge": {
+              "dnsAddress": "100.96.0.1",
+              "domain": "wohlben.eu",
+              "listenPort": 47812,
+              "mtu": 1380,
+              "publicAddress": "46.224.171.33",
+              "publicKey": "AAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=",
+              "tunnelCidr": "100.96.0.0/24"
+            },
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "tunnelIp": "100.96.0.10"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.edge.dnsAddress": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.domain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.listenPort": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.edge.mtu": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.edge.publicAddress": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.tunnelCidr": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.peerId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.tunnelIp": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "enrollPeer"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: enrollPeer (the device was removed)",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a revoked device qits-idp enrolled behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "management": "MANUAL",
+            "name": "phone",
+            "ownerUserId": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/network-access/api/enrollments"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "error": "revoked"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 409
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "enrollPeer"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: enrollPeer (the owner has a device of that name)",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device to enroll for qits-idp whose name its owner has already",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "management": "MANUAL",
+            "name": "phone",
+            "ownerUserId": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/network-access/api/enrollments"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "error": "name-taken"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 409
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "enrollPeer"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: enrollPeer (the same device again)",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device qits-idp enrolled behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "management": "MANUAL",
+            "name": "phone",
+            "ownerUserId": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/network-access/api/enrollments"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "edge": {
+              "dnsAddress": "100.96.0.1",
+              "domain": "wohlben.eu",
+              "listenPort": 47812,
+              "mtu": 1380,
+              "publicAddress": "46.224.171.33",
+              "publicKey": "AAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=",
+              "tunnelCidr": "100.96.0.0/24"
+            },
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "tunnelIp": "100.96.0.10"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.edge.dnsAddress": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.domain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.listenPort": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.edge.mtu": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.edge.publicAddress": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.edge.tunnelCidr": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.peerId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.tunnelIp": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "getPeers"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "schedule",
+            "schedule": "the clean-up of devices whose register token ended, every 30 s"
+          }
+        }
+      },
+      "description": "the clean-up of devices whose register token ended, every 30 s: getPeers",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device qits-idp enrolled behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "query": {
+            "owner": {
+              "expression": "${ownerUserId}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "matchingRules": {
+          "query": {
+            "owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/network-access/api/peers",
+        "query": {
+          "kind": [
+            "DEVICE"
+          ],
+          "owner": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": [
+            "ACTIVE"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+            }
+          ],
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 1,
+                  "min": 1
+                }
+              ]
+            },
+            "$[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$[*].publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
+            "operationId": "revokePeer"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "schedule",
+            "schedule": "the clean-up of devices whose register token ended, every 30 s"
+          }
+        }
+      },
+      "description": "the clean-up of devices whose register token ended, every 30 s: revokePeer",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device qits-idp enrolled behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/network-access/api/peers/${peerId}/revoke",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "POST",
+        "path": "/network-access/api/peers/00000000-0000-4000-8000-000000000002/revoke"
+      },
+      "response": {
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
     }
   ],
   "metadata": {

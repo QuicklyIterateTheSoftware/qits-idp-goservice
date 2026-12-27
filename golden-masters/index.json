@@ -2706,7 +2706,8 @@
           "file": "an-open-invitation-read-by-an-admin-signed-in-to-the-cli/listRegisterTokens.json",
           "frozen": {
             "ids": [
-              "$[*].id"
+              "$[*].id",
+              "$[*].userId"
             ],
             "instants": [
               "$[*].createdAt",
@@ -3525,6 +3526,118 @@
             ],
             "strings": [
               "$.token"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a token for a device, read by its user signed in to the CLI",
+      "slug": "a-token-for-a-device-read-by-its-user-signed-in-to-the-cli",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "userId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listDeviceTokens",
+          "method": "GET",
+          "path": "/idp/api/device-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-token-for-a-device-read-by-its-user-signed-in-to-the-cli/listDeviceTokens.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].userId"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].expiresAt"
+            ],
+            "strings": [
+              "$[*].mintedBy",
+              "$[*].mintedByName",
+              "$[*].username"
+            ],
+            "listFilteredTo": "$"
+          }
+        },
+        {
+          "operationId": "mintDeviceToken",
+          "method": "POST",
+          "path": "/idp/api/device-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 201,
+          "file": "a-token-for-a-device-read-by-its-user-signed-in-to-the-cli/mintDeviceToken.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.userId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.expiresAt"
+            ],
+            "strings": [
+              "$.token",
+              "$.privateUrl"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "revokeDeviceToken",
+          "method": "DELETE",
+          "path": "/idp/api/device-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open invitation that connects a device",
+      "slug": "an-open-invitation-that-connects-a-device",
+      "params": {
+        "token": "opaque"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "connectDevice",
+          "method": "POST",
+          "path": "/idp/join/redeem",
+          "contentType": "application/json",
+          "body": {
+            "token": "{token}",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=",
+            "name": "phone"
+          },
+          "status": 201,
+          "file": "an-open-invitation-that-connects-a-device/connectDevice.json",
+          "frozen": {
+            "ids": [
+              "$.connection.id"
+            ],
+            "instants": [],
+            "strings": [
+              "$.next.url"
             ],
             "listFilteredTo": null
           }

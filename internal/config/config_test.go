@@ -11,6 +11,7 @@ import (
 // host environment can never leak into a case.
 var cfgEnvKeys = []string{
 	"QITS_ENVIRONMENT", "QITS_DOMAIN", "QITS_IDP_ENDPOINT_BASE",
+	"QITS_PUBLIC_ENDPOINT_HOST", "QITS_PUBLIC_ENDPOINT_PORT", "QITS_NETWORK_ACCESS_URL",
 	"QITS_IDP_SIGNING_KEY_BITS", "QITS_IDP_TOKEN_TTL_SECONDS", "QITS_IDP_TOKEN_INTROSPECTION_JWT_TTL_SECONDS",
 	"QITS_IDP_TOKEN_MAX_EXPIRES_IN_SECONDS", "QITS_IDP_TOKEN_EXCHANGE_TTL_SECONDS", "QITS_IDP_TOKEN_EXCHANGE_ACTORS",
 	"QITS_IDP_WORKSTATION_AUTHORIZATION_CODE_TTL", "QITS_IDP_CLI_AUTHORIZATION_CODE_TTL",
@@ -420,6 +421,19 @@ func TestParseDuration(t *testing.T) {
 	for _, in := range bad {
 		if d, err := ParseDuration(in); err == nil {
 			t.Errorf("ParseDuration(%q) = %v, want error", in, d)
+		}
+	}
+}
+
+func TestThePublicOrigin(t *testing.T) {
+	for _, c := range []struct{ host, port, want string }{
+		{"", "", ""}, {"", "8443", ""}, {"p.example.test", "443", "https://p.example.test"}, {"p.example.test", "8443", "https://p.example.test:8443"},
+	} {
+		t.Setenv("QITS_PUBLIC_ENDPOINT_HOST", c.host)
+		t.Setenv("QITS_PUBLIC_ENDPOINT_PORT", c.port)
+		cfg, err := Load()
+		if err != nil || cfg.PublicOrigin != c.want {
+			t.Errorf("%s:%s is %q, want %q (%v)", c.host, c.port, cfg.PublicOrigin, c.want, err)
 		}
 	}
 }

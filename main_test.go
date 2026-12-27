@@ -35,7 +35,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/pgtest"
 )
 
@@ -60,6 +62,7 @@ var bootEnvKeys = []string{
 	"QITS_TLS_CERT_FILE", "QITS_TLS_KEY_FILE", "QITS_RESOURCE_CERTIFICATE_SERIAL",
 	"QITS_CERTIFICATES_CLIENT_URL", "QITS_CERTIFICATES_CLIENT_ALLOWED_HOSTS", "QITS_TRUST_ANCHORS",
 	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_IDP_CLIENTS", "QITS_IDP_SEED_CLIENT_ID",
+	"QITS_PUBLIC_ENDPOINT_HOST", "QITS_PUBLIC_ENDPOINT_PORT", "QITS_NETWORK_ACCESS_URL",
 }
 
 // bootEnv clears every variable run reads, points the database at a fresh
@@ -301,6 +304,34 @@ func TestBootRunServesTheAnonymousSurfaceAndStopsCleanly(t *testing.T) {
 		c.Close()
 		t.Errorf("%s still accepts connections after shutdown", addr)
 	}
+}
+
+// The door is only an addition: with a token open and the public ingress away, the service starts, is
+// ready and stops as always.
+func TestBootWithThePublicIngressAway(t *testing.T) {
+	bootEnv(t)
+	t.Setenv("QITS_PUBLIC_ENDPOINT_HOST", "nobody.invalid")
+	t.Setenv("QITS_PUBLIC_ENDPOINT_PORT", "8443")
+	t.Setenv("QITS_NETWORK_ACCESS_URL", "http://"+bootClosedPort(t))
+	s := bootStart(t, bootLoadConfig(t))
+	pool, err := pgxpool.New(t.Context(), strings.Replace(os.Getenv("QITS_RESOURCE_DB_URL"), "currentSchema", "search_path", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := domain.NewRegisterTokens(&db.Pool{Pool: pool}).MintConnecting(t.Context(), "test", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	s.stop(t)
+	s = bootStart(t, bootLoadConfig(t)) // it looks at once
+	if status, _, body := bootGet(t, http.DefaultClient, s.url("/idp/join/"), nil); status != 200 || !strings.Contains(body, `"downloads":"https://nobody.invalid:8443"`) {
+		t.Errorf("the page: %d", status)
+	}
+	bootWaitFor(t, "the door to try", func() bool { return strings.Contains(s.logs.String(), "opening the public path") })
+	if status, _, body := bootGet(t, http.DefaultClient, s.url("/idp/q/health/ready"), nil); status != 200 {
+		t.Errorf("readiness: %d %s", status, body)
+	}
+	s.stop(t)
 }
 
 func TestBootRefusesToStart(t *testing.T) {

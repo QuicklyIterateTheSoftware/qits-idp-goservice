@@ -6,7 +6,7 @@ Go implementation of the qits platform identity provider (`qits-idp`), replacing
 
 - OIDC discovery (`GET /idp/.well-known/openid-configuration`), JWKS (`GET /idp/jwks`), RS256 signing keys, `/idp/authorize` (PKCE S256 for the public clients below), and `/idp/token` (`client_credentials`, `authorization_code`, rotating `refresh_token`, RFC 8693 `token-exchange`).
 - Service clients (`/idp/api/service-clients`), commissioned clients (`/idp/api/clients`), opaque `qits_tok_*` commissioned tokens (`/idp/api/tokens`, `/idp/api/tokens/introspect`), session introspection (`/idp/api/sessions/introspect`), and unclaimed service client GC (`/idp/api/gc/service-clients`).
-- User accounts (`/idp/api/users`, `/idp/api/user-subjects`, `UserDeleted` eventstream publish, kept for good), invite/register tokens (`/idp/api/register-tokens`), passwords (`bcrypt:$2a$10$...`), WebAuthn passkeys (X.509 SPKI DER + COSE alg ID), opaque `qits-session` cookies (scoped to `qits.<domain>`), remembered devices (`__Host-qits-device`), and workstation refresh-token families.
+- User accounts (`/idp/api/users`, `/idp/api/user-subjects`, `UserDeleted` eventstream publish, kept for good), invite/register tokens (`/idp/api/register-tokens`), which can also connect a device to the private network, passwords (`bcrypt:$2a$10$...`), WebAuthn passkeys (X.509 SPKI DER + COSE alg ID), opaque `qits-session` cookies (scoped to `qits.<domain>`), remembered devices (`__Host-qits-device`), and workstation refresh-token families.
 - Serves `qits-idp-frontend` at `/idp/` with strict protocol-prefix isolation and `StaticCacheControl` headers.
 - Direct ingress TLS on `:443` with in-memory certificate reload (`tlscert.Holder`), plain HTTP on `:8080`, and `AnonymousSurfaceReadiness` on `/idp/q/health/ready`.
 
@@ -81,7 +81,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /idp/api/register-tokens` | an admin, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours |
+| `POST /idp/api/register-tokens` | an admin, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours. `"connect":true` makes one that also connects a device, see below |
 | `GET /idp/api/register-tokens` | an admin, no service client | every token ever minted, newest first |
 | `DELETE /idp/api/register-tokens/{id}` | as the list | takes back an open one; 409 when it is not open any more |
 | `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}`, for qits-onboarding |
@@ -99,6 +99,43 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 qits-onboarding mints with its own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403.
 
 The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
+
+## Connecting a device with a register token
+
+A register token of its own form (qits-5479) also connects one device to the private network: `qits_idp_<download key>~<secret>`. The package is `internal/connect`.
+
+| Purpose | Made by | Connects | Registers | Ends |
+| --- | --- | --- | --- | --- |
+| `INVITATION`, with `"connect":true` | an admin; a client of `QITS_IDP_REGISTER_TOKEN_MINTERS` | one device of the person who registers with it later: their id is reserved in it | yes | when used, revoked or expired |
+| `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin or such a client for any user | one device of that user | no | 15 minutes after the join, or when revoked or expired |
+
+- A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
+- A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.
+- The mint answers `privateUrl`, and with a public host `publicUrl` and `publicOpen`. It waits up to 15 s until the public page answers. If it does not, show the private link.
+- The person opens the link. The page makes a WireGuard key pair, sends the public key, shows the config and sends the person on to register or to sign in. The private key never leaves the page.
+
+**The join** is `POST /connect/redeem` on the public host and `POST /idp/join/redeem` on the private one, with `{token, publicKey, name}`. It answers 201 with `connection` and `next`.
+
+- The token belongs to the first device that asks. The same device gets the same answer until the token ends, so it keeps its key pair over a repeat. Another device gets 409 `used-by-another-device`.
+- `name-taken` and `revoked` are 409 too. 503 and 429 `try-again`: the token is still good.
+- Everything that is wrong with a token is one 403 `token-refused`. So is a key that is somebody else's device; the log says which.
+- Nothing of the database is held while qits-network-access is asked. The devices are behind the interface `connect.Network`, since they move to another service later (qits-5348).
+
+**The clean-up.** When a token ends and nobody registered with it, its device is disconnected, a minute later at the earliest. Each task looks every 30 s, and one that fails is tried again until it works. A device that joined for a user who exists stays.
+
+**The public side** is the page and the redeem below `/connect`, and nothing else of the idp.
+
+- The service holds a connection to the public ingress only while a token with a download key is open, and for 15 minutes after the last one, for running downloads. Each task asks the database every 15 s, so nothing has to be repaired after a crash.
+- The ingress lets a request through only with a download key. The key in a token opens the downloads of the CLI and the companion too. It is no secret and connects nobody by itself. The seed that signs the keys is in `idp_download_signing_key`.
+- `.config/qits/endpoints.yml` declares the path to the deployer, with `on_demand`. Without that file the deployer names no public host, and there is no door: devices are connected on the private network only.
+- When the database cannot be read, the door stays as it is for 5 minutes and then closes.
+- A session that is still open 7 minutes after a token was last seen open is a fault: a WARN and the gauge `qits.idp.public.door.overdue`, on which `.config/qits/observability.yml` has a rule.
+- No fault of the ingress, of qits-network-access or of the signing key touches the sign-in or the readiness.
+
+| Setting | Default | What |
+| --- | --- | --- |
+| `QITS_PUBLIC_ENDPOINT_HOST`, `QITS_PUBLIC_ENDPOINT_PORT` | set by the deployer | the public host |
+| `QITS_NETWORK_ACCESS_URL` | `https://network-access.qits.<QITS_DOMAIN>/network-access` | qits-network-access |
 
 ## Development
 

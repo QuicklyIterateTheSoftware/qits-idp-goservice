@@ -100,33 +100,49 @@ func (n *NetworkAccess) Connect(ctx context.Context, d Device) (apigen.Connectio
 }
 
 func (n *NetworkAccess) Disconnect(ctx context.Context, owner uuid.UUID, publicKey string) error {
-	status, raw, err := n.send(ctx, http.MethodGet, "/api/peers?kind=DEVICE&status=ACTIVE&owner="+owner.String(), nil)
+	peers, err := n.Peers(ctx, owner)
 	if err != nil {
 		return err
 	}
-	var peers []struct {
-		ID        string `json:"id"`
-		PublicKey string `json:"publicKey"`
-	}
-	if status != http.StatusOK {
-		return fmt.Errorf("network-access answered %d when asked for the devices of %s", status, owner)
-	}
-	if err := json.Unmarshal(raw, &peers); err != nil {
-		return fmt.Errorf("network-access's list of devices could not be read: %w", err)
-	}
 	for _, p := range peers {
-		if p.PublicKey != publicKey {
-			continue
-		}
-		status, _, err := n.send(ctx, http.MethodPost, "/api/peers/"+url.PathEscape(p.ID)+"/revoke", nil)
-		if err != nil {
-			return err
-		}
-		if status != http.StatusOK {
-			return fmt.Errorf("network-access answered %d to the revoke of device %s", status, p.ID)
+		if p.PublicKey == publicKey {
+			if err := n.Revoke(ctx, p.ID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// Peer is a device as qits-network-access lists it.
+type Peer struct {
+	ID        string `json:"id"`
+	PublicKey string `json:"publicKey"`
+}
+
+// Peers are the active devices of owner.
+func (n *NetworkAccess) Peers(ctx context.Context, owner uuid.UUID) ([]Peer, error) {
+	status, raw, err := n.send(ctx, http.MethodGet, "/api/peers?kind=DEVICE&status=ACTIVE&owner="+owner.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("network-access answered %d when asked for the devices of %s", status, owner)
+	}
+	var peers []Peer
+	if err := json.Unmarshal(raw, &peers); err != nil {
+		return nil, fmt.Errorf("network-access's list of devices could not be read: %w", err)
+	}
+	return peers, nil
+}
+
+// Revoke disconnects a device for good.
+func (n *NetworkAccess) Revoke(ctx context.Context, peerID string) error {
+	status, _, err := n.send(ctx, http.MethodPost, "/api/peers/"+url.PathEscape(peerID)+"/revoke", nil)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("network-access answered %d to the revoke of device %s", status, peerID)
+	}
+	return err
 }
 
 func (n *NetworkAccess) send(ctx context.Context, method, path string, body []byte) (int, []byte, error) {

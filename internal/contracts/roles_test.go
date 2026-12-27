@@ -23,9 +23,10 @@ func TestRoles(t *testing.T) {
 		sessionOnly = "takes only the browser session, a cookie: a bearer is refused"
 	)
 	exceptions := map[string]string{
-		"resume any token":       "takes only the device cookie: a bearer is not read",
-		"listClients qits:agent": "a commissioned client holds this role, by Basic only",
-		"listTokens qits:agent":  "a commissioned client holds this role, by Basic only",
+		"resume any token":          "takes only the device cookie: a bearer is not read",
+		"listClients qits:agent":    "a commissioned client holds this role, by Basic only",
+		"listTokens qits:agent":     "a commissioned client holds this role, by Basic only",
+		"mintDeviceToken any token": "every person may connect a device of their own; for somebody else it answers 403",
 	}
 	for _, op := range []string{
 		"introspectSession", "commissionClient", "listClients", "replaceClientGitRefs", "decommissionClient",
