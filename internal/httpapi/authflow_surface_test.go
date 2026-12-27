@@ -312,6 +312,7 @@ func TestAuthflowStaticSurface(t *testing.T) {
 		"chunk-abcdef12.js":   &fstest.MapFile{Data: []byte("3")},
 		"styles-12345678.css": &fstest.MapFile{Data: []byte("4")},
 		"media/logo.svg":      &fstest.MapFile{Data: []byte("<svg/>")},
+		"app-settings.json":   &fstest.MapFile{Data: []byte("{}")},
 	}
 	srv := httptest.NewServer(env.Handler.Build())
 	t.Cleanup(srv.Close)
@@ -324,8 +325,9 @@ func TestAuthflowStaticSurface(t *testing.T) {
 	}{
 		{"/idp/main-4RS6EA47.js", "public, immutable, max-age=86400"},
 		{"/idp/styles-12345678.css", "public, immutable, max-age=86400"},
-		{"/idp/chunk-ABCDEFGH.js", "no-cache"},
-		{"/idp/chunk-abcdef12.js", "no-cache"},
+		{"/idp/chunk-ABCDEFGH.js", "public, immutable, max-age=86400"},
+		{"/idp/chunk-abcdef12.js", "public, immutable, max-age=86400"},
+		{"/idp/app-settings.json", "no-cache"},
 		{"/idp/media/logo.svg", "no-cache"},
 		{"/idp/", "no-cache"},
 		{"/idp/account/passkeys", "no-cache"},

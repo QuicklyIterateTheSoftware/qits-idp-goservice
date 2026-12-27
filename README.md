@@ -125,7 +125,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 **The registration has to claim the device.** A stranger may have opened the link first, so a device that joined with an invitation becomes the person's only by their word.
 
 - `POST /idp/api/auth/register-device` with `{token}` answers the device's `name` and `joinedAt`, or `{}`. The register page shows them and asks "Is this your device?".
-- `keepDevice: true` in `POST /idp/api/auth/register` keeps it. `false` or nothing disconnects it by the clean-up, with a passkey as with a password. `qits users register` sends nothing: whoever registers with it connects the device again, with a `DEVICE` token and a new key pair.
+- `keepDevice: true` in `POST /idp/api/auth/register` keeps it. `false` or nothing disconnects it by the clean-up, with a passkey as with a password. `qits users register` asks too, or takes `--keep-device`; a CLI from before qits-5479 sends nothing. Whoever loses their own device this way connects it again, with a `DEVICE` token and a new key pair.
 - The release before qits-5479 never asks. While both run during a deployment, or after a rollback, a registration through the old one keeps no device either.
 
 **The clean-up.** When a token ends and no user let its device in, the device is disconnected, a minute later at the earliest. A `DEVICE` token's join lets it in, and so does `keepDevice`. Each task looks every 30 s, and one that fails is tried again until it works. A device that was connected before it asked with the token stays: the token did not bring it.
