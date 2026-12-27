@@ -72,12 +72,12 @@ func TestAnEndedInvitationRegistersNobody(t *testing.T) {
 	if err := env.RegisterTokens.Revoke(ctx, revoked.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "first", nil); err != nil {
+	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "first", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	said := map[string]bool{}
 	for name, token := range map[string]string{"expired": expired.Token, "revoked": revoked.Token, "used": used.Token, "unknown": "nope"} {
-		_, _, err := env.Registrations.WithToken(ctx, token, "somebody", nil)
+		_, _, err := env.Registrations.WithToken(ctx, token, "somebody", nil, false)
 		domWant(t, err, "invalid_credentials")
 		said[err.Error()] = true
 		err = env.RegisterTokens.CheckOpen(ctx, token)
@@ -125,7 +125,7 @@ func TestOneInvitationRegistersOnePersonOfManyAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range people {
 		wg.Go(func() {
-			_, _, errs[i] = env.Registrations.WithToken(context.Background(), mint.Token, fmt.Sprintf("racer-%d", i), nil)
+			_, _, errs[i] = env.Registrations.WithToken(context.Background(), mint.Token, fmt.Sprintf("racer-%d", i), nil, false)
 		})
 	}
 	wg.Wait()
@@ -152,7 +152,7 @@ func TestAnInvitedPersonGetsTheReservedID(t *testing.T) {
 	if reserved == domReserved(t, env, second.ID) {
 		t.Fatal("two tokens reserve the same id")
 	}
-	made, _, err := env.Registrations.WithToken(context.Background(), first.Token, "alice", nil)
+	made, _, err := env.Registrations.WithToken(context.Background(), first.Token, "alice", nil, false)
 	if err != nil || made.Account.UserID != reserved {
 		t.Fatalf("user = %s, want the reserved %s: %v", made.Account.UserID, reserved, err)
 	}
@@ -169,7 +169,7 @@ func TestARevocationAndARegistrationAtOnce(t *testing.T) {
 		mint, name := domMint(t, env), fmt.Sprintf("racer-%d", i)
 		var registered, revoked error
 		var wg sync.WaitGroup
-		wg.Go(func() { _, _, registered = env.Registrations.WithToken(ctx, mint.Token, name, nil) })
+		wg.Go(func() { _, _, registered = env.Registrations.WithToken(ctx, mint.Token, name, nil, false) })
 		wg.Go(func() {
 			time.Sleep(time.Duration(i) * 5 * time.Millisecond) // a registration takes about 60 ms
 			revoked = env.RegisterTokens.Revoke(ctx, mint.ID, "admin")
@@ -207,7 +207,7 @@ func TestATokenThatEndsWhileARegistrationWaits(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := env.Registrations.WithToken(ctx, mint.Token, "waiter", nil)
+			_, _, err := env.Registrations.WithToken(ctx, mint.Token, "waiter", nil, false)
 			done <- err
 		}()
 		for deadline := time.Now().Add(10 * time.Second); domCount(t, env, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%LockRegisterToken%' AND datname = current_database()") == 0; {
@@ -275,7 +275,7 @@ func TestTheListIsTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	made, _, err := env.Registrations.WithToken(ctx, mint.Token, "bob", nil)
+	made, _, err := env.Registrations.WithToken(ctx, mint.Token, "bob", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestTheListIsTheRecord(t *testing.T) {
 // domAdmin registers an admin and answers how the tokens they make name them.
 func domAdmin(t *testing.T, env *testkit.Env, name string) string {
 	t.Helper()
-	reg, _, err := env.Registrations.WithToken(context.Background(), domMint(t, env).Token, name, nil)
+	reg, _, err := env.Registrations.WithToken(context.Background(), domMint(t, env).Token, name, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func domRefused(t *testing.T, env *testkit.Env, what, token string) {
 	t.Helper()
 	ctx := context.Background()
 	domWant(t, env.RegisterTokens.CheckOpen(ctx, token), "invalid_credentials")
-	_, _, err := env.Registrations.WithToken(ctx, token, "back-again", nil)
+	_, _, err := env.Registrations.WithToken(ctx, token, "back-again", nil, false)
 	domWant(t, err, "invalid_credentials")
 	if n := domCount(t, env, "SELECT count(*) FROM idp_user WHERE username = 'back-again'"); n != 0 {
 		t.Errorf("%s: registered", what)
@@ -342,7 +342,7 @@ func TestTheTokensOfADeletedAdminRegisterNobody(t *testing.T) {
 		return m
 	}
 	open, used, ofBob := mint(alice), mint(alice), mint(bob)
-	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "carol", nil); err != nil {
+	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "carol", nil, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -356,7 +356,7 @@ func TestTheTokensOfADeletedAdminRegisterNobody(t *testing.T) {
 	if i := domInvitation(t, env, used.ID); i.State != apigen.RegisterTokenStateUsed {
 		t.Errorf("the used one: %+v", i)
 	}
-	if _, _, err := env.Registrations.WithToken(ctx, ofBob.Token, "dave", nil); err != nil {
+	if _, _, err := env.Registrations.WithToken(ctx, ofBob.Token, "dave", nil, false); err != nil {
 		t.Errorf("the token of another admin: %v", err)
 	}
 	// A request of theirs that was let in before the deletion may still mint.
@@ -382,7 +382,7 @@ func TestTheRecordKeepsANameTheReleaseBeforeDidNotWrite(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 	mint := domMint(t, env)
-	if _, _, err := env.Registrations.WithToken(ctx, mint.Token, "alice", nil); err != nil {
+	if _, _, err := env.Registrations.WithToken(ctx, mint.Token, "alice", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	domExec(t, env.Pool, "UPDATE idp_register_token SET created_username = NULL WHERE id = $1", mint.ID)

@@ -17,6 +17,7 @@ import (
 
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
+	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/downloadkey"
@@ -65,9 +66,19 @@ func (b *bench) user(name string) uuid.UUID {
 	return b.registers(m.Token, name)
 }
 
+// registers says nothing of a device, as the CLI does; keeps says that the device is the person's.
 func (b *bench) registers(token, name string) uuid.UUID {
 	b.t.Helper()
-	made, _, err := b.Registrations.WithToken(b.t.Context(), token, name, nil)
+	return b.register(token, name, false)
+}
+func (b *bench) keeps(token, name string) uuid.UUID {
+	b.t.Helper()
+	return b.register(token, name, true)
+}
+
+func (b *bench) register(token, name string, keep bool) uuid.UUID {
+	b.t.Helper()
+	made, _, err := b.Registrations.WithToken(b.t.Context(), token, name, nil, keep)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -143,7 +154,7 @@ func TestADeviceTokenConnectsADeviceOfItsUser(t *testing.T) {
 	b := newBench(t)
 	alice := b.user("alice")
 	m, key := b.device(alice), wgKey()
-	if _, _, err := b.Registrations.WithToken(t.Context(), m.Token, "mallory", nil); err == nil {
+	if _, _, err := b.Registrations.WithToken(t.Context(), m.Token, "mallory", nil, false); err == nil {
 		t.Error("a device token registers somebody")
 	}
 	got, err := b.join.Redeem(t.Context(), apigen.JoinRequest{Token: m.Token, PublicKey: key, Name: "pixel-8", Client: "qits-app"})
@@ -456,13 +467,128 @@ func TestARegisteredPersonKeepsTheDevice(t *testing.T) {
 	m, key := b.invitation(), wgKey()
 	b.joins(m.Token, key, "")
 	b.exec("UPDATE idp_register_token SET expires_at = clock_timestamp() + interval '1 second' WHERE id = $1", m.ID)
-	b.registers(m.Token, "alice")
+	b.keeps(m.Token, "alice")
 	b.later(time.Hour)
 	b.sweeper.Sweep(t.Context())
 	b.later(30 * 24 * time.Hour)
 	b.sweeper.Sweep(t.Context())
 	if b.Network.Devices()[0].Gone {
 		t.Fatal("the device of a registered person was disconnected")
+	}
+}
+
+// A stranger opened the link first. The person who registers with the token is told of the device, and
+// without their yes it goes.
+func TestAStrangersDeviceDoesNotBecomeThePersons(t *testing.T) {
+	b := newBench(t)
+	m, thief := b.invitation(), wgKey()
+	seen := func(token string) *domain.JoinedDevice {
+		d, err := b.RegisterTokens.JoinedDevice(t.Context(), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := seen(m.Token); d != nil {
+		t.Errorf("nobody joined, and the person is shown %+v", d)
+	}
+	b.joins(m.Token, thief, "")
+	b.joins(m.Token, wgKey(), "used-by-another-device")
+	if d := seen(m.Token); d == nil || d.Name != "pixel-8" || time.Since(d.JoinedAt).Abs() > time.Minute {
+		t.Errorf("the person is shown %+v", d)
+	}
+	alice := b.registers(m.Token, "alice")
+	b.later(2 * time.Minute)
+	b.sweeper.Sweep(t.Context())
+	b.gone(thief, 1)
+	if _, err := b.RegisterTokens.JoinedDevice(t.Context(), m.Token); err == nil {
+		t.Error("a used token still tells of its device")
+	}
+	// Her own token lets a device in without a question.
+	hers := wgKey()
+	b.joins(b.device(alice).Token, hers, "")
+	b.later(3 * time.Hour)
+	b.sweeper.Sweep(t.Context())
+	if d := b.Network.Devices(); len(d) != 2 || d[1].Gone {
+		t.Errorf("devices %+v", d)
+	}
+}
+
+// A yes counts for a device that joined, not for one that comes after it.
+func TestAYesWithoutADeviceKeepsNone(t *testing.T) {
+	b := newBench(t)
+	m, key := b.invitation(), wgKey()
+	b.Network.Fail(func(connect.Device) error { b.keeps(m.Token, "alice"); return nil })
+	b.joins(m.Token, key, "token-refused")
+	b.Network.Fail(nil)
+	b.later(2 * time.Minute)
+	b.sweeper.Sweep(t.Context())
+	b.gone(key, 1)
+}
+
+// The key was connected some other way before the token's join, which failed: the token takes nothing
+// away that it did not bring.
+func TestADeviceFromBeforeTheTokenStays(t *testing.T) {
+	b := newBench(t)
+	alice, key, late := b.user("alice"), wgKey(), wgKey()
+	b.Network.Has(connect.Device{Owner: alice, Name: "laptop", PublicKey: key}, time.Now().Add(-24*time.Hour))
+	b.Network.Fail(func(connect.Device) error { return errors.New("no route") })
+	b.joins(b.device(alice).Token, key, "try-again")
+	// This one's enrollment arrived, and its answer was lost.
+	b.joins(b.device(alice).Token, late, "try-again")
+	b.Network.Has(connect.Device{Owner: alice, Name: "phone", PublicKey: late}, time.Now())
+	b.Network.Fail(nil)
+	b.later(2 * time.Hour)
+	b.sweeper.Sweep(t.Context())
+	b.sweeper.Sweep(t.Context())
+	if d := b.Network.Devices(); d[0].Gone || !d[1].Gone {
+		t.Errorf("devices %+v, want the first connected and the second gone", d)
+	}
+	if n := b.count("SELECT count(*) FROM idp_register_token WHERE device_key IS NOT NULL AND swept_at IS NULL"); n != 0 {
+		t.Errorf("%d tokens are not settled", n)
+	}
+}
+
+func TestAUserHasFiveOpenDeviceTokens(t *testing.T) {
+	b := newBench(t)
+	alice, bob := b.user("alice"), b.user("bob")
+	mint := func() error {
+		_, err := b.RegisterTokens.MintDevice(context.Background(), "dev-client", time.Hour, alice)
+		return err
+	}
+	var made, refused atomic.Int32
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() {
+			var said *idpcrypto.OAuthError
+			switch err := mint(); {
+			case err == nil:
+				made.Add(1)
+			case errors.As(err, &said) && said.Status == 409 && strings.Contains(said.Description, "5 open device tokens"):
+				refused.Add(1)
+			default:
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if made.Load() != 5 || refused.Load() != 7 {
+		t.Errorf("%d made and %d refused at once, want 5 and 7", made.Load(), refused.Load())
+	}
+	b.device(bob) // has their own five
+	list, err := b.RegisterTokens.ListOwn(t.Context(), alice)
+	if err != nil || len(list) != 5 {
+		t.Fatal(len(list), err)
+	}
+	if err := b.RegisterTokens.Revoke(t.Context(), list[0].ID, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mint(); err != nil {
+		t.Errorf("after a revoke: %v", err)
+	}
+	b.later(2 * time.Hour)
+	if err := mint(); err != nil {
+		t.Errorf("after the others ended: %v", err)
 	}
 }
 
@@ -542,15 +668,19 @@ func TestTheTokensKeyOpensTheDownloads(t *testing.T) {
 	if n := len(ended()); n != 0 {
 		t.Errorf("%d keys ended", n)
 	}
-	// After the registration a download may go on for 15 minutes.
+	// After the registration a download may go on for 10 minutes. The key is told as ended while the
+	// door is still open: later nobody tells the ingress.
 	b.registers(m.Token, "alice")
-	b.later(14 * time.Minute)
+	b.later(9 * time.Minute)
 	if n := len(ended()); n != 0 {
-		t.Errorf("%d keys ended 14 minutes after the registration", n)
+		t.Errorf("%d keys ended 9 minutes after the registration", n)
 	}
-	b.later(2 * time.Minute)
 	if err := b.RegisterTokens.Revoke(t.Context(), still.ID, "a"); err != nil {
 		t.Fatal(err)
+	}
+	b.later(2 * time.Minute)
+	if open, err := b.RegisterTokens.DoorOpen(t.Context()); err != nil || !open {
+		t.Errorf("the door is open: %v, %v", open, err)
 	}
 	if n := len(ended()); n != 2 {
 		t.Errorf("%d keys ended, want the used and the revoked one", n)

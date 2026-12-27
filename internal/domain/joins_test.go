@@ -8,6 +8,39 @@ import (
 	"github.com/google/uuid"
 )
 
+// What nobody can use any more does not keep the public path open: a token counts as long as its maker
+// may make it.
+func TestATokenWhoseMakerLostTheRoleOpensNoDoor(t *testing.T) {
+	env := domEnv(t)
+	alice, bob := domRegister(t, env, "alice").Account.UserID, domRegister(t, env, "bob").Account.UserID
+	door := func(want bool, when string) {
+		t.Helper()
+		if open, err := env.RegisterTokens.DoorOpen(t.Context()); err != nil || open != want {
+			t.Errorf("%s: open %v, %v", when, open, err)
+		}
+	}
+	invitation, err := env.RegisterTokens.MintConnecting(t.Context(), "user:"+alice.String(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.RegisterTokens.MintDevice(t.Context(), "user:"+alice.String(), time.Hour, bob); err != nil {
+		t.Fatal(err)
+	}
+	door(true, "an admin's tokens")
+	domExec(t, env.Pool, "DELETE FROM idp_user_role WHERE user_id = $1", alice)
+	door(false, "the maker is no admin")
+	domExec(t, env.Pool, "UPDATE idp_register_token SET expires_at = now() - interval '1 minute' WHERE id = $1", invitation.ID)
+	door(false, "and the invitation has expired")
+	if _, err := env.RegisterTokens.MintDevice(t.Context(), "user:"+alice.String(), time.Hour, alice); err != nil {
+		t.Fatal(err)
+	}
+	door(true, "a device token for oneself needs no role")
+	// Whatever ended by a revoke stays for its 15 minutes, so that the ingress hears of the key.
+	domExec(t, env.Pool, "DELETE FROM idp_register_token WHERE key_id IS NOT NULL AND id <> $1", invitation.ID)
+	domExec(t, env.Pool, "UPDATE idp_register_token SET revoked_at = now(), expires_at = now() + interval '1 hour' WHERE id = $1", invitation.ID)
+	door(true, "just revoked")
+}
+
 // The release before qits-5479 runs beside this one during a deployment, and again after a rollback. These
 // are its statements: it must register nobody with a DEVICE token, and nobody under another id than the
 // one a device was connected for.

@@ -650,11 +650,14 @@ func NewRegistrations(pool *db.Pool, sessionTTL time.Duration) *Registrations {
 }
 
 // WithToken consumes rawToken, creates the user + factor + bootstrap roles + session in one transaction.
+// keepDevice: the person said that the device which joined with the token is theirs. Otherwise the
+// clean-up disconnects it.
 // Returns (result, tokenKnown, err).
 func (r *Registrations) WithToken(
 	ctx context.Context,
 	rawToken, username string,
 	passkey *NewPasskey,
+	keepDevice bool,
 ) (RegistrationResult, bool, error) {
 	validUser, err := ValidateUsername(username)
 	if err != nil {
@@ -758,6 +761,7 @@ func (r *Registrations) WithToken(
 		Now:             pgtype.Timestamptz{Time: now, Valid: true},
 		CreatedUserID:   toPGUUID(userID),
 		CreatedUsername: &validUser,
+		KeepDevice:      keepDevice,
 	})
 	if err != nil {
 		return RegistrationResult{}, true, err

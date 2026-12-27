@@ -43,14 +43,23 @@ type Redeemer interface {
 	Redeem(ctx context.Context, req apigen.JoinRequest) (apigen.JoinAnswer, error)
 }
 
-// Site is the page and its redeem. The public and the private side each have one, with limits of its
-// own, so that the internet cannot use up the private side's.
+// Site is the page and its redeem. The public and the private side each have one (Sites).
 type Site struct {
 	join    Redeemer
 	page    []byte
 	log     *slog.Logger
 	slots   chan struct{}
 	refused bucket
+}
+
+// Sites makes both sides. Each has a Service of its own, and with it its own turns at the database, so
+// that the internet cannot use up the private side's. On the public side the holders of a right download
+// key can still take each other's: all its streams, for as long as the ingress session lets a slow body.
+func Sites(tokens Tokens, network Network, privateOrigin, publicOrigin string, log *slog.Logger) (public, private *Site) {
+	side := func() *Site {
+		return NewSite(NewService(tokens, network, privateOrigin, log), publicOrigin, log)
+	}
+	return side(), side()
 }
 
 // NewSite makes a side. publicOrigin is where the downloads are, https://<public host>, or "" without
@@ -70,18 +79,9 @@ func (s *Site) Public() http.Handler {
 		headers(w)
 		read := r.Method == http.MethodGet || r.Method == http.MethodHead
 		switch r.URL.Path {
-		case PublicPrefix:
-			if !read {
-				notAllowed(w, "GET, HEAD")
-				return
-			}
-			to := PublicPrefix + "/"
-			if r.URL.RawQuery != "" {
-				to += "?" + r.URL.RawQuery
-			}
-			w.Header().Set("Location", to)
-			w.WriteHeader(http.StatusPermanentRedirect)
-		case PublicPrefix + "/":
+		// Without the slash too, and no redirect: the ingress takes the download key out of the request,
+		// so the Location could not have it, and the ingress would refuse the next request.
+		case PublicPrefix, PublicPrefix + "/":
 			if !read {
 				notAllowed(w, "GET, HEAD")
 				return

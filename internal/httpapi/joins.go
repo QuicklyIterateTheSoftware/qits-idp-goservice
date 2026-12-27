@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,11 +61,30 @@ func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused
 	})), nil
 }
 
+// GetRegisterDevice tells whoever holds an open invitation which device joined with it.
+func (h *Handler) GetRegisterDevice(ctx context.Context, call apigen.GetRegisterDeviceCall) (apigen.GetRegisterDeviceAnswer, error) {
+	refused := refusals[apigen.GetRegisterDeviceAnswer]{400: apigen.GetRegisterDevice400, 401: apigen.GetRegisterDevice401, 500: apigen.GetRegisterDevice500}
+	req, err := call.Body(MaxBodyBytes)
+	if err != nil {
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
+	}
+	device, err := h.RegisterTokens.JoinedDevice(ctx, strings.TrimSpace(req.Token))
+	if err != nil {
+		return refuse(h, ctx, err, refused)
+	}
+	var out apigen.RegisterDevice
+	if device != nil {
+		joined := device.JoinedAt.UTC()
+		out = apigen.RegisterDevice{Name: device.Name, JoinedAt: &joined}
+	}
+	return apigen.GetRegisterDevice200(out).With("Cache-Control", "no-store"), nil
+}
+
 // MintDeviceToken mints a token for one device of a user: the caller, or whom an admin or a service
 // client names.
 func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTokenCall) (apigen.MintDeviceTokenAnswer, error) {
 	refused := refusals[apigen.MintDeviceTokenAnswer]{400: apigen.MintDeviceToken400, 403: apigen.MintDeviceToken403, 404: apigen.MintDeviceToken404,
-		500: apigen.MintDeviceToken500, 503: apigen.MintDeviceToken503}
+		409: apigen.MintDeviceToken409, 500: apigen.MintDeviceToken500, 503: apigen.MintDeviceToken503}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)

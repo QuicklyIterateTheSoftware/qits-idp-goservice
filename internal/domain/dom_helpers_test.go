@@ -72,7 +72,7 @@ func domRegister(t *testing.T, env *testkit.Env, name string) domain.Registratio
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
-	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil)
+	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil, false)
 	if err != nil {
 		t.Fatalf("register %s: %v", name, err)
 	}

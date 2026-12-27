@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -54,7 +55,13 @@ func TestAnInvitationConnectsAndThenRegisters(t *testing.T) {
 			}
 
 			b := authflowNewBrowser(t, e.Env)
-			body := map[string]any{"username": "alice", "token": token}
+			// The person is asked whether the device is theirs.
+			shown := b.do(http.MethodPost, "/idp/api/auth/register-device", map[string]any{"token": token})
+			authflowExpect(t, shown, http.StatusOK, "")
+			if shown.str("name") != "pixel-8" || shown.str("joinedAt") == "" {
+				t.Errorf("the device: %s", shown.Raw)
+			}
+			body := map[string]any{"username": "alice", "token": token, "keepDevice": true}
 			if how == "passkey" {
 				opts := b.do(http.MethodPost, "/idp/api/auth/register-options", body)
 				authflowExpect(t, opts, http.StatusOK, "")
@@ -69,7 +76,57 @@ func TestAnInvitationConnectsAndThenRegisters(t *testing.T) {
 			if row["purpose"] != "INVITATION" || row["deviceName"] != "pixel-8" || row["joinedAt"] == nil || row["userId"] != alice.UserID.String() || row["username"] != "alice" {
 				t.Errorf("the record %v", row)
 			}
+			var kept bool
+			if err := e.Pool.QueryRow(t.Context(), "SELECT device_kept FROM idp_register_token WHERE joined_at IS NOT NULL").Scan(&kept); err != nil || !kept {
+				t.Errorf("the yes is lost: %v", err)
+			}
 		})
+	}
+}
+
+// Every way to register that does not say yes leaves the device behind: "no", nothing (the CLI), and both
+// with a passkey. The device is shown to nobody but the holder of an open token.
+func TestARegistrationWithoutAYesKeepsNoDevice(t *testing.T) {
+	for _, how := range []string{"passkey", "password"} {
+		for _, said := range []any{nil, false} {
+			e := admStart(t)
+			m, err := e.RegisterTokens.MintConnecting(t.Context(), "test", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			admExpect(t, "join", e.do(http.MethodPost, "/idp/join/redeem", joinBody(m.Token, joinKey)), http.StatusCreated)
+			b := authflowNewBrowser(t, e.Env)
+			body := map[string]any{"username": "alice", "token": m.Token}
+			if said != nil {
+				body["keepDevice"] = said
+			}
+			if how == "passkey" {
+				opts := b.do(http.MethodPost, "/idp/api/auth/register-options", body)
+				body["attestation"] = authflowNewAuthenticator(t, e.Env, "none").registration(opts.str("challenge"))
+			}
+			authflowExpect(t, b.do(http.MethodPost, "/idp/api/auth/register", body), http.StatusOK, "")
+			if _, err := e.Pool.Exec(t.Context(), "UPDATE idp_register_token SET consumed_at = consumed_at - interval '2 minutes'"); err != nil {
+				t.Fatal(err)
+			}
+			(&connect.Sweeper{Tokens: e.RegisterTokens, Network: e.Network, Log: slog.New(slog.DiscardHandler)}).Sweep(t.Context())
+			if d := e.Network.Devices(); len(d) != 1 || !d[0].Gone {
+				t.Errorf("%s, said %v: %+v", how, said, d)
+			}
+			for _, token := range []string{m.Token, "guess", ""} {
+				r := e.do(http.MethodPost, "/idp/api/auth/register-device", `{"token":"`+token+`"}`)
+				if r.status != http.StatusUnauthorized || strings.Contains(string(r.raw), "pixel") {
+					t.Errorf("the device of %q: %d %s", token, r.status, r.raw)
+				}
+			}
+		}
+	}
+	e := admStart(t)
+	m, err := e.RegisterTokens.MintConnecting(t.Context(), "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := e.do(http.MethodPost, "/idp/api/auth/register-device", `{"token":"`+m.Token+`"}`); r.status != 200 || strings.TrimSpace(string(r.raw)) != "{}" {
+		t.Errorf("without a device: %d %s", r.status, r.raw)
 	}
 }
 
@@ -168,6 +225,20 @@ func TestAPersonSeesAndRevokesTheirOwnDeviceTokens(t *testing.T) {
 	admExpect(t, "a join with it", e.do(http.MethodPost, "/idp/join/redeem", joinBody(mine.str("token"), joinKey)), http.StatusForbidden)
 	// An operator still has no way into the list of all tokens.
 	admExpect(t, "the list of all", e.do(http.MethodGet, registerTokensDoor, "", aliceBy), http.StatusForbidden)
+}
+
+func TestTheSixthDeviceTokenIsRefused(t *testing.T) {
+	e := admStart(t)
+	alice, _ := e.person("alice-")
+	by := admBearer(e.cliBearer(alice))
+	for range domain.MaxOpenDeviceTokens {
+		admExpect(t, "mint", e.do(http.MethodPost, deviceTokensDoor, "", by), http.StatusCreated)
+	}
+	r := e.do(http.MethodPost, deviceTokensDoor, "", by)
+	admExpect(t, "one too many", r, http.StatusConflict, "conflict")
+	if !strings.Contains(string(r.raw), "5 open device tokens") {
+		t.Errorf("%s", r.raw)
+	}
 }
 
 func TestOnboardingMakesNoTokenThatConnects(t *testing.T) {

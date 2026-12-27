@@ -66,6 +66,7 @@ erDiagram
     timestamptz created_at "not null"
     uuid created_user_id FK
     varchar created_username "length 128"
+    boolean device_kept "not null"
     varchar device_key "length 44"
     varchar device_name "length 63"
     timestamptz expires_at "not null"

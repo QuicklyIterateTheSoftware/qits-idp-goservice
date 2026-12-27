@@ -102,7 +102,7 @@ func TestOnboardingClientMintsAndReadsRegisterTokens(t *testing.T) {
 		}
 	}
 
-	reg, _, err := env.Registrations.WithToken(ctx, token, "erin", nil)
+	reg, _, err := env.Registrations.WithToken(ctx, token, "erin", nil, false)
 	if err != nil {
 		t.Fatalf("register with the minted token: %v", err)
 	}

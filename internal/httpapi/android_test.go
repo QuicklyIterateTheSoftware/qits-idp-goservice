@@ -34,7 +34,7 @@ func signedIn(t *testing.T, env *testkit.Env, name string) (domain.Account, stri
 	if err != nil {
 		t.Fatalf("mint register token: %v", err)
 	}
-	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil)
+	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil, false)
 	if err != nil {
 		t.Fatalf("register %s: %v", name, err)
 	}

@@ -134,7 +134,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 				Counter:            verified.Counter,
 			}
 		}
-		res, _, err := h.Registrations.WithToken(r.Context(), strings.TrimSpace(req.Token), validUser, newPK)
+		res, _, err := h.Registrations.WithToken(r.Context(), strings.TrimSpace(req.Token), validUser, newPK, req.KeepDevice != nil && *req.KeepDevice)
 		if err != nil {
 			h.writeError(w, r, err)
 			return

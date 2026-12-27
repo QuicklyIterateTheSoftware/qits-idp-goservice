@@ -80,6 +80,7 @@ type IdpRegisterToken struct {
 	DeviceName      *string
 	BoundAt         pgtype.Timestamptz
 	JoinedAt        pgtype.Timestamptz
+	DeviceKept      bool
 	SweepAt         pgtype.Timestamptz
 	SweptAt         pgtype.Timestamptz
 }

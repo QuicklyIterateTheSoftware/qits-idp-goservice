@@ -302,16 +302,26 @@ func TestTheDoorIsOpenOnlyWhileATokenIs(t *testing.T) {
 	if err := b.RegisterTokens.Revoke(t.Context(), m.ID, "a"); err != nil {
 		t.Fatal(err)
 	}
-	keyID := func(id string) (k string) {
-		_ = b.Pool.QueryRow(t.Context(), "SELECT key_id FROM idp_register_token WHERE id = $1", id).Scan(&k)
+	keyOf := func(m domain.ConnectingMint) (k string) {
+		_ = b.Pool.QueryRow(t.Context(), "SELECT key_id FROM idp_register_token WHERE id = $1", m.ID).Scan(&k)
 		return k
-	}(m.ID.String())
+	}
+	keyID := keyOf(m)
 	eventually(t, "the ingress hears of the ended key", func() bool { return i.told(keyID) == 1 })
 	never(t, "told again and again", func() bool { return i.told(keyID) > 1 })
 	b.later(14 * time.Minute)
 	never(t, "closed too early", func() bool { return i.open() == 0 })
 	b.later(2 * time.Minute)
 	eventually(t, "closed", func() bool { return i.open() == 0 })
+
+	// The key of a used invitation is told before the door closes: afterwards nobody would.
+	used := b.invitation()
+	eventually(t, "open for the next one", func() bool { return i.open() == 1 })
+	b.registers(used.Token, "alice")
+	b.later(11 * time.Minute)
+	eventually(t, "the ingress hears of the used key", func() bool { return i.told(keyOf(used)) == 1 })
+	b.later(5 * time.Minute)
+	eventually(t, "closed again", func() bool { return i.open() == 0 })
 
 	// After a crash in either state the database decides again. The plain token is open all the time.
 	claims := i.claims

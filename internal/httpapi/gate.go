@@ -233,7 +233,7 @@ var callers = map[apicall.Operation]caller{
 var open = map[apicall.Operation]bool{
 	apigen.OpGetOpenIDConfiguration: true, apigen.OpGetJwks: true, apigen.OpIssueToken: true, apigen.OpAuthorize: true,
 	apigen.OpGetReturnLocation: true, apigen.OpLogin: true, apigen.OpGetLoginOptions: true, apigen.OpRegister: true,
-	apigen.OpGetRegisterOptions: true, apigen.OpConnectDevice: true, apigen.OpResume: true, apigen.OpLogout: true,
+	apigen.OpGetRegisterOptions: true, apigen.OpGetRegisterDevice: true, apigen.OpConnectDevice: true, apigen.OpResume: true, apigen.OpLogout: true,
 	apigen.OpHealth: true, apigen.OpHealthLive: true, apigen.OpHealthReady: true, apigen.OpHealthWell: true, apigen.OpOpenapi: true,
 }
 

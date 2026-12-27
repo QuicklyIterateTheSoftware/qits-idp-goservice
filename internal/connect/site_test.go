@@ -15,11 +15,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 
 	"qits.wohlben.eu/qits-idp-goservice/docs"
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
 
 // redeems is a Redeemer.
@@ -76,7 +79,7 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 		want := map[string]int{"/connect": 405, "/connect/": 405, "/connect/redeem": 405}
 		switch method {
 		case "GET", "HEAD":
-			want["/connect"], want["/connect/"] = 308, 200
+			want["/connect"], want["/connect/"] = 200, 200
 		case "POST":
 			want["/connect/redeem"] = 201
 		case "OPTIONS":
@@ -91,8 +94,18 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 	if redeemed != 1 {
 		t.Errorf("%d redeems, want the one", redeemed)
 	}
-	if to := request(h, "GET", "/connect?k=1", "").Header().Get("Location"); to != "/connect/?k=1" {
-		t.Errorf("Location %q", to)
+}
+
+// The ingress takes the key out of the request, so a redirect to the slash would lose it. The page is the
+// same without the slash, and finds its redeem from there (var redeem in the page).
+func TestThePageWithoutItsSlash(t *testing.T) {
+	h := connect.NewSite(redeems(joined), "", quiet()).Public()
+	with, without := request(h, "GET", "/connect/", ""), request(h, "GET", "/connect", "")
+	if without.Code != 200 || without.Header().Get("Location") != "" || without.Body.String() != with.Body.String() {
+		t.Errorf("%d %v", without.Code, without.Header())
+	}
+	if _, script := page(t, ""); !strings.Contains(script, `var redeem = location.pathname.replace(/\/?$/, "/redeem");`) {
+		t.Error("the page asks for a redeem beside itself")
 	}
 }
 
@@ -174,6 +187,40 @@ func TestFourJoinsAtATime(t *testing.T) {
 			t.Errorf("one of the four: %d", c)
 		}
 	}
+}
+
+// hangingTokens keeps every join of the token "slow" at the database.
+type hangingTokens struct{ inside, leave chan struct{} }
+
+func (h hangingTokens) BindDevice(_ context.Context, token, _, _ string) (domain.Binding, error) {
+	if strings.HasSuffix(token, "slow") {
+		h.inside <- struct{}{}
+		<-h.leave
+	}
+	return domain.Binding{}, domain.ErrTokenRefused
+}
+func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error { return nil }
+
+// The internet cannot use up the private side's turns at the database.
+func TestThePrivateSideHasTurnsOfItsOwn(t *testing.T) {
+	tokens := hangingTokens{make(chan struct{}), make(chan struct{})}
+	public, private := connect.Sites(tokens, &testkit.FakeNetwork{}, origin, "", quiet())
+	key := newBench(t).invitation().Key
+	body := func(secret string) string {
+		raw, _ := json.Marshal(ask(domain.ConnectingTokenPrefix+key+"~"+secret, wgKey()))
+		return string(raw)
+	}
+	done := make(chan struct{})
+	for range 2 {
+		go func() { request(public.Public(), "POST", "/connect/redeem", body("slow")); done <- struct{}{} }()
+		<-tokens.inside
+	}
+	if w := request(http.HandlerFunc(private.Redeem), "POST", "/idp/join/redeem", body("quick")); w.Code != http.StatusForbidden {
+		t.Errorf("the private side: %d %s, want an answer about the token", w.Code, w.Body)
+	}
+	close(tokens.leave)
+	<-done
+	<-done
 }
 
 func TestAPanicIsAnAnswer(t *testing.T) {
@@ -268,7 +315,7 @@ func TestThePageNeverSendsThePrivateKey(t *testing.T) {
 			t.Errorf("the page uses %q", banned)
 		}
 	}
-	call := regexp.MustCompile(`(?s)var body = (JSON\.stringify\(\{[^}]*\}\));\s*return fetch\(withKey\("redeem", key\), \{(.*?)\}\)`).FindStringSubmatch(script)
+	call := regexp.MustCompile(`(?s)var body = (JSON\.stringify\(\{[^}]*\}\));\s*return fetch\(withKey\(redeem, key\), \{(.*?)\}\)`).FindStringSubmatch(script)
 	if call == nil {
 		t.Fatal("the redeem's fetch is not where the test expects it")
 	}

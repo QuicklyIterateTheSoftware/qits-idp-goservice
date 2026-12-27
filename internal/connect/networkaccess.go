@@ -99,13 +99,16 @@ func (n *NetworkAccess) Connect(ctx context.Context, d Device) (apigen.Connectio
 	}, nil
 }
 
-func (n *NetworkAccess) Disconnect(ctx context.Context, owner uuid.UUID, publicKey string) error {
+func (n *NetworkAccess) Disconnect(ctx context.Context, owner uuid.UUID, publicKey string, since time.Time) error {
 	peers, err := n.Peers(ctx, owner)
 	if err != nil {
 		return err
 	}
 	for _, p := range peers {
-		if p.PublicKey == publicKey {
+		if p.PublicKey == publicKey && p.CreatedAt.IsZero() {
+			return fmt.Errorf("network-access does not say since when device %s is connected", p.ID)
+		}
+		if p.PublicKey == publicKey && !p.CreatedAt.Before(since) {
 			if err := n.Revoke(ctx, p.ID); err != nil {
 				return err
 			}
@@ -116,8 +119,9 @@ func (n *NetworkAccess) Disconnect(ctx context.Context, owner uuid.UUID, publicK
 
 // Peer is a device as qits-network-access lists it.
 type Peer struct {
-	ID        string `json:"id"`
-	PublicKey string `json:"publicKey"`
+	ID        string    `json:"id"`
+	PublicKey string    `json:"publicKey"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Peers are the active devices of owner.

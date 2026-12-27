@@ -387,6 +387,20 @@ type RegisterRequest struct {
 	Token       string          `json:"token,omitempty"`
 	Password    string          `json:"password,omitempty"`
 	Attestation json.RawMessage `json:"attestation,omitempty"`
+	// The device that joined with the token (getRegisterDevice) is the person's. Without true it
+	// is disconnected after the registration.
+	KeepDevice *bool `json:"keepDevice,omitempty"`
+}
+
+// RegisterDeviceRequest is the document's schema.
+type RegisterDeviceRequest struct {
+	Token string `json:"token"`
+}
+
+// RegisterDevice is the document's schema.
+type RegisterDevice struct {
+	Name     string   `json:"name,omitempty"`
+	JoinedAt *Instant `json:"joinedAt,omitempty"`
 }
 
 // RegisteredView is the document's schema.
@@ -638,6 +652,48 @@ func SetPassword500(body OAuthError) SetPasswordAnswer {
 
 // OpRegister is the operation register.
 var OpRegister = apicall.Operation{ID: "register", Pattern: "POST /idp/api/auth/register"}
+
+// OpGetRegisterDevice is the operation getRegisterDevice.
+var OpGetRegisterDevice = apicall.Operation{ID: "getRegisterDevice", Pattern: "POST /idp/api/auth/register-device"}
+
+// GetRegisterDeviceCall is a call of getRegisterDevice.
+type GetRegisterDeviceCall struct{ isGetRegisterDeviceCall apicall.Call }
+
+// Body is the call's body, of at most limit bytes.
+func (c GetRegisterDeviceCall) Body(limit int64) (RegisterDeviceRequest, error) {
+	return apicall.Body[RegisterDeviceRequest](c.isGetRegisterDeviceCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c GetRegisterDeviceCall) ContentType() string { return c.isGetRegisterDeviceCall.ContentType() }
+
+// GetRegisterDeviceAnswer is an answer of getRegisterDevice. Only the functions below make one.
+type GetRegisterDeviceAnswer struct{ isGetRegisterDeviceAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a GetRegisterDeviceAnswer) With(name, value string) GetRegisterDeviceAnswer {
+	return GetRegisterDeviceAnswer{a.isGetRegisterDeviceAnswer.With(name, value)}
+}
+
+// GetRegisterDevice200 answers 200. The device, or an empty object when none joined
+func GetRegisterDevice200(body RegisterDevice) GetRegisterDeviceAnswer {
+	return GetRegisterDeviceAnswer{apicall.JSON(200, body)}
+}
+
+// GetRegisterDevice400 answers 400. The body is no JSON
+func GetRegisterDevice400(body OAuthError) GetRegisterDeviceAnswer {
+	return GetRegisterDeviceAnswer{apicall.JSON(400, body)}
+}
+
+// GetRegisterDevice401 answers 401. Unknown, used, expired or revoked register token
+func GetRegisterDevice401(body OAuthError) GetRegisterDeviceAnswer {
+	return GetRegisterDeviceAnswer{apicall.JSON(401, body)}
+}
+
+// GetRegisterDevice500 answers 500. The idp could not answer
+func GetRegisterDevice500(body OAuthError) GetRegisterDeviceAnswer {
+	return GetRegisterDeviceAnswer{apicall.JSON(500, body)}
+}
 
 // OpGetRegisterOptions is the operation getRegisterOptions.
 var OpGetRegisterOptions = apicall.Operation{ID: "getRegisterOptions", Pattern: "POST /idp/api/auth/register-options"}
@@ -1140,6 +1196,11 @@ func MintDeviceToken403(body OAuthError) MintDeviceTokenAnswer {
 // MintDeviceToken404 answers 404. No user with this id
 func MintDeviceToken404(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(404, body)}
+}
+
+// MintDeviceToken409 answers 409. The user has 5 open device tokens
+func MintDeviceToken409(body OAuthError) MintDeviceTokenAnswer {
+	return MintDeviceTokenAnswer{apicall.JSON(409, body)}
 }
 
 // MintDeviceToken500 answers 500. The idp could not answer
@@ -2347,6 +2408,9 @@ type IdpAuthControllerEndpoints interface {
 	// Register
 	// It is raw: it sets the cookie of the session
 	Register(w http.ResponseWriter, r *http.Request)
+	// GetRegisterDevice answers POST /idp/api/auth/register-device.
+	// Register Device
+	GetRegisterDevice(ctx context.Context, call GetRegisterDeviceCall) (GetRegisterDeviceAnswer, error)
 	// GetRegisterOptions answers POST /idp/api/auth/register-options.
 	// Register Options
 	// It is raw: the options of WebAuthn, with the cookie of the challenge
@@ -2371,6 +2435,10 @@ func RegisterIdpAuthController(mux apicall.Mux, h IdpAuthControllerEndpoints, ga
 		return a.isSetPasswordAnswer, err
 	}, options...)))
 	mux.Handle(OpRegister.Pattern, gate(OpRegister, http.HandlerFunc(h.Register)))
+	mux.Handle(OpGetRegisterDevice.Pattern, gate(OpGetRegisterDevice, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.GetRegisterDevice(ctx, GetRegisterDeviceCall{c})
+		return a.isGetRegisterDeviceAnswer, err
+	}, options...)))
 	mux.Handle(OpGetRegisterOptions.Pattern, gate(OpGetRegisterOptions, http.HandlerFunc(h.GetRegisterOptions)))
 	mux.Handle(OpResume.Pattern, gate(OpResume, http.HandlerFunc(h.Resume)))
 	mux.Handle(OpGetReturnLocation.Pattern, gate(OpGetReturnLocation, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {

@@ -31,7 +31,7 @@ func signIn(t *testing.T, env *testkit.Env, pc config.PublicClient, name, redire
 	t.Helper()
 	ctx := context.Background()
 	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
-	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil)
+	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil, false)
 	if err != nil {
 		t.Fatalf("register %s: %v", name, err)
 	}

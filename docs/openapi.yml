@@ -547,6 +547,22 @@ components:
         attestation:
           type: object
           additionalProperties: {}
+        keepDevice:
+          type: boolean
+          description: "The device that joined with the token (getRegisterDevice) is the person's. Without true it is disconnected after the registration."
+    RegisterDeviceRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    RegisterDevice:
+      type: object
+      properties:
+        name:
+          type: string
+        joinedAt:
+          $ref: "#/components/schemas/Instant"
     RegisteredView:
       type: object
       required: [userId, username, roles, expiresAt]
@@ -900,6 +916,45 @@ paths:
         "401":
           description: "Unknown or used register token; without a token, no live session. Also a passkey that does not verify."
       summary: Register
+      tags:
+      - Idp Auth Controller
+  /idp/api/auth/register-device:
+    post:
+      operationId: getRegisterDevice
+      x-qits-open: "Registration: the register token in the body is the credential."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterDeviceRequest"
+        required: true
+      responses:
+        "200":
+          description: "The device, or an empty object when none joined"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterDevice"
+        "400":
+          description: "The body is no JSON"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "401":
+          description: "Unknown, used, expired or revoked register token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Register Device
+      description: "The device that joined with the token before its owner registered. A stranger may have used the link first: ask the person whether it is theirs, and send keepDevice with the registration."
       tags:
       - Idp Auth Controller
   /idp/api/auth/register-options:
@@ -1348,6 +1403,12 @@ paths:
                 $ref: "#/components/schemas/OAuthError"
         "404":
           description: "No user with this id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "409":
+          description: "The user has 5 open device tokens"
           content:
             application/json:
               schema:

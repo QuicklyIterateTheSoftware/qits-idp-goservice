@@ -259,7 +259,7 @@ func Start(t testing.TB, opts Options) *Env {
 	}))
 
 	network := &FakeNetwork{}
-	join := connect.NewService(regTokens, network, cfg.CanonicalOrigin(), log)
+	_, private := connect.Sites(regTokens, network, cfg.CanonicalOrigin(), opts.PublicOrigin, log)
 
 	h := &httpapi.Handler{
 		Cfg:                cfg,
@@ -276,7 +276,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
-		Join:               connect.NewSite(join, opts.PublicOrigin, log),
+		Join:               private,
 		Door:               &connect.Door{Tokens: regTokens, PublicOrigin: opts.PublicOrigin, Log: log},
 		Probes:             &probes,
 		Log:                log,

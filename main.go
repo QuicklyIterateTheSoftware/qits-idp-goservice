@@ -207,10 +207,10 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	// Connecting devices (qits-5479). Nothing waits for it, and no fault of it stops the sign-in. The
 	// door and the sweeper start once the listeners are there.
 	network := connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens)
-	join := connect.NewService(registerTokens, network, cfg.CanonicalOrigin(), log)
+	public, private := connect.Sites(registerTokens, network, cfg.CanonicalOrigin(), cfg.PublicOrigin, log)
 	door := &connect.Door{
 		Tokens:       registerTokens,
-		Handler:      connect.NewSite(join, cfg.PublicOrigin, log).Public(),
+		Handler:      public.Public(),
 		Workload:     &trust.Workload{URL: trust.WorkloadURL(), Tokens: selfTokens},
 		PublicOrigin: cfg.PublicOrigin,
 		Log:          log,
@@ -257,7 +257,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
-		Join:               connect.NewSite(join, cfg.PublicOrigin, log),
+		Join:               private,
 		Door:               door,
 		Probes:             &probes,
 		WellProbes:         &wellProbes,

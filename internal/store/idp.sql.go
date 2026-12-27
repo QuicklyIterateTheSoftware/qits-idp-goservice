@@ -27,7 +27,8 @@ func (q *Queries) ConsumeAuthorizationCode(ctx context.Context, arg ConsumeAutho
 
 const consumeRegisterToken = `-- name: ConsumeRegisterToken :execrows
 UPDATE idp_register_token t
-SET consumed_at = $4, created_user_id = $2, created_username = $3
+SET consumed_at = $4, created_user_id = $2, created_username = $3,
+    device_kept = $5::boolean AND t.joined_at IS NOT NULL
 WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > $4
   AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
       SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
@@ -38,6 +39,7 @@ type ConsumeRegisterTokenParams struct {
 	CreatedUserID   pgtype.UUID
 	CreatedUsername *string
 	Now             pgtype.Timestamptz
+	KeepDevice      bool
 }
 
 // ConsumeRegisterToken asks again whether the maker is an admin, like
@@ -48,6 +50,7 @@ func (q *Queries) ConsumeRegisterToken(ctx context.Context, arg ConsumeRegisterT
 		arg.CreatedUserID,
 		arg.CreatedUsername,
 		arg.Now,
+		arg.KeepDevice,
 	)
 	if err != nil {
 		return 0, err

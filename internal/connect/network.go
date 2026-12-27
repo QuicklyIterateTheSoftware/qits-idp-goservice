@@ -16,6 +16,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,8 +28,9 @@ import (
 type Network interface {
 	// Connect connects d. The same owner and key again get the same connection.
 	Connect(ctx context.Context, d Device) (apigen.Connection, error)
-	// Disconnect ends the connection of owner's device. One that is not there is a success.
-	Disconnect(ctx context.Context, owner uuid.UUID, publicKey string) error
+	// Disconnect ends the connection of owner's device, unless it was made before since: then it is not
+	// the token's. One that is not there is a success.
+	Disconnect(ctx context.Context, owner uuid.UUID, publicKey string, since time.Time) error
 }
 
 // Device is what a network has to know.

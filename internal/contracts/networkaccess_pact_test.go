@@ -78,14 +78,14 @@ func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 		refused("a revoked device qits-idp enrolled behind an announced private edge", connect.ErrRevoked),
 		contracts.GoldenRow{
 			Trigger: sweep, State: enrolled, OperationID: "getPeers", Client: networkAccessClient,
-			Consumes: []string{"[].id", "[].publicKey"},
+			Consumes: []string{"[].id", "[].publicKey", "[].createdAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				owner, err := uuid.Parse(op.Params["ownerUserId"])
 				if err != nil {
 					return err
 				}
 				peers, err := client(base).Peers(ctx, owner)
-				if err == nil && (len(peers) != 1 || peers[0].ID == "" || peers[0].PublicKey != op.Params["publicKey"]) {
+				if err == nil && (len(peers) != 1 || peers[0].ID == "" || peers[0].CreatedAt.IsZero() || peers[0].PublicKey != op.Params["publicKey"]) {
 					err = fmt.Errorf("the devices read %+v", peers)
 				}
 				return err

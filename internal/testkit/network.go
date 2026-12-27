@@ -3,6 +3,7 @@ package testkit
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,8 +22,9 @@ type FakeNetwork struct {
 // FakeDevice is one it was asked to connect.
 type FakeDevice struct {
 	connect.Device
-	ID   string
-	Gone bool
+	ID        string
+	Gone      bool
+	CreatedAt time.Time
 }
 
 // Fail makes every call ask f first; nil makes it work again. Disconnect asks with owner and key only.
@@ -37,6 +39,13 @@ func (n *FakeNetwork) Devices() []FakeDevice {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return append([]FakeDevice(nil), n.devices...)
+}
+
+// Has makes d a device that was connected some other way, at the time at.
+func (n *FakeNetwork) Has(d connect.Device, at time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.devices = append(n.devices, FakeDevice{Device: d, ID: uuid.NewString(), CreatedAt: at})
 }
 
 // Calls are the calls so far: "connect <key>" and "disconnect <key>".
@@ -74,7 +83,7 @@ func (n *FakeNetwork) Connect(_ context.Context, d connect.Device) (apigen.Conne
 	}
 	if id == "" {
 		id = uuid.NewString()
-		n.devices = append(n.devices, FakeDevice{Device: d, ID: id})
+		n.devices = append(n.devices, FakeDevice{Device: d, ID: id, CreatedAt: time.Now()})
 	}
 	return apigen.Connection{
 		Network: "qits-private", ID: id, Address: "10.9.0.7", AddressRange: "10.9.0.0/24", Dns: "10.9.0.1", Domain: "example.test", Mtu: 1420,
@@ -82,14 +91,14 @@ func (n *FakeNetwork) Connect(_ context.Context, d connect.Device) (apigen.Conne
 	}, nil
 }
 
-func (n *FakeNetwork) Disconnect(_ context.Context, owner uuid.UUID, publicKey string) error {
+func (n *FakeNetwork) Disconnect(_ context.Context, owner uuid.UUID, publicKey string, since time.Time) error {
 	if err := n.refusal("disconnect", connect.Device{Owner: owner, PublicKey: publicKey}); err != nil {
 		return err
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for i, d := range n.devices {
-		if d.Owner == owner && d.PublicKey == publicKey {
+		if d.Owner == owner && d.PublicKey == publicKey && !d.CreatedAt.Before(since) {
 			n.devices[i].Gone = true
 		}
 	}

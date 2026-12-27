@@ -140,6 +140,8 @@ li { margin-bottom: 6px; }
     var m = /^qits_idp_(qk1\.[A-Za-z0-9_-]{11}\.[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{86})~[A-Za-z0-9_-]+$/.exec(token || "");
     return m ? m[1] : "";
   }
+  // The page may be open without its last slash.
+  var redeem = location.pathname.replace(/\/?$/, "/redeem");
   function withKey(address, key) { return key ? address + "?k=" + encodeURIComponent(key) : address; }
 
   function showLinks(key) {
@@ -287,7 +289,7 @@ li { margin-bottom: 6px; }
       $("stay").hidden = false;
       // The ONE request this page makes: the token, the PUBLIC key and the name.
       var body = JSON.stringify({ token: token, publicKey: keys.publicKey, name: name });
-      return fetch(withKey("redeem", key), {
+      return fetch(withKey(redeem, key), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: body,
         credentials: "omit", cache: "no-store"
       }).then(function (res) {

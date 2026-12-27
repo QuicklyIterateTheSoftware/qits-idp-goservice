@@ -17,8 +17,8 @@ type LeftDevices interface {
 	Swept(ctx context.Context, token uuid.UUID) error
 }
 
-// Sweeper disconnects the device of a token that ended without a registration, however it ended. Every
-// task runs one. It repeats until it worked, and a read that fails decides nothing.
+// Sweeper disconnects the device of a token that ended without a user who let it in, however it ended.
+// Every task runs one. It repeats until it worked, and a read that fails decides nothing.
 type Sweeper struct {
 	Tokens  LeftDevices
 	Network Network
@@ -26,6 +26,10 @@ type Sweeper struct {
 }
 
 const sweepEvery = 30 * time.Second
+
+// clockSkew is how far the clocks of the database and of the network may differ. A device connected
+// that long before it asked with the token counts as the token's: rather that than a stranger's stays.
+const clockSkew = time.Minute
 
 func (s *Sweeper) Run(ctx context.Context) {
 	for {
@@ -55,7 +59,7 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 		return
 	}
 	for _, d := range left {
-		if err := s.Network.Disconnect(ctx, d.Owner, d.PublicKey); err != nil {
+		if err := s.Network.Disconnect(ctx, d.Owner, d.PublicKey, d.BoundAt.Add(-clockSkew)); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -70,6 +74,6 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 			s.Log.Warn("a disconnected device could not be recorded; trying again", "token", d.Token, "error", err)
 			continue
 		}
-		s.Log.Info("disconnected the device of an ended register token", "token", d.Token, "owner", d.Owner)
+		s.Log.Info("the device of an ended register token is not connected by it any more", "token", d.Token, "owner", d.Owner)
 	}
 }

@@ -235,7 +235,8 @@ FOR UPDATE;
 -- OpenRegisterTokenExists: this is where it is decided.
 -- name: ConsumeRegisterToken :execrows
 UPDATE idp_register_token t
-SET consumed_at = sqlc.arg(now), created_user_id = $2, created_username = $3
+SET consumed_at = sqlc.arg(now), created_user_id = $2, created_username = $3,
+    device_kept = sqlc.arg(keep_device)::boolean AND t.joined_at IS NOT NULL
 WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
   AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
       SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'));

@@ -17,12 +17,19 @@ SELECT seed FROM idp_download_signing_key WHERE id = 1;
 INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until)
 VALUES ($1, $2, $3, $4, $5, $6, $5);
 
--- InsertDeviceToken mints for a user who exists. The lock makes a deletion of
--- the user wait, and that deletion then ends the token.
+-- LockUserForDeviceToken makes a deletion of the user wait, which then ends the
+-- token, and the user's next mint, which then counts this one.
+-- name: LockUserForDeviceToken :one
+SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE;
+
+-- InsertDeviceToken comes after the lock. It inserts nothing when the user has
+-- max_open tokens: each of them keeps the public path open.
 -- name: InsertDeviceToken :execrows
 INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, purpose, user_id)
-SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', u.id
-FROM (SELECT id FROM idp_user WHERE idp_user.id = sqlc.arg(user_id) FOR KEY SHARE) u;
+SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', sqlc.arg(user_id)::uuid
+WHERE (SELECT count(*) FROM idp_register_token t
+       WHERE t.user_id = sqlc.arg(user_id)::uuid AND t.purpose = 'DEVICE'
+         AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) < sqlc.arg(max_open)::bigint;
 
 -- name: RevokeDeviceTokensOfUser :exec
 UPDATE idp_register_token
@@ -68,24 +75,38 @@ WHERE t.id = $1 AND t.device_key = sqlc.arg(device_key)::varchar
 
 -- DoorOpen: the public path stays open for 15 minutes after the last token, so
 -- that downloads finish and the ingress hears of the keys that ended.
+-- A token that nobody used or revoked counts only while its maker may make it,
+-- as in BindDevice.
 -- name: DoorOpen :one
 SELECT EXISTS (
     SELECT 1 FROM idp_register_token t
     WHERE t.key_id IS NOT NULL
       AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp() - interval '15 minutes'
+      AND (t.revoked_at IS NOT NULL OR t.consumed_at IS NOT NULL
+           OR t.minted_by NOT LIKE 'user:%'
+           OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
+           OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
 );
 
 -- EndedKeys are the download keys that ended before the end written into them:
--- with the token, or 15 minutes after a registration, for a running download.
+-- with the token, or 10 minutes after a registration, for a running download.
+-- That is 5 minutes before the door closes (DoorOpen), so the ingress hears of it.
 -- name: EndedKeys :many
 SELECT t.key_id::varchar AS key_id, t.key_until::timestamptz AS key_until
 FROM idp_register_token t
 WHERE t.key_until > clock_timestamp()
-  AND LEAST(t.expires_at, t.revoked_at, t.consumed_at + interval '15 minutes') <= clock_timestamp();
+  AND LEAST(t.expires_at, t.revoked_at, t.consumed_at + interval '10 minutes') <= clock_timestamp();
 
--- SettleEndedTokens closes the tokens whose device stays: it joined, and its
--- user exists. A minute after the end, no registration and no join is still
--- under way. The device may also have joined with another token of the user.
+-- JoinedDevice is what a person sees of the device before they register.
+-- name: JoinedDevice :one
+SELECT device_name::varchar AS device_name, joined_at::timestamptz AS joined_at
+FROM idp_register_token
+WHERE token_hash = $1 AND purpose = 'INVITATION' AND joined_at IS NOT NULL;
+
+-- SettleEndedTokens closes the tokens whose device stays: its user exists and
+-- let it in, by a DEVICE token or by saying at the registration that it is
+-- theirs. That may have been with another token. A minute after the end, no
+-- registration and no join is still under way.
 -- name: SettleEndedTokens :exec
 UPDATE idp_register_token t
 SET swept_at = clock_timestamp()
@@ -93,7 +114,8 @@ WHERE t.device_key IS NOT NULL AND t.swept_at IS NULL
   AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) < clock_timestamp() - interval '1 minute'
   AND EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id)
   AND EXISTS (SELECT 1 FROM idp_register_token j
-              WHERE j.user_id = t.user_id AND j.device_key = t.device_key AND j.joined_at IS NOT NULL);
+              WHERE j.user_id = t.user_id AND j.device_key = t.device_key AND j.joined_at IS NOT NULL
+                AND (j.purpose = 'DEVICE' OR j.device_kept));
 
 -- ClaimDevicesToDisconnect takes those whose device goes. Another task takes
 -- none of them for 2 minutes. The conditions of SettleEndedTokens again: a
@@ -108,12 +130,13 @@ WHERE c.id IN (
       AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) < clock_timestamp() - interval '1 minute'
       AND NOT (EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id)
                AND EXISTS (SELECT 1 FROM idp_register_token j
-                           WHERE j.user_id = t.user_id AND j.device_key = t.device_key AND j.joined_at IS NOT NULL))
+                           WHERE j.user_id = t.user_id AND j.device_key = t.device_key AND j.joined_at IS NOT NULL
+                AND (j.purpose = 'DEVICE' OR j.device_kept)))
     ORDER BY t.expires_at
     LIMIT 5
     FOR UPDATE SKIP LOCKED
 )
-RETURNING c.id, c.user_id, c.device_key::varchar AS device_key,
+RETURNING c.id, c.user_id, c.device_key::varchar AS device_key, c.bound_at::timestamptz AS bound_at,
           LEAST(c.expires_at, c.revoked_at, c.consumed_at)::timestamptz AS ended_at;
 
 -- name: MarkSwept :exec

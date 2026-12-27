@@ -204,6 +204,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "getRegisterDevice",
+          "method": "POST",
+          "path": "/idp/api/auth/register-device",
+          "dto": "RegisterDevice",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "getRegisterOptions",
           "method": "POST",
           "path": "/idp/api/auth/register-options",

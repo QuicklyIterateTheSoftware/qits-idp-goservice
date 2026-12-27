@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -74,32 +75,41 @@ func TestWhatNetworkAccessRefuses(t *testing.T) {
 }
 
 func TestADeviceIsRevokedAtNetworkAccess(t *testing.T) {
-	owner := uuid.New()
+	owner, since := uuid.New(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var calls []string
+	created := "2026-12-01T00:00:01Z"
 	revoke := http.StatusOK
 	n := networkAccess(t, func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.RequestURI())
 		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `[{"id":"p1","publicKey":"other"},{"id":"p2","publicKey":"K"}]`)
+			_, _ = io.WriteString(w, `[{"id":"p1","publicKey":"other","createdAt":"2026-12-02T00:00:00Z"},{"id":"p2","publicKey":"K","createdAt":"`+created+`"}]`)
 			return
 		}
 		w.WriteHeader(revoke)
 	})
-	if err := n.Disconnect(t.Context(), owner, "K"); err != nil {
+	if err := n.Disconnect(t.Context(), owner, "K", since); err != nil {
 		t.Fatal(err)
 	}
 	want := "GET /network-access/api/peers?kind=DEVICE&status=ACTIVE&owner=" + owner.String() + "|POST /network-access/api/peers/p2/revoke"
 	if got := strings.Join(calls, "|"); got != want {
 		t.Errorf("calls %s", got)
 	}
-	if calls = nil; n.Disconnect(t.Context(), owner, "gone") != nil || len(calls) != 1 {
+	if calls = nil; n.Disconnect(t.Context(), owner, "gone", since) != nil || len(calls) != 1 {
 		t.Errorf("a device that is not there: %v", calls)
 	}
-	if revoke = http.StatusInternalServerError; n.Disconnect(t.Context(), owner, "K") == nil {
+	if revoke = http.StatusInternalServerError; n.Disconnect(t.Context(), owner, "K", since) == nil {
 		t.Error("a failed revoke is a success")
 	}
+	revoke, calls, created = http.StatusOK, nil, "2026-11-30T23:59:59Z"
+	if err := n.Disconnect(t.Context(), owner, "K", since); err != nil || len(calls) != 1 {
+		t.Errorf("a device from before the token: %v %v", calls, err)
+	}
+	created = "0001-01-01T00:00:00Z"
+	if n.Disconnect(t.Context(), owner, "K", since) == nil {
+		t.Error("a device of an unknown age is a success")
+	}
 	away := connect.NewNetworkAccess("", bearer("self"))
-	if away.Disconnect(t.Context(), owner, "K") == nil {
+	if away.Disconnect(t.Context(), owner, "K", since) == nil {
 		t.Error("no address is a success")
 	}
 }

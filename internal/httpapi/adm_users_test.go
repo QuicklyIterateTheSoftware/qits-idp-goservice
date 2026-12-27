@@ -63,7 +63,7 @@ func TestAdmRegisterTokenMintedByEachAdminCaller(t *testing.T) {
 		t.Errorf("minted_by = %q, want user:%s", got, admin)
 	}
 	// It is an invite: the next person registers with it.
-	if _, _, err := e.Registrations.WithToken(ctx, r.str("token"), "invited-"+admin.String()[:8], nil); err != nil {
+	if _, _, err := e.Registrations.WithToken(ctx, r.str("token"), "invited-"+admin.String()[:8], nil, false); err != nil {
 		t.Fatalf("register with the minted token: %v", err)
 	}
 
@@ -200,7 +200,7 @@ func TestAdmDeletingAUserRemovesItsSessionsAndPublishesOnce(t *testing.T) {
 
 	mint := e.do(http.MethodPost, "/idp/api/register-tokens", "", admAuth(e.sysBasic()))
 	admExpect(t, "mint", mint, http.StatusCreated)
-	reg, _, err := e.Registrations.WithToken(ctx, mint.str("token"), "victim", nil)
+	reg, _, err := e.Registrations.WithToken(ctx, mint.str("token"), "victim", nil, false)
 	if err != nil {
 		t.Fatalf("register victim: %v", err)
 	}

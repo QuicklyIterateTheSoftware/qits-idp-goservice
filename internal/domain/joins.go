@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,17 +54,34 @@ func (r *RegisterTokens) MintConnecting(ctx context.Context, mintedBy string, tt
 	})
 }
 
+// MaxOpenDeviceTokens is how many DEVICE tokens one user may have open at a time, whoever made them.
+const MaxOpenDeviceTokens = 5
+
 // MintDevice mints a token that connects one device of an existing user, and registers nobody.
 func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl time.Duration, user uuid.UUID) (ConnectingMint, error) {
 	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		q = q.WithTx(tx)
+		if _, err := q.LockUserForDeviceToken(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
+			return idpcrypto.NotFound("no such user")
+		} else if err != nil {
+			return err
+		}
 		n, err := q.InsertDeviceToken(ctx, store.InsertDeviceTokenParams{
-			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, UserID: toPGUUID(user),
+			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, UserID: toPGUUID(user), MaxOpen: MaxOpenDeviceTokens,
 			CreatedAt: pgtype.Timestamptz{Time: m.CreatedAt, Valid: true}, ExpiresAt: pgtype.Timestamptz{Time: m.ExpiresAt, Valid: true},
 		})
-		if err == nil && n == 0 {
-			err = idpcrypto.NotFound("no such user")
+		if err != nil {
+			return err
 		}
-		return err
+		if n == 0 {
+			return idpcrypto.Conflict(fmt.Sprintf("this user has %d open device tokens already: use one, revoke one, or wait until one ends", MaxOpenDeviceTokens))
+		}
+		return tx.Commit(ctx)
 	})
 }
 
@@ -173,6 +191,28 @@ func (r *RegisterTokens) MarkJoined(ctx context.Context, id uuid.UUID, publicKey
 	return err
 }
 
+// JoinedDevice is the device that joined with a token.
+type JoinedDevice struct {
+	Name     string
+	JoinedAt time.Time
+}
+
+// JoinedDevice is the device that joined with an open invitation, or nil. Whoever registers is asked
+// whether it is theirs: a stranger may have used the link first.
+func (r *RegisterTokens) JoinedDevice(ctx context.Context, rawToken string) (*JoinedDevice, error) {
+	if err := r.CheckOpen(ctx, rawToken); err != nil {
+		return nil, err
+	}
+	row, err := store.New(r.pool).JoinedDevice(ctx, idpcrypto.HashSecret(rawToken))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &JoinedDevice{Name: row.DeviceName, JoinedAt: row.JoinedAt.Time}, nil
+}
+
 // DoorOpen reports whether the public path has to be open.
 func (r *RegisterTokens) DoorOpen(ctx context.Context) (bool, error) {
 	return store.New(r.pool).DoorOpen(ctx)
@@ -196,11 +236,13 @@ func (r *RegisterTokens) EndedKeys(ctx context.Context) ([]EndedKey, error) {
 	return out, nil
 }
 
-// LeftDevice is a device whose token ended without a user who has it.
+// LeftDevice is a device whose token ended without a user who let it in. BoundAt is when it first
+// asked: what was connected before that is not the token's.
 type LeftDevice struct {
 	Token     uuid.UUID
 	Owner     uuid.UUID
 	PublicKey string
+	BoundAt   time.Time
 	EndedAt   time.Time
 }
 
@@ -216,7 +258,7 @@ func (r *RegisterTokens) LeftDevices(ctx context.Context) ([]LeftDevice, error) 
 	}
 	out := make([]LeftDevice, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, LeftDevice{Token: fromPGUUID(row.ID), Owner: fromPGUUID(row.UserID), PublicKey: row.DeviceKey, EndedAt: row.EndedAt.Time})
+		out = append(out, LeftDevice{Token: fromPGUUID(row.ID), Owner: fromPGUUID(row.UserID), PublicKey: row.DeviceKey, BoundAt: row.BoundAt.Time, EndedAt: row.EndedAt.Time})
 	}
 	return out, nil
 }

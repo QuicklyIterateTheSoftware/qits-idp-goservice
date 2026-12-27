@@ -111,6 +111,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 
 - A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
 - A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.
+- A user has at most 5 open `DEVICE` tokens, whoever made them. The next one is a 409 `conflict`.
 - The mint answers `privateUrl`, and with a public host `publicUrl` and `publicOpen`. It waits up to 15 s until the public page answers. If it does not, show the private link.
 - The person opens the link. The page makes a WireGuard key pair, sends the public key, shows the config and sends the person on to register or to sign in. The private key never leaves the page.
 
@@ -121,11 +122,16 @@ A register token of its own form (qits-5479) also connects one device to the pri
 - Everything that is wrong with a token is one 403 `token-refused`. So is a key that is somebody else's device; the log says which.
 - Nothing of the database is held while qits-network-access is asked. The devices are behind the interface `connect.Network`, since they move to another service later (qits-5348).
 
-**The clean-up.** When a token ends and nobody registered with it, its device is disconnected, a minute later at the earliest. Each task looks every 30 s, and one that fails is tried again until it works. A device that joined for a user who exists stays.
+**The registration has to claim the device.** A stranger may have opened the link first, so a device that joined with an invitation becomes the person's only by their word.
+
+- `POST /idp/api/auth/register-device` with `{token}` answers the device's `name` and `joinedAt`, or `{}`. The register page shows them and asks "Is this your device?".
+- `keepDevice: true` in `POST /idp/api/auth/register` keeps it. `false` or nothing disconnects it by the clean-up, with a passkey as with a password. `qits users register` sends nothing: whoever registers with it connects the device again, with a `DEVICE` token and a new key pair.
+
+**The clean-up.** When a token ends and no user let its device in, the device is disconnected, a minute later at the earliest. A `DEVICE` token's join lets it in, and so does `keepDevice`. Each task looks every 30 s, and one that fails is tried again until it works. A device that was connected before it asked with the token stays: the token did not bring it.
 
 **The public side** is the page and the redeem below `/connect`, and nothing else of the idp.
 
-- The service holds a connection to the public ingress only while a token with a download key is open, and for 15 minutes after the last one, for running downloads. Each task asks the database every 15 s, so nothing has to be repaired after a crash.
+- The service holds a connection to the public ingress only while a token with a download key is open, and for 15 minutes after the last one, for running downloads. The key of a used invitation ends after 10 of them, while the ingress can still be told. The open token of somebody who lost `qits:admin` does not count. Each task asks the database every 15 s, so nothing has to be repaired after a crash.
 - The ingress lets a request through only with a download key. The key in a token opens the downloads of the CLI and the companion too. It is no secret and connects nobody by itself. The seed that signs the keys is in `idp_download_signing_key`.
 - `.config/qits/endpoints.yml` declares the path to the deployer, with `on_demand`. Without that file the deployer names no public host, and there is no door: devices are connected on the private network only.
 - When the database cannot be read, the door stays as it is for 5 minutes and then closes.
