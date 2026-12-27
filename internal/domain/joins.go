@@ -237,7 +237,8 @@ func (r *RegisterTokens) EndedKeys(ctx context.Context) ([]EndedKey, error) {
 }
 
 // LeftDevice is a device whose token ended without a user who let it in. BoundAt is when it first
-// asked: what was connected before that is not the token's.
+// asked with a DEVICE token: what its user connected before that is not the token's. It is zero for an
+// INVITATION, whose reserved id has no other devices.
 type LeftDevice struct {
 	Token     uuid.UUID
 	Owner     uuid.UUID
@@ -258,6 +259,9 @@ func (r *RegisterTokens) LeftDevices(ctx context.Context) ([]LeftDevice, error) 
 	}
 	out := make([]LeftDevice, 0, len(rows))
 	for _, row := range rows {
+		if purposeOf(row.Purpose) == apigen.RegisterTokenPurposeInvitation {
+			row.BoundAt.Time = time.Time{}
+		}
 		out = append(out, LeftDevice{Token: fromPGUUID(row.ID), Owner: fromPGUUID(row.UserID), PublicKey: row.DeviceKey, BoundAt: row.BoundAt.Time, EndedAt: row.EndedAt.Time})
 	}
 	return out, nil

@@ -108,6 +108,10 @@ func TestADeviceIsRevokedAtNetworkAccess(t *testing.T) {
 	if n.Disconnect(t.Context(), owner, "K", since) == nil {
 		t.Error("a device of an unknown age is a success")
 	}
+	revoke, calls = http.StatusOK, nil
+	if err := n.Disconnect(t.Context(), owner, "K", time.Time{}); err != nil || len(calls) != 2 {
+		t.Errorf("whenever it was made: %v %v", calls, err)
+	}
 	away := connect.NewNetworkAccess("", bearer("self"))
 	if away.Disconnect(t.Context(), owner, "K", since) == nil {
 		t.Error("no address is a success")

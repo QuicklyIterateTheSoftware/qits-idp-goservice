@@ -514,6 +514,60 @@ func TestAStrangersDeviceDoesNotBecomeThePersons(t *testing.T) {
 	}
 }
 
+// The register page shows the name of the first join: the device that has the token cannot change it.
+func TestAJoinedDeviceKeepsItsFirstName(t *testing.T) {
+	b := newBench(t)
+	named := func(m domain.ConnectingMint, key, name, want string) {
+		t.Helper()
+		_, err := b.join.Redeem(t.Context(), apigen.JoinRequest{Token: m.Token, PublicKey: key, Name: name})
+		if code(err) != want {
+			t.Fatal(err)
+		}
+	}
+	stored := func(m domain.ConnectingMint) (name string) {
+		if err := b.Pool.QueryRow(t.Context(), "SELECT device_name FROM idp_register_token WHERE id = $1", m.ID).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	m, key := b.invitation(), wgKey()
+	b.Network.Fail(func(connect.Device) error { return errors.New("no route") })
+	named(m, key, "first", "try-again")
+	b.Network.Fail(nil)
+	named(m, key, "yours", "")
+	named(m, key, "alices-laptop", "")
+	if d, err := b.RegisterTokens.JoinedDevice(t.Context(), m.Token); err != nil || d == nil || d.Name != "first" {
+		t.Errorf("the person is shown %+v %v", d, err)
+	}
+	// With a DEVICE token the name can be taken. The one that worked counts, and stays.
+	m, key = b.device(b.user("alice")), wgKey()
+	b.Network.Fail(func(connect.Device) error { return connect.ErrNameTaken })
+	named(m, key, "taken", "name-taken")
+	b.Network.Fail(nil)
+	named(m, key, "free", "")
+	named(m, key, "other", "")
+	if got := stored(m); got != "free" {
+		t.Errorf("the list shows %q", got)
+	}
+}
+
+// The clocks of the database and of the network are hours apart. An invitation's reserved id has no
+// device from before, so its stranger's device goes all the same.
+func TestAnInvitationsDeviceGoesWhateverTheClocksSay(t *testing.T) {
+	b := newBench(t)
+	m, key := b.invitation(), wgKey()
+	b.Network.Fail(func(d connect.Device) error {
+		b.Network.Has(connect.Device{Owner: d.Owner, Name: d.Name, PublicKey: d.PublicKey}, time.Now().Add(-5*time.Hour))
+		return nil
+	})
+	b.joins(m.Token, key, "")
+	b.Network.Fail(nil)
+	b.registers(m.Token, "alice")
+	b.later(2 * time.Minute)
+	b.sweeper.Sweep(t.Context())
+	b.gone(key, 1)
+}
+
 // A yes counts for a device that joined, not for one that comes after it.
 func TestAYesWithoutADeviceKeepsNone(t *testing.T) {
 	b := newBench(t)
