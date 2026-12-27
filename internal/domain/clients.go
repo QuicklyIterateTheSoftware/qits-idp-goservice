@@ -732,6 +732,18 @@ func (d *DynamicClients) Commission(
 	return rec, nil
 }
 
+// ByID reads a commissioned client past the cache: another task may have decommissioned it.
+func (d *DynamicClients) ByID(ctx context.Context, clientID string) (CommissionedClientRecord, bool, error) {
+	row, err := store.New(d.pool).GetCommissionedClient(ctx, clientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CommissionedClientRecord{}, false, nil
+	}
+	if err != nil {
+		return CommissionedClientRecord{}, false, fmt.Errorf("read the commissioned client: %w", err)
+	}
+	return toCommissionedClientRecord(row), true, nil
+}
+
 func (d *DynamicClients) ListByOwner(ctx context.Context, owner string) ([]CommissionedClientRecord, error) {
 	rows, err := store.New(d.pool).ListCommissionedClientsByOwner(ctx, owner)
 	if err != nil {

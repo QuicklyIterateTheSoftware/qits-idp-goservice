@@ -352,6 +352,14 @@ func (c Config) CanonicalAuthority() string {
 	return "idp.qits." + c.Domain
 }
 
+// AgentCommissionerClientID is the client id of qits-workspaces, which alone commissions admin agents.
+// Every service client can commission a token of their kind, so whoever is asked what only an admin may do
+// has to look at its owner (qits-5558). It is no setting: a deployment setting that named another service
+// here would make that one an admin.
+func (c Config) AgentCommissionerClientID() string {
+	return c.Environment + "-qits-workspaces-goservice"
+}
+
 // OnboardingClientID is the client id of qits-onboarding's own service client:
 // <environment>-<application>, the way every service client is named.
 func (c Config) OnboardingClientID() string {

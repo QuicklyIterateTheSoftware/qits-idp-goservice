@@ -89,8 +89,8 @@ func admin(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	return h.requireAdmin(ctx, r, false)
 }
 
-func adminPerson(h *Handler, ctx context.Context, r *http.Request) callerResult {
-	return h.requireAdminPerson(ctx, r)
+func adminNoService(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	return h.requireAdminNoService(ctx, r)
 }
 
 func person(h *Handler, ctx context.Context, r *http.Request) callerResult {
@@ -199,8 +199,8 @@ var callers = map[apicall.Operation]caller{
 
 	apigen.OpMintRegisterToken:   registerTokenCaller,
 	apigen.OpGetRegisterToken:    registerTokenCaller,
-	apigen.OpListRegisterTokens:  adminPerson,
-	apigen.OpRevokeRegisterToken: adminPerson,
+	apigen.OpListRegisterTokens:  adminNoService,
+	apigen.OpRevokeRegisterToken: adminNoService,
 	apigen.OpListDeviceTokens:    person,
 	apigen.OpMintDeviceToken:     deviceTokenMinter,
 	apigen.OpRevokeDeviceToken:   person,

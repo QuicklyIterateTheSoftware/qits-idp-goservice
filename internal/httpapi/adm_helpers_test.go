@@ -26,6 +26,8 @@ type admEnv struct {
 	t         *testing.T
 	sysID     string
 	sysSecret string
+	// agentsSecret is the secret of qits-workspaces, once it is asked for (workspaces).
+	agentsSecret string
 }
 
 func admStart(t *testing.T) *admEnv {

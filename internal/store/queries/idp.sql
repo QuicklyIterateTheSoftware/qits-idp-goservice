@@ -119,6 +119,11 @@ SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_ref
 FROM idp_token
 WHERE id = $1;
 
+-- name: GetCommissionedTokenBySubject :one
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+FROM idp_token
+WHERE subject = $1;
+
 -- name: GetCommissionedTokenBySubjectForUpdate :one
 SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
 FROM idp_token

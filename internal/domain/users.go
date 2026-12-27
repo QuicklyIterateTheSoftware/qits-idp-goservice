@@ -109,8 +109,8 @@ type Invitation struct {
 	RegisterTokenRecord
 	State     apigen.RegisterTokenState
 	ExpiresAt time.Time
-	// MintedBy and RevokedBy are a client's id or user:<uuid>. The names are the client's id, the
-	// username, or user:<uuid> once that user is deleted.
+	// MintedBy and RevokedBy are a client's id, user:<uuid> or agent:<id>. The names are the same, but
+	// for a user who is not deleted the username.
 	MintedBy        string
 	MintedByName    string
 	CreatedUsername *string // kept when the user is deleted

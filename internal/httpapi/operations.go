@@ -199,6 +199,8 @@ func registerTokenActor(caller callerResult) string {
 		return caller.client.ClientID
 	case caller.account != nil:
 		return "user:" + caller.account.UserID.String()
+	case caller.adminAgent != "":
+		return caller.adminAgent
 	}
 	return ""
 }
