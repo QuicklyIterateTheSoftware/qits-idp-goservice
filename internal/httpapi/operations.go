@@ -205,13 +205,13 @@ func registerTokenActor(caller callerResult) string {
 
 func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegisterTokenCall) (apigen.MintRegisterTokenAnswer, error) {
 	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400, 500: apigen.MintRegisterToken500}
-	// The bootstrap, qits-onboarding and older CLIs send no body.
 	req, err := call.Body(MaxBodyBytes)
-	if err != nil && !noBody(err) {
+	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
 	ttl := domain.RegisterTokenTTL
-	if req.TTL != "" {
+	// The bootstrap, qits-onboarding and older CLIs send no body.
+	if req != nil && req.TTL != "" {
 		if ttl, err = time.ParseDuration(req.TTL); err != nil {
 			return refuse(h, ctx, idpcrypto.InvalidRequest("ttl must be a duration such as 24h or 90m"), refused)
 		}

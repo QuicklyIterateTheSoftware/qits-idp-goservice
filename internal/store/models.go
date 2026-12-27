@@ -66,6 +66,7 @@ type IdpRegisterToken struct {
 	RevokedAt       pgtype.Timestamptz
 	RevokedBy       *string
 	CreatedUsername *string
+	UserID          pgtype.UUID
 }
 
 type IdpSeed struct {

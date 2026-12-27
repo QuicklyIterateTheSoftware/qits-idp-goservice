@@ -222,7 +222,7 @@ SELECT EXISTS (
 -- LockRegisterToken holds the row, open or not, so that whoever waits for it
 -- judges it by a time after the wait.
 -- name: LockRegisterToken :one
-SELECT id, expires_at, consumed_at, revoked_at
+SELECT id, user_id, expires_at, consumed_at, revoked_at
 FROM idp_register_token
 WHERE token_hash = $1
 FOR UPDATE;

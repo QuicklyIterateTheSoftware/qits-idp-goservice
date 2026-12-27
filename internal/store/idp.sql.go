@@ -1530,7 +1530,7 @@ func (q *Queries) ListWebAuthnCredentialsByUser(ctx context.Context, userID pgty
 }
 
 const lockRegisterToken = `-- name: LockRegisterToken :one
-SELECT id, expires_at, consumed_at, revoked_at
+SELECT id, user_id, expires_at, consumed_at, revoked_at
 FROM idp_register_token
 WHERE token_hash = $1
 FOR UPDATE
@@ -1538,6 +1538,7 @@ FOR UPDATE
 
 type LockRegisterTokenRow struct {
 	ID         pgtype.UUID
+	UserID     pgtype.UUID
 	ExpiresAt  pgtype.Timestamptz
 	ConsumedAt pgtype.Timestamptz
 	RevokedAt  pgtype.Timestamptz
@@ -1550,6 +1551,7 @@ func (q *Queries) LockRegisterToken(ctx context.Context, tokenHash string) (Lock
 	var i LockRegisterTokenRow
 	err := row.Scan(
 		&i.ID,
+		&i.UserID,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
 		&i.RevokedAt,

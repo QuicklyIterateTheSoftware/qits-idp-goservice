@@ -91,6 +91,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - A refused token gets one answer, whether it is unknown, used, expired or revoked: 401 `invalid_credentials`. Only the list tells which.
 - Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
 - `minted_by` is the client id, or `user:<id>`.
+- `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
 
 qits-onboarding mints with its own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403.

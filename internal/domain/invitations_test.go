@@ -45,6 +45,15 @@ func domInvitation(t *testing.T, env *testkit.Env, id uuid.UUID) domain.Invitati
 	return domain.Invitation{}
 }
 
+// domReserved is the user id the token holds for whoever registers with it.
+func domReserved(t *testing.T, env *testkit.Env, id uuid.UUID) (reserved uuid.UUID) {
+	t.Helper()
+	if err := env.Pool.QueryRow(context.Background(), "SELECT user_id FROM idp_register_token WHERE id = $1", id).Scan(&reserved); err != nil {
+		t.Fatal(err)
+	}
+	return reserved
+}
+
 func domCount(t *testing.T, env *testkit.Env, sql string, args ...any) int {
 	t.Helper()
 	var n int
@@ -110,6 +119,7 @@ func TestHowLongAnInvitationMayLast(t *testing.T) {
 func TestOneInvitationRegistersOnePersonOfManyAtOnce(t *testing.T) {
 	env := domEnv(t)
 	mint := domMint(t, env)
+	reserved := domReserved(t, env, mint.ID)
 	const people = 8
 	errs := make([]error, people)
 	var wg sync.WaitGroup
@@ -129,6 +139,25 @@ func TestOneInvitationRegistersOnePersonOfManyAtOnce(t *testing.T) {
 	}
 	if n := domCount(t, env, "SELECT count(*) FROM idp_user"); won != 1 || n != 1 {
 		t.Errorf("%d registrations succeeded and %d users exist, want 1 and 1", won, n)
+	}
+	if domCount(t, env, "SELECT count(*) FROM idp_user WHERE id = $1", reserved) != 1 {
+		t.Error("the user does not have the id the token reserved")
+	}
+}
+
+func TestAnInvitedPersonGetsTheReservedID(t *testing.T) {
+	env := domEnv(t)
+	first, second := domMint(t, env), domMint(t, env)
+	reserved := domReserved(t, env, first.ID)
+	if reserved == domReserved(t, env, second.ID) {
+		t.Fatal("two tokens reserve the same id")
+	}
+	made, _, err := env.Registrations.WithToken(context.Background(), first.Token, "alice", nil)
+	if err != nil || made.Account.UserID != reserved {
+		t.Fatalf("user = %s, want the reserved %s: %v", made.Account.UserID, reserved, err)
+	}
+	if got := domInvitation(t, env, first.ID); got.CreatedUserID == nil || *got.CreatedUserID != reserved {
+		t.Errorf("the token names %v", got.CreatedUserID)
 	}
 }
 
@@ -215,6 +244,12 @@ func TestTheReleaseBeforeRegistersNobodyWithAnEndedToken(t *testing.T) {
 		}
 	}
 	domExec(t, env.Pool, consume, open.ID, time.Now(), reg.Account.UserID)
+	if domReserved(t, env, open.ID) == reg.Account.UserID {
+		t.Error("that release does not know the reserved id")
+	}
+	if got := domInvitation(t, env, open.ID); got.CreatedUserID == nil || *got.CreatedUserID != reg.Account.UserID {
+		t.Errorf("the user that release made: %v", got.CreatedUserID)
+	}
 	if got := domInvitation(t, env, open.ID); got.State != apigen.RegisterTokenStateUsed || got.CreatedUsername == nil || *got.CreatedUsername != "alice" {
 		t.Errorf("spent by the release before: %+v", got)
 	}
@@ -222,6 +257,9 @@ func TestTheReleaseBeforeRegistersNobodyWithAnEndedToken(t *testing.T) {
 	id := uuid.New()
 	domExec(t, env.Pool, `INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, consumed_at, created_user_id)
 		VALUES ($1, 'h', 'old', now(), NULL, NULL)`, id)
+	if domReserved(t, env, id) == uuid.Nil {
+		t.Error("minted by the release before, it reserves no id")
+	}
 	if left := time.Until(domInvitation(t, env, id).ExpiresAt); left < 167*time.Hour || left > 169*time.Hour {
 		t.Errorf("minted by the release before, it lasts %s, want 7 days", left)
 	}

@@ -685,7 +685,7 @@ func (r *Registrations) WithToken(
 		generatedPW = &pw
 	}
 
-	userID := newUUID()
+	userID := fromPGUUID(tokRow.UserID) // reserved when the token was minted
 	_, err = q.InsertUser(ctx, store.InsertUserParams{
 		ID:           toPGUUID(userID),
 		Username:     validUser,

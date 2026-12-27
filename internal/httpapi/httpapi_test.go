@@ -14,6 +14,7 @@ import (
 	"time"
 
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )

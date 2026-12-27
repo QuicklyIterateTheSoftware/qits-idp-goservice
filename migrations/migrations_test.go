@@ -128,6 +128,10 @@ func TestRegisterTokensFromBeforeEndSevenDaysAfterTheMigration(t *testing.T) {
 		WHERE revoked_at IS NULL AND expires_at BETWEEN now() + interval '167 hours' AND now() + interval '168 hours'`).Scan(&ends); err != nil || ends != 3 {
 		t.Errorf("%d of 3 end in 7 days: %v", ends, err)
 	}
+	var ids, kept int
+	if err := pool.QueryRow(ctx, `SELECT count(DISTINCT user_id), count(*) FILTER (WHERE user_id = created_user_id) FROM idp_register_token`).Scan(&ids, &kept); err != nil || ids != 3 || kept != 1 {
+		t.Errorf("%d reserved ids, %d of them of a user who exists: %v", ids, kept, err)
+	}
 	var spent, named int
 	if err := pool.QueryRow(ctx, `SELECT count(consumed_at), count(*) FILTER (WHERE created_username = 'alice' AND token_hash = 'spent')
 		FROM idp_register_token`).Scan(&spent, &named); err != nil || spent != 2 || named != 1 {
