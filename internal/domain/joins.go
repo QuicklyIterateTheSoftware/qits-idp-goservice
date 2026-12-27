@@ -276,3 +276,37 @@ func (r *RegisterTokens) LeftDevices(ctx context.Context) ([]LeftDevice, error) 
 func (r *RegisterTokens) Swept(ctx context.Context, token uuid.UUID) error {
 	return store.New(r.pool).MarkSwept(ctx, toPGUUID(token))
 }
+
+// MintedOnServer is the maker of a token that somebody made on the server itself, with the idp's own
+// command (qits-5482). It is neither a client's id nor user:<id>, and the list shows it as it is.
+const MintedOnServer = "the server"
+
+// MintedOnServerTTL is how long such a token is good. It is short: whoever makes one is about to use it,
+// and nothing of it may stay behind.
+const MintedOnServerTTL = time.Hour
+
+// MadeOnServer are the tokens made on the server since then, oldest first.
+func (r *RegisterTokens) MadeOnServer(ctx context.Context, since time.Time) ([]ServerToken, error) {
+	rows, err := store.New(r.pool).MadeOnServer(ctx, store.MadeOnServerParams{MintedBy: MintedOnServer, CreatedAt: pgtype.Timestamptz{Time: since, Valid: true}})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ServerToken, 0, len(rows))
+	for _, row := range rows {
+		t := ServerToken{ID: fromPGUUID(row.ID), Purpose: purposeOf(row.Purpose), CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time}
+		if row.Username != nil {
+			t.Username = *row.Username
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// ServerToken is a token made on the server. Username is "" for an INVITATION nobody has used yet.
+type ServerToken struct {
+	ID        uuid.UUID
+	Purpose   apigen.RegisterTokenPurpose
+	Username  string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}

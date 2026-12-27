@@ -159,3 +159,11 @@ RETURNING c.id, c.user_id, c.purpose, c.device_key::varchar AS device_key, c.bou
 
 -- name: MarkSwept :exec
 UPDATE idp_register_token SET swept_at = clock_timestamp() WHERE id = $1;
+
+-- MadeOnServer is what `connect-device` made since a moment (qits-5482).
+-- name: MadeOnServer :many
+SELECT t.id, t.purpose, t.created_at, t.expires_at, u.username
+FROM idp_register_token t
+LEFT JOIN idp_user u ON u.id = t.user_id
+WHERE t.minted_by = $1 AND t.created_at > $2
+ORDER BY t.created_at;

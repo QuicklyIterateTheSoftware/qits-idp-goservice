@@ -146,10 +146,10 @@ type Invitation struct {
 	DeviceName *string `json:"deviceName"`
 	// When that device was connected first.
 	JoinedAt *string `json:"joinedAt"`
-	// Who made it: user:<the user's id>, or the id of a service client.
+	// Who made it: user:<the user's id>, the id of a service client, or `the server` for one made
+	// there with the command connect-device.
 	MintedBy string `json:"mintedBy"`
-	// The same for people: the username, or the id of a service client. A deleted user is
-	// user:<id>.
+	// For a person the username, else as mintedBy. A deleted user is user:<id>.
 	MintedByName string `json:"mintedByName"`
 	CreatedAt    string `json:"createdAt"`
 	ExpiresAt    string `json:"expiresAt"`
