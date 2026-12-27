@@ -10,6 +10,8 @@
 -- then on the token is that device's alone. joined_at is its first success.
 -- device_kept: whoever registered said that the device is theirs. A stranger may
 -- have used the link first, so without that it does not become the person's.
+-- The release before this one never asks. A person who registers with it, while
+-- both run during a deployment, loses the device and connects it again.
 -- sweep_at and swept_at belong to the clean-up after the token's end
 -- (internal/connect, Sweeper).
 --
