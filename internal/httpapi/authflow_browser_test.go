@@ -419,12 +419,12 @@ func TestAuthflowEveryLoginFailureIsTheSame401(t *testing.T) {
 	a := authflowNewAuthenticator(t, env, "none")
 	gone := authflowUsername("gone")
 	authflowRegisterPasskey(t, env, a, gone)
-	if err := env.Users.Delete(ctx, gone, nil); err != nil {
+	if err := env.Users.Delete(ctx, gone, nil, "test"); err != nil {
 		t.Fatalf("delete %s: %v", gone, err)
 	}
 	_, deleted := authflowPasskeyLogin(t, env, a, gone)
 	authflowExpect(t, deleted, http.StatusUnauthorized, "invalid_credentials")
-	if err := env.Users.Delete(ctx, username, nil); err != nil {
+	if err := env.Users.Delete(ctx, username, nil, "test"); err != nil {
 		t.Fatalf("delete %s: %v", username, err)
 	}
 	authflowExpect(t, login(map[string]any{"username": username, "password": "wrong"}), http.StatusUnauthorized, "invalid_credentials")

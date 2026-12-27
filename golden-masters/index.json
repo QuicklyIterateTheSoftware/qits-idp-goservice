@@ -1917,7 +1917,8 @@
               "$.id"
             ],
             "instants": [
-              "$.createdAt"
+              "$.createdAt",
+              "$.expiresAt"
             ],
             "strings": [
               "$.token"
@@ -2674,11 +2675,63 @@
               "$.id"
             ],
             "instants": [
-              "$.createdAt"
+              "$.createdAt",
+              "$.expiresAt"
             ],
             "strings": [
               "$.token"
             ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open invitation, read by an admin signed in to the CLI",
+      "slug": "an-open-invitation-read-by-an-admin-signed-in-to-the-cli",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listRegisterTokens",
+          "method": "GET",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-open-invitation-read-by-an-admin-signed-in-to-the-cli/listRegisterTokens.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].expiresAt"
+            ],
+            "strings": [
+              "$[*].mintedBy",
+              "$[*].mintedByName"
+            ],
+            "listFilteredTo": "$"
+          }
+        },
+        {
+          "operationId": "revokeRegisterToken",
+          "method": "DELETE",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
             "listFilteredTo": null
           }
         }
@@ -3467,7 +3520,8 @@
               "$.id"
             ],
             "instants": [
-              "$.createdAt"
+              "$.createdAt",
+              "$.expiresAt"
             ],
             "strings": [
               "$.token"

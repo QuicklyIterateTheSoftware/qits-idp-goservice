@@ -132,6 +132,30 @@ type GitRefsRequest1 struct {
 // Instant is the document's schema.
 type Instant = time.Time
 
+// Invitation: A register token as the list shows it: never the token or its hash.
+type Invitation struct {
+	ID    string             `json:"id"`
+	State RegisterTokenState `json:"state"`
+	// Who made it: user:<the user's id>, or the id of a service client.
+	MintedBy string `json:"mintedBy"`
+	// The same for people: the username, or the id of a service client. A deleted user is
+	// user:<id>.
+	MintedByName string `json:"mintedByName"`
+	CreatedAt    string `json:"createdAt"`
+	ExpiresAt    string `json:"expiresAt"`
+	// When somebody registered with it.
+	ConsumedAt *string `json:"consumedAt"`
+	// The user who registered with it; null once that user is deleted.
+	CreatedUserID *string `json:"createdUserId"`
+	// The name of that user, kept when the user is deleted.
+	CreatedUsername *string `json:"createdUsername"`
+	RevokedAt       *string `json:"revokedAt"`
+	// Who revoked it, as mintedBy.
+	RevokedBy *string `json:"revokedBy"`
+	// Who revoked it, as mintedByName.
+	RevokedByName *string `json:"revokedByName"`
+}
+
 // IntrospectRequest is the document's schema.
 type IntrospectRequest struct {
 	Token string `json:"token,omitempty"`
@@ -179,11 +203,20 @@ type LoginRequest struct {
 	Remember  *bool           `json:"remember,omitempty"`
 }
 
+// MintRequest is the document's schema.
+type MintRequest struct {
+	// How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it:
+	// 24h.
+	TTL string `json:"ttl,omitempty"`
+}
+
 // MintResponse is the document's schema.
 type MintResponse struct {
 	ID        string `json:"id"`
 	Token     string `json:"token"`
 	CreatedAt string `json:"createdAt"`
+	// Nobody registers with the token from then on.
+	ExpiresAt string `json:"expiresAt"`
 }
 
 // Passkey is the document's schema.
@@ -295,6 +328,52 @@ type TokenView struct {
 	GitRefs     []string          `json:"gitRefs"`
 	CreatedAt   string            `json:"createdAt"`
 	ExpiresAt   *string           `json:"expiresAt"`
+}
+
+// RegisterTokenState: OPEN: one person can register with it. The other states are final.
+type RegisterTokenState struct{ isRegisterTokenState string }
+
+// The values of RegisterTokenState. There are no others: the zero RegisterTokenState is no value, and is not written.
+var (
+	RegisterTokenStateOpen    = RegisterTokenState{"OPEN"}
+	RegisterTokenStateUsed    = RegisterTokenState{"USED"}
+	RegisterTokenStateExpired = RegisterTokenState{"EXPIRED"}
+	RegisterTokenStateRevoked = RegisterTokenState{"REVOKED"}
+)
+
+// ParseRegisterTokenState is the RegisterTokenState that s names, or an *apicall.EnumError.
+func ParseRegisterTokenState(s string) (RegisterTokenState, error) {
+	switch s {
+	case "OPEN":
+		return RegisterTokenStateOpen, nil
+	case "USED":
+		return RegisterTokenStateUsed, nil
+	case "EXPIRED":
+		return RegisterTokenStateExpired, nil
+	case "REVOKED":
+		return RegisterTokenStateRevoked, nil
+	}
+	return RegisterTokenState{}, &apicall.EnumError{Enum: "RegisterTokenState", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero RegisterTokenState.
+func (e RegisterTokenState) String() string { return e.isRegisterTokenState }
+
+// IsZero reports whether e is no value.
+func (e RegisterTokenState) IsZero() bool { return e == RegisterTokenState{} }
+
+// MarshalText refuses the zero RegisterTokenState.
+func (e RegisterTokenState) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "RegisterTokenState"}
+	}
+	return []byte(e.isRegisterTokenState), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *RegisterTokenState) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseRegisterTokenState(string(text))
+	return err
 }
 
 // RegisterTokenView is the document's schema.
@@ -798,11 +877,54 @@ func DeletePasskey500(body OAuthError) DeletePasskeyAnswer {
 	return DeletePasskeyAnswer{apicall.JSON(500, body)}
 }
 
+// OpListRegisterTokens is the operation listRegisterTokens.
+var OpListRegisterTokens = apicall.Operation{ID: "listRegisterTokens", Pattern: "GET /idp/api/register-tokens"}
+
+// ListRegisterTokensCall is a call of listRegisterTokens.
+type ListRegisterTokensCall struct{ isListRegisterTokensCall apicall.Call }
+
+// ListRegisterTokensAnswer is an answer of listRegisterTokens. Only the functions below make one.
+type ListRegisterTokensAnswer struct{ isListRegisterTokensAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ListRegisterTokensAnswer) With(name, value string) ListRegisterTokensAnswer {
+	return ListRegisterTokensAnswer{a.isListRegisterTokensAnswer.With(name, value)}
+}
+
+// ListRegisterTokens200 answers 200. OK
+func ListRegisterTokens200(body []Invitation) ListRegisterTokensAnswer {
+	return ListRegisterTokensAnswer{apicall.JSON(200, body)}
+}
+
+// ListRegisterTokens401 answers 401. No credentials, or invalid ones.
+func ListRegisterTokens401() ListRegisterTokensAnswer {
+	return ListRegisterTokensAnswer{apicall.Empty(401)}
+}
+
+// ListRegisterTokens403 answers 403. Not a person who holds qits:admin now (by session or
+// bearer). Every service client is refused, and so is a commissioned token.
+func ListRegisterTokens403() ListRegisterTokensAnswer {
+	return ListRegisterTokensAnswer{apicall.Empty(403)}
+}
+
+// ListRegisterTokens500 answers 500. The idp could not answer
+func ListRegisterTokens500(body OAuthError) ListRegisterTokensAnswer {
+	return ListRegisterTokensAnswer{apicall.JSON(500, body)}
+}
+
 // OpMintRegisterToken is the operation mintRegisterToken.
 var OpMintRegisterToken = apicall.Operation{ID: "mintRegisterToken", Pattern: "POST /idp/api/register-tokens"}
 
 // MintRegisterTokenCall is a call of mintRegisterToken.
 type MintRegisterTokenCall struct{ isMintRegisterTokenCall apicall.Call }
+
+// Body is the call's body, of at most limit bytes.
+func (c MintRegisterTokenCall) Body(limit int64) (*MintRequest, error) {
+	return apicall.OptionalBody[MintRequest](c.isMintRegisterTokenCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c MintRegisterTokenCall) ContentType() string { return c.isMintRegisterTokenCall.ContentType() }
 
 // MintRegisterTokenAnswer is an answer of mintRegisterToken. Only the functions below make one.
 type MintRegisterTokenAnswer struct{ isMintRegisterTokenAnswer apicall.Answer }
@@ -817,15 +939,21 @@ func MintRegisterToken201(body MintResponse) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(201, body)}
 }
 
+// MintRegisterToken400 answers 400. The ttl is no duration from 1m to 168h, or the body is no
+// JSON
+func MintRegisterToken400(body OAuthError) MintRegisterTokenAnswer {
+	return MintRegisterTokenAnswer{apicall.JSON(400, body)}
+}
+
 // MintRegisterToken401 answers 401. No credentials, or invalid ones.
 func MintRegisterToken401() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(401)}
 }
 
 // MintRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not a service client with qits:system by Basic, and not qits-onboarding's own
-// service client by bearer. Every other bearer with qits:system is refused, and so is a
-// commissioned token.
+// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
+// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
+// Every other service client is refused, and so is a commissioned token.
 func MintRegisterToken403() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(403)}
 }
@@ -861,9 +989,9 @@ func GetRegisterToken200(body RegisterTokenView) GetRegisterTokenAnswer {
 func GetRegisterToken401() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(401)} }
 
 // GetRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not a service client with qits:system by Basic, and not qits-onboarding's own
-// service client by bearer. Every other bearer with qits:system is refused, and so is a
-// commissioned token.
+// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
+// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
+// Every other service client is refused, and so is a commissioned token.
 func GetRegisterToken403() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(403)} }
 
 // GetRegisterToken404 answers 404. No register token with this id
@@ -874,6 +1002,55 @@ func GetRegisterToken404(body OAuthError) GetRegisterTokenAnswer {
 // GetRegisterToken500 answers 500. The idp could not answer
 func GetRegisterToken500(body OAuthError) GetRegisterTokenAnswer {
 	return GetRegisterTokenAnswer{apicall.JSON(500, body)}
+}
+
+// OpRevokeRegisterToken is the operation revokeRegisterToken.
+var OpRevokeRegisterToken = apicall.Operation{ID: "revokeRegisterToken", Pattern: "DELETE /idp/api/register-tokens/{id}"}
+
+// RevokeRegisterTokenCall is a call of revokeRegisterToken.
+type RevokeRegisterTokenCall struct{ isRevokeRegisterTokenCall apicall.Call }
+
+// ID is the path parameter id. The invitation to take back: its id, from `qits users
+// invitations list`.
+func (c RevokeRegisterTokenCall) ID() UUID { return c.isRevokeRegisterTokenCall.Text("path", "id") }
+
+// RevokeRegisterTokenAnswer is an answer of revokeRegisterToken. Only the functions below make one.
+type RevokeRegisterTokenAnswer struct{ isRevokeRegisterTokenAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a RevokeRegisterTokenAnswer) With(name, value string) RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{a.isRevokeRegisterTokenAnswer.With(name, value)}
+}
+
+// RevokeRegisterToken204 answers 204. No Content
+func RevokeRegisterToken204() RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.Empty(204)}
+}
+
+// RevokeRegisterToken401 answers 401. No credentials, or invalid ones.
+func RevokeRegisterToken401() RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.Empty(401)}
+}
+
+// RevokeRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
+// bearer). Every service client is refused, and so is a commissioned token.
+func RevokeRegisterToken403() RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.Empty(403)}
+}
+
+// RevokeRegisterToken404 answers 404. No register token with this id
+func RevokeRegisterToken404(body OAuthError) RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.JSON(404, body)}
+}
+
+// RevokeRegisterToken409 answers 409. The register token is used, expired or revoked already
+func RevokeRegisterToken409(body OAuthError) RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.JSON(409, body)}
+}
+
+// RevokeRegisterToken500 answers 500. The idp could not answer
+func RevokeRegisterToken500(body OAuthError) RevokeRegisterTokenAnswer {
+	return RevokeRegisterTokenAnswer{apicall.JSON(500, body)}
 }
 
 // OpListRememberedDevices is the operation listRememberedDevices.
@@ -1991,17 +2168,27 @@ func RegisterIdpPasskeysController(mux apicall.Mux, h IdpPasskeysControllerEndpo
 
 // IdpRegisterTokensControllerEndpoints are the operations of the tag Idp Register Tokens Controller.
 type IdpRegisterTokensControllerEndpoints interface {
+	// ListRegisterTokens answers GET /idp/api/register-tokens.
+	// List
+	ListRegisterTokens(ctx context.Context, call ListRegisterTokensCall) (ListRegisterTokensAnswer, error)
 	// MintRegisterToken answers POST /idp/api/register-tokens.
 	// Mint
 	MintRegisterToken(ctx context.Context, call MintRegisterTokenCall) (MintRegisterTokenAnswer, error)
 	// GetRegisterToken answers GET /idp/api/register-tokens/{id}.
 	// Get
 	GetRegisterToken(ctx context.Context, call GetRegisterTokenCall) (GetRegisterTokenAnswer, error)
+	// RevokeRegisterToken answers DELETE /idp/api/register-tokens/{id}.
+	// Revoke
+	RevokeRegisterToken(ctx context.Context, call RevokeRegisterTokenCall) (RevokeRegisterTokenAnswer, error)
 }
 
 // RegisterIdpRegisterTokensController registers them on mux, each behind gate. fail is the body of a 500.
 // options, one at most, say how calls are read and answers written.
 func RegisterIdpRegisterTokensController(mux apicall.Mux, h IdpRegisterTokensControllerEndpoints, gate apicall.Gate, fail apicall.Failure, options ...apicall.Options) {
+	mux.Handle(OpListRegisterTokens.Pattern, gate(OpListRegisterTokens, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ListRegisterTokens(ctx, ListRegisterTokensCall{c})
+		return a.isListRegisterTokensAnswer, err
+	}, options...)))
 	mux.Handle(OpMintRegisterToken.Pattern, gate(OpMintRegisterToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.MintRegisterToken(ctx, MintRegisterTokenCall{c})
 		return a.isMintRegisterTokenAnswer, err
@@ -2009,6 +2196,10 @@ func RegisterIdpRegisterTokensController(mux apicall.Mux, h IdpRegisterTokensCon
 	mux.Handle(OpGetRegisterToken.Pattern, gate(OpGetRegisterToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.GetRegisterToken(ctx, GetRegisterTokenCall{c})
 		return a.isGetRegisterTokenAnswer, err
+	}, options...)))
+	mux.Handle(OpRevokeRegisterToken.Pattern, gate(OpRevokeRegisterToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.RevokeRegisterToken(ctx, RevokeRegisterTokenCall{c})
+		return a.isRevokeRegisterTokenAnswer, err
 	}, options...)))
 }
 

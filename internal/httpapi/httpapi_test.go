@@ -14,6 +14,7 @@ import (
 	"time"
 
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
@@ -160,7 +161,7 @@ func TestDeviceRotationGraceAndReplayRevocation(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint register token: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestWorkstationPKCEAndRefreshReplayFamilyRevocation(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, "carol", nil)
 	if err != nil {
 		t.Fatalf("register carol: %v", err)
@@ -246,14 +247,14 @@ func TestUserDeletePublishesUserDeletedAndClearsChildren(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, "dave", nil)
 	if err != nil {
 		t.Fatalf("register dave: %v", err)
 	}
 	_, _ = env.Devices.Remember(ctx, reg.Account, "Browser/1")
 
-	if err := env.Users.Delete(ctx, "dave", nil); err != nil {
+	if err := env.Users.Delete(ctx, "dave", nil, "test"); err != nil {
 		t.Fatalf("delete dave: %v", err)
 	}
 	if len(env.Publisher.Events) != 1 || env.Publisher.Events[0].Name != "UserDeleted" {

@@ -39,8 +39,9 @@ type Options struct {
 	PublicEndpointRegistrars []string
 	// ServiceProjectRegistrars are too.
 	ServiceProjectRegistrars []string
-	// ServiceClientManagers and ServiceClientCollectors are too.
+	// ServiceClientManagers, RegisterTokenMinters and ServiceClientCollectors are too.
 	ServiceClientManagers   []string
+	RegisterTokenMinters    []string
 	ServiceClientCollectors []string
 }
 
@@ -163,6 +164,7 @@ func Start(t testing.TB, opts Options) *Env {
 		PublicEndpointRegistrars: registrars,
 		ServiceProjectRegistrars: idSet(opts.ServiceProjectRegistrars, "dev-qits-deployments-goservice"),
 		ServiceClientManagers:    idSet(opts.ServiceClientManagers, "dev-qits-deployments-goservice", "dev-qits-bootstrap"),
+		RegisterTokenMinters:     idSet(opts.RegisterTokenMinters, "dev-qits-bootstrap"),
 		ServiceClientCollectors:  idSet(opts.ServiceClientCollectors, "dev-qits-orchestrator-goservice"),
 		Environment:              "dev",
 		OnboardingApplication:    "qits-onboarding",

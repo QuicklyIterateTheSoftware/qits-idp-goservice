@@ -25,6 +25,8 @@ type admDoor struct {
 func admDoors() []admDoor {
 	return []admDoor{
 		{"mint register token", http.MethodPost, "/idp/api/register-tokens"},
+		{"list register tokens", http.MethodGet, "/idp/api/register-tokens"},
+		{"revoke a register token", http.MethodDelete, "/idp/api/register-tokens/" + uuid.NewString()},
 		{"list users", http.MethodGet, "/idp/api/users"},
 		{"delete user", http.MethodDelete, "/idp/api/users/nobody-" + uuid.NewString()},
 	}
@@ -507,6 +509,8 @@ func TestAdmStoreFailureIsAServerError(t *testing.T) {
 	}{
 		{http.MethodPost, "/idp/api/register-tokens", "", admAuth(e.sysBasic())},
 		{http.MethodGet, "/idp/api/register-tokens/" + uuid.NewString(), "", admAuth(e.sysBasic())},
+		{http.MethodGet, "/idp/api/register-tokens", "", admBearer(adminBearer)},
+		{http.MethodDelete, "/idp/api/register-tokens/" + uuid.NewString(), "", admBearer(adminBearer)},
 		{http.MethodGet, "/idp/api/users", "", admAuth(e.sysBasic())},
 		{http.MethodGet, "/idp/api/users", "", admBearer(adminBearer)},
 		{http.MethodGet, "/idp/api/users", "", admSession(session)},

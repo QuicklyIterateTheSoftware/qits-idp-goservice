@@ -56,12 +56,17 @@ type IdpDeviceSecret struct {
 }
 
 type IdpRegisterToken struct {
-	ID            pgtype.UUID
-	TokenHash     string
-	MintedBy      string
-	CreatedAt     pgtype.Timestamptz
-	ConsumedAt    pgtype.Timestamptz
-	CreatedUserID pgtype.UUID
+	ID              pgtype.UUID
+	TokenHash       string
+	MintedBy        string
+	CreatedAt       pgtype.Timestamptz
+	ConsumedAt      pgtype.Timestamptz
+	CreatedUserID   pgtype.UUID
+	ExpiresAt       pgtype.Timestamptz
+	RevokedAt       pgtype.Timestamptz
+	RevokedBy       *string
+	CreatedUsername *string
+	UserID          pgtype.UUID
 }
 
 type IdpSeed struct {

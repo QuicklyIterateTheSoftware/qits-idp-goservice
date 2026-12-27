@@ -17,6 +17,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
 
@@ -307,7 +308,7 @@ func authflowExpect(t *testing.T, r authflowResp, status int, errCode string) {
 
 func authflowMint(t *testing.T, env *testkit.Env) string {
 	t.Helper()
-	m, err := env.RegisterTokens.Mint(context.Background(), "test-edge")
+	m, err := env.RegisterTokens.Mint(context.Background(), "test-edge", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint register token: %v", err)
 	}

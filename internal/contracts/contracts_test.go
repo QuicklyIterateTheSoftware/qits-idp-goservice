@@ -38,6 +38,7 @@ func start(t *testing.T) (*testkit.Env, *states) {
 		PublicEndpointRegistrars: []string{stateCaller},
 		ServiceProjectRegistrars: []string{stateCaller},
 		ServiceClientManagers:    []string{stateCaller},
+		RegisterTokenMinters:     []string{stateCaller},
 		ServiceClientCollectors:  []string{stateCaller},
 	})
 	return env, newStates(t, env)

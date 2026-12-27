@@ -99,6 +99,13 @@ type Config struct {
 	// rotate a client gets its new secret, and with it all its rights.
 	ServiceClientManagers map[string]bool
 
+	// RegisterTokenMinters are the service clients that may mint register tokens
+	// and read one by id with Basic (qits-5478, QITS_IDP_REGISTER_TOKEN_MINTERS,
+	// default the bootstrap's client, <environment>-qits-bootstrap). Whoever
+	// mints one can register with it, and is then an admin. qits-onboarding is
+	// not here: OnboardingApplication lets it in by its bearer.
+	RegisterTokenMinters map[string]bool
+
 	// ServiceClientCollectors are the service clients that may run the clean-up
 	// of service clients (qits-5325, QITS_IDP_SERVICE_CLIENT_COLLECTORS, default
 	// the orchestrator's client, <environment>-qits-orchestrator-goservice). It
@@ -292,6 +299,7 @@ func Load() (Config, error) {
 		PublicEndpointRegistrars: envSet("QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", env+"-qits-deployments-goservice"),
 		ServiceProjectRegistrars: envSet("QITS_IDP_SERVICE_PROJECT_REGISTRARS", env+"-qits-deployments-goservice"),
 		ServiceClientManagers:    envNames("QITS_IDP_SERVICE_CLIENT_MANAGERS", env+"-qits-deployments-goservice,"+env+"-qits-bootstrap"),
+		RegisterTokenMinters:     envNames("QITS_IDP_REGISTER_TOKEN_MINTERS", env+"-qits-bootstrap"),
 		ServiceClientCollectors:  envNames("QITS_IDP_SERVICE_CLIENT_COLLECTORS", env+"-qits-orchestrator-goservice"),
 		PlainAddr:                envOr("QITS_HTTP_ADDR", ":8080"),
 		TLSAddr:                  envOr("QITS_TLS_ADDR", ":443"),

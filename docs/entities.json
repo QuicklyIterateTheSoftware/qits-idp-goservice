@@ -202,6 +202,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "listRegisterTokens",
+          "method": "GET",
+          "path": "/idp/api/register-tokens",
+          "dto": "Invitation",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
           "operationId": "mintRegisterToken",
           "method": "POST",
           "path": "/idp/api/register-tokens",
@@ -215,6 +223,14 @@
           "path": "/idp/api/auth/register",
           "dto": "RegisteredView",
           "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "revokeRegisterToken",
+          "method": "DELETE",
+          "path": "/idp/api/register-tokens/{id}",
+          "dto": null,
+          "kind": null,
           "cardinality": "single"
         }
       ]

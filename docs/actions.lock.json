@@ -25,6 +25,18 @@
         }
       ]
     },
+    "users invitations list": {},
+    "users invitations revoke": {
+      "args": [
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "users list": {},
     "users subjects": {}
   }

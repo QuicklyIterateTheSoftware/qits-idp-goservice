@@ -75,13 +75,30 @@ Whoever may rotate a service client's secret gets the new one, and with it all r
 - Every other service client answers 403, also for its own client, and the log has a WARN with the caller and the client it asked for.
 - A setting that is missing or names nobody counts as the default, so a slip does not lock out the deployer or the bootstrap.
 
-## Register tokens and qits-onboarding
+## Register tokens: the invitations
 
-`POST /idp/api/register-tokens` mints an invite (`{id, token, createdAt}`); `GET /idp/api/register-tokens/{id}` reads it back as `{id, createdAt, consumedAt, createdUserId}` (both null until a person registers with it; never the token or its hash; 404 for an unknown id). Both admit `qits:admin` and, on top of it, qits-onboarding's own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403. A token minted that way records the client id as `minted_by`. The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
+A register token registers one user, once, and that user is an admin (qits-5478).
 
-## Cutover Proxy (`QITS_IDP_JAVA_ORIGIN`)
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /idp/api/register-tokens` | an admin, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours |
+| `GET /idp/api/register-tokens` | an admin, no service client | every token ever minted, newest first |
+| `DELETE /idp/api/register-tokens/{id}` | as the list | takes back an open one; 409 when it is not open any more |
+| `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}`, for qits-onboarding |
 
-During the `qits-3710` migration, `internal/upstream` proxies requests for secrets/identities not yet present in `qits_idp_goservice` (signing keys, service clients, commissioned clients/tokens, sessions, remembered devices, users, register tokens, authorization codes, refresh tokens) to legacy Java `qits-idp` (`QITS_IDP_JAVA_ORIGIN`, default `http://<env>-qits-idp:8080`, set `off` to disable) and merges legacy JWKS keys into `/idp/jwks`.
+- No answer but the mint's has the token, and none has its hash.
+- The state is derived: `USED`, `REVOKED`, `EXPIRED`, else `OPEN`. A registration locks the row and spends it in one transaction, so of several requests at once only one succeeds.
+- A refused token gets one answer, whether it is unknown, used, expired or revoked: 401 `invalid_credentials`. Only the list tells which.
+- Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
+- Every other service client answers 403, and the log has a WARN with the caller: with a token it could make itself an admin. The setting `QITS_IDP_REGISTER_TOKEN_MINTERS` (comma list of client ids, default `<QITS_ENVIRONMENT>-qits-bootstrap`) names those that may come by Basic; one that names nobody counts as the default.
+- `minted_by` is the client id, or `user:<id>`.
+- A token of a person counts only while they have `qits:admin`. Deleting a user revokes their open tokens in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
+- `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
+- Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
+
+qits-onboarding mints with its own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403.
+
+The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
 
 ## Development
 

@@ -29,7 +29,7 @@ func admCookieLines(r admResp, prefix string) []string {
 
 // DeviceCookieTest, on a public install (QITS_DOMAIN=wohlben.eu) behind TLS.
 func TestAdmDeviceCookieOnAPublicInstall(t *testing.T) {
-	env := testkit.Start(t, testkit.Options{Domain: "wohlben.eu"})
+	env := testkit.Start(t, testkit.Options{RegisterTokenMinters: []string{"test-broad"}, Domain: "wohlben.eu"})
 	e := &admEnv{Env: env, t: t, sysID: "test-broad"}
 	e.sysSecret = e.createServiceClient("test-broad")
 	ctx := context.Background()
