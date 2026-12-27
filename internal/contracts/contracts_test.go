@@ -120,7 +120,7 @@ func TestEveryCallHasAPact(t *testing.T) {
 		Pacts: ownPacts(t),
 		Excluded: map[string]string{
 			"internal/httpapi.AnonymousSurfaceCheck": "Self loopback readiness probe (GET 127.0.0.1/idp/.well-known/openid-configuration and /idp/jwks), not an outbound call to another service",
-			"internal/connect.Door.Await":            "HEAD of this service's own page at its public address, through the public ingress",
+			"internal/connect.Door.await":            "HEAD of this service's own page at its public address, through the public ingress",
 		},
 	})
 }

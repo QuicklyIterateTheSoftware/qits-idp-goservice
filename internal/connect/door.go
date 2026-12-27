@@ -303,10 +303,21 @@ func (d *Door) PublicLink(key, token string) string {
 // It asks 4 times at most: the ingress refuses an address after 10 wrong keys a minute.
 func (d *Door) Await(ctx context.Context, key string) bool {
 	d.Wake()
+	return d.await(ctx, key, 15*time.Second, 1, 2, 4, 6)
+}
+
+// AwaitOther is Await for a process that does not run the door itself. The service sees the new token
+// within Every (15 s) and then opens the path, so this waits up to 45 s. It asks 7 times at most.
+func (d *Door) AwaitOther(ctx context.Context, key string) bool {
+	return d.await(ctx, key, 45*time.Second, 3, 5, 6, 6, 6, 7, 7)
+}
+
+func (d *Door) await(ctx context.Context, key string, atMost time.Duration, pauses ...time.Duration) bool {
+	d.init()
 	if d.PublicOrigin == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, atMost)
 	defer cancel()
 	select {
 	case d.probe <- struct{}{}:
@@ -319,7 +330,7 @@ func (d *Door) Await(ctx context.Context, key string) bool {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout:       3 * time.Second,
 	}
-	for _, pause := range []time.Duration{1, 2, 4, 6} {
+	for _, pause := range pauses {
 		select {
 		case <-ctx.Done():
 			return false

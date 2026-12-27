@@ -41,6 +41,11 @@ const Publisher = "qits-idp-goservice"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	if len(os.Args) > 1 {
+		code := command(ctx, os.Args[1:], os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
+	}
 	err := run(ctx, nil)
 	stop()
 	if err != nil {
@@ -219,6 +224,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		log.Warn("no alarm for a public path that stays open: its gauge could not be registered", "error", err)
 	}
 	sweeper := &connect.Sweeper{Tokens: registerTokens, Network: network, Log: log}
+	serverWatch := &connect.ServerWatch{Tokens: registerTokens, Log: log}
 
 	var plainBase atomic.Value
 	plainBase.Store("")
@@ -296,6 +302,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	// They end with ctx, as the listeners do, so both drain at the same time.
 	bgWG.Go(func() { door.Run(bgCtx) })
 	bgWG.Go(func() { sweeper.Run(bgCtx) })
+	bgWG.Go(func() { serverWatch.Run(bgCtx) })
 
 	log.Info("qits-idp-goservice listening",
 		"addr", plain.Addr().String(),
