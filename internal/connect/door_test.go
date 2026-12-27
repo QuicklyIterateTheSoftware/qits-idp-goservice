@@ -45,6 +45,7 @@ type ingress struct {
 	ln   net.Listener
 	pool *x509.CertPool
 	leaf tls.Certificate
+	away atomic.Bool // it takes no session
 
 	mu       sync.Mutex
 	sessions map[*yamux.Session]bool // those with a claim, true once released
@@ -73,16 +74,20 @@ func newIngress(t *testing.T) *ingress {
 		t.Fatal(err)
 	}
 	t.Cleanup(i.stop)
-	go i.accept(i.ln)
+	go i.accept()
 	return i
 }
 
-func (i *ingress) accept(ln net.Listener) {
+func (i *ingress) accept() {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"public-ingress/1"}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: i.pool, Certificates: []tls.Certificate{i.leaf}}
 	for {
-		raw, err := ln.Accept()
+		raw, err := i.ln.Accept()
 		if err != nil {
 			return
+		}
+		if i.away.Load() {
+			_ = raw.Close()
+			continue
 		}
 		go i.handle(tls.Server(raw, cfg))
 	}
@@ -141,6 +146,9 @@ func (i *ingress) drop() {
 	}
 }
 func (i *ingress) stop() { _ = i.ln.Close(); i.drop() }
+
+// leave ends every session and takes no new one. It keeps its port, which another process could take.
+func (i *ingress) leave() { i.away.Store(true); i.drop() }
 
 // open are the sessions with a claim.
 func (i *ingress) open() (n int) {
@@ -407,20 +415,13 @@ func TestWithoutTheSigningKeyTheDoorStaysClosed(t *testing.T) {
 // With the ingress away the door keeps trying, closes when the token ends, and Run still ends.
 func TestTheIngressIsAway(t *testing.T) {
 	b, i := newBench(t), newIngress(t)
-	addr := i.ln.Addr().String()
-	i.stop()
+	i.leave()
 	task := i.task(t, b.RegisterTokens, b.site())
 	b.invitation()
 	eventually(t, "a failed dial", func() bool { return strings.Contains(task.log.String(), "level=WARN") })
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Skip("the port is taken: ", err)
-	}
-	defer ln.Close()
-	go i.accept(ln)
+	i.away.Store(false)
 	eventually(t, "open once it is back", func() bool { return i.open() == 1 })
-	i.stop()
-	_ = ln.Close()
+	i.leave()
 	b.later(2 * time.Hour)
 	eventually(t, "the door closes while the ingress is away", func() bool { return strings.Contains(task.log.String(), "closing the public path") })
 	b.sweeper.Sweep(t.Context())

@@ -98,7 +98,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 
 qits-onboarding mints with its own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403.
 
-The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
+The register page (`/idp/register#token=…`) prefills the token and drops it from the address bar. What follows `#` never reaches a server. qits-onboarding still sends `?token=…`, which the page takes too.
 
 ## Connecting a device with a register token
 
@@ -114,6 +114,8 @@ A register token of its own form (qits-5479) also connects one device to the pri
 - A user has at most 5 open `DEVICE` tokens, whoever made them. The next one is a 409 `conflict`.
 - The mint answers `privateUrl`, and with a public host `publicUrl` and `publicOpen`. It waits up to 15 s until the public page answers. If it does not, show the private link.
 - The person opens the link. The page makes a WireGuard key pair, sends the public key, shows the config and sends the person on to register or to sign in. The private key never leaves the page.
+- The qits app for Android takes the same link, scanned or pasted, and asks the redeem beside the page. The page offers the link for it, since a link connects one device only.
+- After a final refusal the page offers nothing more of the link: no downloads, and no link for the app.
 
 **The join** is `POST /connect/redeem` on the public host and `POST /idp/join/redeem` on the private one, with `{token, publicKey, name}`. It answers 201 with `connection` and `next`.
 

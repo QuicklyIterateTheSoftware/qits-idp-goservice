@@ -345,6 +345,45 @@ func TestThePageTakesTheTokenOutOfTheAddress(t *testing.T) {
 	}
 }
 
+// After a refusal the page offers nothing of a link that is not its own: not that it belongs to the page,
+// not the link for the app, no downloads (qits-5480). A name that is taken or a 503 keeps all: the
+// token is this device's.
+func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
+	_, script := page(t, "https://p.example.test")
+	refused := regexp.MustCompile(`(?s)function refused\(text\) \{(.*?)\n  \}`).FindStringSubmatch(script)
+	if refused == nil {
+		t.Fatal("no refused in the script")
+	}
+	for _, id := range []string{"stay", "app-step", "downloads"} {
+		if !strings.Contains(refused[1], `$("`+id+`").hidden = true;`) {
+			t.Errorf("%s stays after a refusal", id)
+		}
+	}
+	codes := regexp.MustCompile(`\[([^\]]*)\]\.indexOf\(answer\.code\) >= 0\) \{\s*refused\(answer\.message\);`).FindStringSubmatch(script)
+	if codes == nil || codes[1] != `"token-refused", "used-by-another-device", "revoked"` {
+		t.Errorf("the final refusals are %v", codes)
+	}
+	if !regexp.MustCompile(`res\.status === 401\) \{[^\n]*\n\s*refused\(`).MatchString(script) {
+		t.Error("the ingress's refusal is not final")
+	}
+}
+
+// No server sees the token: the page hands it on behind the # only, to the app and to the registration.
+func TestThePageHandsTheTokenOnBehindTheHash(t *testing.T) {
+	_, script := page(t, "")
+	for _, want := range []string{
+		`location.origin + withKey(location.pathname, key) + "#t=" + token`,
+		`next.url + "#token=" + encodeURIComponent(token)`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s", want)
+		}
+	}
+	if strings.Contains(script, "?token=") {
+		t.Error("the token goes into a query")
+	}
+}
+
 func TestTheDownloadsAreOnThePublicHost(t *testing.T) {
 	html, script := page(t, "https://p.example.test:8443")
 	if !strings.Contains(html, `<script id="cfg" type="application/json">{"downloads":"https://p.example.test:8443"}</script>`) {

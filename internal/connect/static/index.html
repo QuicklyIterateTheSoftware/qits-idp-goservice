@@ -85,6 +85,18 @@ li { margin-bottom: 6px; }
     </form>
   </section>
 
+  <section id="app-step" hidden>
+    <h2>Or use the qits app for Android</h2>
+    <p>The link connects one device, so do not press Connect here then. Install the app from below, open it, and
+      scan or paste this link in it.</p>
+    <label for="link">Your link <span class="hint">give it to nobody</span></label>
+    <input id="link" type="text" readonly spellcheck="false">
+    <div class="row">
+      <button id="link-button" type="button" class="quiet">Copy the link</button>
+      <span id="link-note" class="hint" aria-live="polite"></span>
+    </div>
+  </section>
+
   <section id="config-step" hidden>
     <h2>2. Bring up the tunnel</h2>
     <p class="ok" id="joined-note"></p>
@@ -144,7 +156,11 @@ li { margin-bottom: 6px; }
   var redeem = location.pathname.replace(/\/?$/, "/redeem");
   function withKey(address, key) { return key ? address + "?k=" + encodeURIComponent(key) : address; }
 
-  function showLinks(key) {
+  // What the token in the field is good for: its link for the app, and the downloads.
+  function showLinks() {
+    var token = $("token").value.trim(), key = keyOf(token);
+    $("app-step").hidden = !key;
+    $("link").value = key ? location.origin + withKey(location.pathname, key) + "#t=" + token : "";
     if (!cfg.downloads) { return; }
     $("downloads").hidden = false;
     $("apk-link").href = cfg.downloads + "/artifacts/public/apk/qits-landing-kotlinapp/latest";
@@ -159,8 +175,8 @@ li { margin-bottom: 6px; }
   if (location.hash || location.search) {
     try { history.replaceState(null, "", location.pathname); } catch (e) { /* sandboxed */ }
   }
-  showLinks(keyOf($("token").value.trim()));
-  $("token").addEventListener("input", function () { showLinks(keyOf($("token").value.trim())); });
+  showLinks();
+  $("token").addEventListener("input", showLinks);
 
   // ---- keys: X25519 from WebCrypto, each half as wg prints it (base64 over 32 bytes). Ported from
   // qits-landing-app's core/network-access/wireguard-keys.ts.
@@ -241,6 +257,7 @@ li { margin-bottom: 6px; }
     var connection = answer.connection, next = answer.next || {};
     shown = { connection: connection, name: name, privateKey: privateKey };
     $("join-step").hidden = true;
+    $("app-step").hidden = true;
     $("config-step").hidden = false;
     $("next-step").hidden = false;
     $("joined-note").textContent = "Connected: " + name + " has the address " + connection.address + ".";
@@ -250,7 +267,7 @@ li { margin-bottom: 6px; }
     try { qr.appendChild(qrSvg(render("app", connection, name, privateKey))); }
     catch (e) { qr.textContent = "The QR code could not be drawn; download or copy the config instead."; }
     if (next.step === "register") {
-      $("register-link").href = next.url + "?token=" + encodeURIComponent(token);
+      $("register-link").href = next.url + "#token=" + encodeURIComponent(token);
       $("next-register").hidden = false;
     } else if (next.step === "sign-in") {
       $("sign-in-link").href = next.url;
@@ -262,6 +279,14 @@ li { margin-bottom: 6px; }
     var el = $("join-error");
     el.textContent = text; el.hidden = false;
     $("join-button").disabled = false;
+  }
+
+  // The link is not this page's, or is over: nothing here may still offer it.
+  function refused(text) {
+    $("stay").hidden = true;
+    $("app-step").hidden = true;
+    $("downloads").hidden = true;
+    fail(text);
   }
 
   // ---- one key pair for each token, kept over every repeat
@@ -299,7 +324,9 @@ li { margin-bottom: 6px; }
           } else if (res.status === 201 && answer && answer.connection) {
             joined(answer, token, name, keys.privateKey);
           } else if (res.status === 401) { // the ingress: the key in the link has ended
-            fail("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");
+            refused("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");
+          } else if (answer && ["token-refused", "used-by-another-device", "revoked"].indexOf(answer.code) >= 0) {
+            refused(answer.message);
           } else {
             fail((answer && answer.message) || "The platform cannot do this right now. Try again in a few seconds.");
           }
@@ -331,21 +358,21 @@ li { margin-bottom: 6px; }
     $("copy-note").textContent = "Saved as qits.conf, if your browser allowed it.";
   });
 
-  $("copy-button").addEventListener("click", function () {
-    var text = $("config").value;
+  function copy(field, note) {
     function selected() {
-      var area = $("config");
-      area.focus(); area.select();
+      field.focus(); field.select();
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      $("copy-note").textContent = ok ? "Copied." : "Selected: copy it with your keyboard.";
+      note.textContent = ok ? "Copied." : "Selected: copy it with your keyboard.";
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { $("copy-note").textContent = "Copied."; }, selected);
+      navigator.clipboard.writeText(field.value).then(function () { note.textContent = "Copied."; }, selected);
     } else {
       selected();
     }
-  });
+  }
+  $("copy-button").addEventListener("click", function () { copy($("config"), $("copy-note")); });
+  $("link-button").addEventListener("click", function () { copy($("link"), $("link-note")); });
 })();
 </script>
 </body>

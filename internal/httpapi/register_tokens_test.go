@@ -120,7 +120,7 @@ func TestOnboardingClientMintsAndReadsRegisterTokens(t *testing.T) {
 	// The person who registered is the first and holds qits:admin: a
 	// person's admin bearer reads too.
 	if !reg.Account.HasRole(idpcrypto.RoleAdmin) {
-		t.Skip("first registered person is no admin; admin read covered elsewhere")
+		t.Fatalf("the person who registered is no admin: %v", reg.Account.Roles)
 	}
 	adminTok, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, reg.Account.UserID, reg.Account.Roles)
 	if err != nil {
