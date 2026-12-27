@@ -81,7 +81,7 @@ WHERE c.id IN (
                AND EXISTS (SELECT 1 FROM idp_register_token j
                            WHERE j.user_id = t.user_id AND j.device_key = t.device_key AND j.joined_at IS NOT NULL))
     ORDER BY t.expires_at
-    LIMIT 20
+    LIMIT 5
     FOR UPDATE SKIP LOCKED
 )
 RETURNING c.id, c.user_id, c.device_key::varchar AS device_key,
