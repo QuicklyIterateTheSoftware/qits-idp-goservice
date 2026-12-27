@@ -58,8 +58,13 @@ erDiagram
     timestamptz consumed_at
     timestamptz created_at "not null"
     uuid created_user_id FK
+    varchar created_username "length 128"
+    timestamptz expires_at "not null"
     varchar minted_by "not null, length 128"
+    timestamptz revoked_at
+    varchar revoked_by "length 128"
     varchar token_hash UK "not null, length 255"
+    uuid user_id "not null"
   }
   %% idp_seed: qits.wohlben.eu/qits-idp-goservice/internal/store.IdpSeed (service)
   idp_seed {
