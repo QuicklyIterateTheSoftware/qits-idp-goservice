@@ -234,6 +234,21 @@ func (c *CommissionedTokens) Introspect(ctx context.Context, rawToken string) (C
 	return toCommissionedTokenRecord(row), true, nil
 }
 
+// BySubject reads the live token of a subject (no cache).
+func (c *CommissionedTokens) BySubject(ctx context.Context, subject string) (CommissionedTokenRecord, bool, error) {
+	row, err := store.New(c.pool).GetCommissionedTokenBySubject(ctx, subject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CommissionedTokenRecord{}, false, nil
+	}
+	if err != nil {
+		return CommissionedTokenRecord{}, false, err
+	}
+	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(time.Now().UTC()) {
+		return CommissionedTokenRecord{}, false, nil
+	}
+	return toCommissionedTokenRecord(row), true, nil
+}
+
 func (c *CommissionedTokens) ListByOwner(ctx context.Context, owner string) ([]CommissionedTokenRecord, error) {
 	rows, err := store.New(c.pool).ListCommissionedTokensByOwner(ctx, owner)
 	if err != nil {

@@ -265,7 +265,7 @@ components:
           description: "When that device was connected first."
         mintedBy:
           type: string
-          description: "Who made it: user:<the user's id>, the id of a service client, or `the server` for one made there with the command connect-device."
+          description: "Who made it: user:<the user's id>, agent:<the id of an admin agent>, the id of a service client, or `the server` for one made there with the command connect-device."
         mintedByName:
           type: string
           description: "For a person the username, else as mintedBy. A deleted user is user:<id>."
@@ -383,7 +383,7 @@ components:
       properties:
         userId:
           type: string
-          description: "Whose device it is. Without it: the caller's. Only qits:admin may name somebody else, and a service client has to name a user."
+          description: "Whose device it is. Without it: the caller's. Only qits:admin, an admin agent and a service client may name somebody else, and the last two have to."
         ttl:
           type: string
           description: "How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it: 24h. It ends at the latest 15 minutes after the device joined."
@@ -1366,7 +1366,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
       summary: List Devices
-      description: "The DEVICE tokens for the caller's own devices, newest first, whoever made them. GET /idp/api/register-tokens has all tokens, for qits:admin."
+      description: "The DEVICE tokens for the caller's own devices, newest first, whoever made them. GET /idp/api/register-tokens has all tokens, for qits:admin and qits:admin-agent."
       tags:
       - Idp Device Tokens Controller
     post:
@@ -1388,7 +1388,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeviceToken"
         "400":
-          description: "The ttl is no duration from 1m to 168h, userId is no id, a service client names no user, or the body is no JSON"
+          description: "The ttl is no duration from 1m to 168h, userId is no id, an admin agent or a service client names no user, or the body is no JSON"
           content:
             application/json:
               schema:
@@ -1396,7 +1396,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a commissioned token"
+          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a commissioned token that is no admin agent's"
           content:
             application/json:
               schema:
@@ -1481,15 +1481,15 @@ paths:
         notes:
         - "It never shows a token. `qits users invite` makes one and prints it once."
         - "OPEN: one person can still register with it. USED, EXPIRED and REVOKED are final."
-        - "Needs qits:admin."
-        - "HTTP 403: managing users needs qits:admin."
+        - "Needs qits:admin or qits:admin-agent."
+        - "HTTP 403: managing users needs qits:admin or qits:admin-agent."
         examples:
         - "qits users invitations list"
         - "qits users invitations list -o json"
         output:
           columns: [id, state, mintedByName, createdAt, expiresAt, createdUsername]
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       responses:
         "200":
@@ -1503,7 +1503,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer). Every service client is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has. Every service client is refused, and so is every other commissioned token."
         "500":
           description: "The idp could not answer"
           content:
@@ -1519,7 +1519,7 @@ paths:
     post:
       operationId: mintRegisterToken
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       - Basic: [qits:system]
       requestBody:
@@ -1543,7 +1543,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token."
         "500":
           description: "The idp could not answer"
           content:
@@ -1557,8 +1557,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
       summary: Mint
-      description: "Mints one register token, which registers one user until it ends. Callers: qits:admin (a person,\
-        \ or a service client of QITS_IDP_REGISTER_TOKEN_MINTERS) and qits-onboarding's own\
+      description: "Mints one register token, which registers one user until it ends. Callers: a person with qits:admin, an admin agent (qits:admin-agent),\
+        \ a service client of QITS_IDP_REGISTER_TOKEN_MINTERS, and qits-onboarding's own\
         \ service client (a client_credentials bearer), which becomes minted_by.\
         \ id names the token for GET /idp/api/register-tokens/{id}."
       tags:
@@ -1567,7 +1567,7 @@ paths:
     get:
       operationId: getRegisterToken
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       - Basic: [qits:system]
       parameters:
@@ -1586,7 +1586,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token."
         "404":
           description: No register token with this id
           content:
@@ -1615,7 +1615,7 @@ paths:
         - "The id is the ID column of `qits users invitations list`."
         - "The device an INVITATION connected is disconnected within about 2 minutes, unless its person registered. The device a DEVICE token connected stays: `qits network-access` removes it."
         - "A user who has registered already stays; `qits users delete` removes one."
-        - "HTTP 403: managing users needs qits:admin."
+        - "HTTP 403: managing users needs qits:admin or qits:admin-agent."
         - "HTTP 404: there is no such invitation. HTTP 409: it is not open any more."
         examples:
         - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
@@ -1624,7 +1624,7 @@ paths:
         args:
           id: { position: 1, completes: users invitations list }
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       parameters:
       - name: id
@@ -1639,7 +1639,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer). Every service client is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has. Every service client is refused, and so is every other commissioned token."
         "404":
           description: No register token with this id
           content:
@@ -2294,15 +2294,15 @@ paths:
         summary: "List each user's subject id beside their name: the id a toggle's user rule names (`qits toggles set-rules`)."
         notes:
         - "People only; an agent's subject is its tok-... id."
-        - "Needs qits:admin or the delivery desk."
-        - "HTTP 403: listing user subjects needs qits:admin or the delivery desk."
+        - "Needs qits:admin, qits:admin-agent or the delivery desk."
+        - "HTTP 403: listing user subjects needs qits:admin, qits:admin-agent or the delivery desk."
         examples:
         - "qits users subjects"
         - "qits users subjects -o json"
         output:
           columns: [username, subject]
       security:
-      - SecurityScheme: [qits:admin, qits:desk-admin, qits:system]
+      - SecurityScheme: [qits:admin, qits:admin-agent, qits:desk-admin, qits:system]
       - Session: [qits:admin]
       - Basic: [qits:system]
       responses:
@@ -2317,7 +2317,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "None of the named roles. A session needs qits:admin, and qits:admin counts only for a person who holds it now. By Basic only a service client is taken."
+          description: "None of the named roles. A session needs qits:admin. qits:admin counts only for a person who holds it now, qits:admin-agent only for an agent that qits-workspaces still has. By Basic only a service client is taken."
         "500":
           description: "The idp could not answer"
           content:
@@ -2335,15 +2335,15 @@ paths:
         command: users list
         summary: "List the users: name, when each registered, and their roles."
         notes:
-        - "Needs qits:admin."
-        - "HTTP 403: managing users needs qits:admin."
+        - "Needs qits:admin or qits:admin-agent."
+        - "HTTP 403: managing users needs qits:admin or qits:admin-agent."
         examples:
         - "qits users list"
         - "qits users list -o json"
         output:
           columns: [username, createdAt, roles]
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       - Basic: [qits:system]
       responses:
@@ -2358,7 +2358,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is every other commissioned token."
         "500":
           description: "The idp could not answer"
           content:
@@ -2376,15 +2376,15 @@ paths:
         command: users delete
         summary: "Delete a user: their sign-ins and sessions go with them."
         notes:
-        - "Needs qits:admin, and nobody can delete themselves."
-        - "HTTP 403: managing users needs qits:admin."
+        - "Needs qits:admin or qits:admin-agent, and nobody can delete themselves."
+        - "HTTP 403: managing users needs qits:admin or qits:admin-agent."
         - "HTTP 404: there is no such user. HTTP 409: it is the user this call is signed in as."
         examples:
         - "qits users delete jan"
         args:
           username: { position: 1, completes: users list }
       security:
-      - SecurityScheme: [qits:admin]
+      - SecurityScheme: [qits:admin, qits:admin-agent]
       - Session: [qits:admin]
       - Basic: [qits:system]
       parameters:
@@ -2400,7 +2400,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is a commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, and not a service client with qits:system by Basic. A bearer with qits:system is refused, and so is every other commissioned token."
         "404":
           description: "No such user"
           content:
@@ -2686,11 +2686,11 @@ x-qits-action-groups:
   users:
     summary: "The people who sign in to the platform, on the idp: invite mints a register token, which ends after a day or --ttl, invitations lists and revokes them, register spends one on a new username and shows the generated password once, list shows the users and their roles, subjects shows each user's subject id (what a toggle's user rule names), and delete removes one."
     notes:
-    - "invite, invitations, list and delete need qits:admin; subjects needs qits:admin or the delivery desk; register needs only the token, and no sign-in."
+    - "invite, invitations, list and delete need qits:admin or qits:admin-agent; subjects needs one of them or the delivery desk; register needs only the token, and no sign-in."
   users invitations:
     summary: "The invitations of `qits users invite`: list shows who made each, its state and the user it made, and revoke takes back an open one."
     notes:
-    - "Both need qits:admin. No token is ever shown."
+    - "Both need qits:admin or qits:admin-agent. No token is ever shown."
   remembered-devices:
     summary: "Your remembered browsers at the idp: the browsers that sign back in without a password. list shows them, and revoke forgets one and ends every session it opened."
     notes:

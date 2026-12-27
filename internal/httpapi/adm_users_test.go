@@ -359,15 +359,14 @@ func TestAdmUserSubjectsAnswerEachAccountsSub(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := map[string]admOpt{
-		"agent signed":           admBearer(e.signed("a", []string{idpcrypto.RoleAgent}, nil)),
-		"admin-agent signed":     admBearer(e.signed("a", []string{idpcrypto.RoleAdminAgent}, nil)),
-		"workspace client jwt":   admBearer(e.mustClientToken(wsID, wsSecret)),
-		"plain person":           admBearer(e.cliBearer(plain)),
-		"demoted admin":          admBearer(demotedBearer),
-		"project-agent opaque":   admBearer(e.mustCommissionToken(`{"contextKind":"project-agent","contextId":"qits-abc-agent"}`).str("token")),
-		"workspace-admin opaque": admBearer(e.mustCommissionToken(`{"contextKind":"workspace-admin","contextId":"subjects-wa"}`).str("token")),
-		"commissioned basic":     admAuth(admBasic(wsID, wsSecret)),
-		"non-admin session":      admSession(e.sessionOf(plain)),
+		"agent signed":         admBearer(e.signed("a", []string{idpcrypto.RoleAgent}, nil)),
+		"admin-agent signed":   admBearer(e.signed("a", []string{idpcrypto.RoleAdminAgent}, nil)),
+		"workspace client jwt": admBearer(e.mustClientToken(wsID, wsSecret)),
+		"plain person":         admBearer(e.cliBearer(plain)),
+		"demoted admin":        admBearer(demotedBearer),
+		"project-agent opaque": admBearer(e.mustCommissionToken(`{"contextKind":"project-agent","contextId":"qits-abc-agent"}`).str("token")),
+		"commissioned basic":   admAuth(admBasic(wsID, wsSecret)),
+		"non-admin session":    admSession(e.sessionOf(plain)),
 	}
 	for name, opt := range refused {
 		admExpect(t, name, e.do(http.MethodGet, door, "", opt), http.StatusForbidden, "access_denied")

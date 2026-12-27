@@ -150,6 +150,8 @@ type callerResult struct {
 	onboardingClientID string
 	// collectorID is the service client that collects (collector only).
 	collectorID string
+	// adminAgent is the admin agent (qits:admin-agent), as the register tokens record it.
+	adminAgent string
 	// cookies are the request's Cookie headers.
 	cookies []string
 	err     error
@@ -216,7 +218,8 @@ func (h *Handler) requireBrowserSession(ctx context.Context, r *http.Request) ca
 	return callerResult{session: &sess, account: &sess.Account}
 }
 
-// requireAdmin implements AdminCaller.require (or requireConfiguring when allowConfiguring is true).
+// requireAdmin admits a person with qits:admin, an admin agent alike (qits-5558), and by Basic a static
+// service client with qits:system. With allowConfiguring also the desk and a service's bearer.
 func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfiguring bool) callerResult {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	if auth == "" {
@@ -239,10 +242,6 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 
 	if tok, ok := parseBearerHeader(auth); ok {
 		if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
-			if !allowConfiguring {
-				return callerResult{err: idpcrypto.AccessDenied("commissioned token cannot access admin endpoint")}
-			}
-			// Opaque token for configuring endpoint: check qits:desk-admin
 			rec, found, err := h.CommissionedTokens.Introspect(ctx, tok)
 			if err != nil {
 				return callerResult{err: err}
@@ -251,12 +250,16 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 				return callerResult{err: idpcrypto.InvalidToken("invalid bearer token")}
 			}
 			roles := idpcrypto.CommissionRoles(rec.ContextKind)
-			for _, role := range roles {
-				if role == idpcrypto.RoleDeskAdmin || role == idpcrypto.RoleSystem {
-					return callerResult{opaqueToken: &rec}
-				}
+			if containsStr(roles, idpcrypto.RoleAdminAgent) {
+				return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims)
 			}
-			return callerResult{err: idpcrypto.AccessDenied("qits:admin, qits:desk-admin, or qits:system required")}
+			if !allowConfiguring {
+				return callerResult{err: idpcrypto.AccessDenied("qits:admin or qits:admin-agent required")}
+			}
+			if containsStr(roles, idpcrypto.RoleDeskAdmin) || containsStr(roles, idpcrypto.RoleSystem) {
+				return callerResult{opaqueToken: &rec}
+			}
+			return callerResult{err: idpcrypto.AccessDenied("qits:admin, qits:admin-agent, qits:desk-admin, or qits:system required")}
 		}
 		claims, _, err := h.Keys.VerifyJWT(ctx, tok)
 		if err != nil {
@@ -267,6 +270,9 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 			if containsStr(groups, idpcrypto.RoleDeskAdmin) || containsStr(groups, idpcrypto.RoleSystem) {
 				return callerResult{jwtClaims: claims}
 			}
+		}
+		if containsStr(groups, idpcrypto.RoleAdminAgent) {
+			return h.requireAdminAgent(ctx, r, claims)
 		}
 		if !containsStr(groups, idpcrypto.RoleAdmin) {
 			return callerResult{err: idpcrypto.AccessDenied("qits:admin required")}
@@ -292,8 +298,61 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 	return callerResult{err: idpcrypto.InvalidClient("unsupported authorization scheme")}
 }
 
+// requireAdminAgent admits the admin agent that a JWT names. Like the role of a person, its role counts
+// only while the idp has it: the token or client that the JWT was made for still lives, and is an admin
+// agent's.
+func (h *Handler) requireAdminAgent(ctx context.Context, r *http.Request, claims jwt.MapClaims) callerResult {
+	sub, _ := claims["sub"].(string)
+	switch {
+	case strings.HasPrefix(sub, idpcrypto.TokenSubjectPrefix):
+		rec, found, err := h.CommissionedTokens.BySubject(ctx, sub)
+		if err != nil {
+			return callerResult{err: err}
+		}
+		if found && containsStr(idpcrypto.CommissionRoles(rec.ContextKind), idpcrypto.RoleAdminAgent) {
+			return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims)
+		}
+	case strings.HasPrefix(sub, idpcrypto.DynamicClientPrefix):
+		rec, found, err := h.DynamicClients.ByID(ctx, sub)
+		if err != nil {
+			return callerResult{err: err}
+		}
+		if found && containsStr(idpcrypto.CommissionRoles(rec.ContextKind), idpcrypto.RoleAdminAgent) {
+			return h.liveAdminAgent(ctx, r, rec.Owner, rec.ClientID, rec.Claims)
+		}
+	}
+	return callerResult{err: idpcrypto.AccessDenied("live qits:admin-agent required")}
+}
+
+// liveAdminAgent admits an admin agent whose credential was found. qits-workspaces has to have commissioned
+// it, and still exist: every other service client could else commission itself an admin agent, and be here
+// what requireRegisterTokenCaller refuses it.
+func (h *Handler) liveAdminAgent(ctx context.Context, r *http.Request, owner, subject string, claims map[string]string) callerResult {
+	refused := callerResult{err: idpcrypto.AccessDenied("live qits:admin-agent required")}
+	if owner != h.Cfg.AgentCommissionerClientID() {
+		h.warnRefused(ctx, r, owner, subject)
+		return refused
+	}
+	exists, err := h.ServiceClients.Exists(ctx, owner)
+	if err != nil {
+		return callerResult{err: err}
+	}
+	if !exists {
+		return refused
+	}
+	return callerResult{adminAgent: agentActor(subject, claims)}
+}
+
+// agentActor names an agent in a record: agent:<its id>, or its subject when its token states no id.
+func agentActor(subject string, claims map[string]string) string {
+	if id := claims["agent_id"]; id != "" && len(id) <= 64 {
+		return "agent:" + id
+	}
+	return "agent:" + subject
+}
+
 // requireRegisterTokenCaller admits who may mint a register token and read one
-// by id: a person with qits:admin, a service client of RegisterTokenMinters,
+// by id: a person with qits:admin, an admin agent, a service client of RegisterTokenMinters,
 // and qits-onboarding's own (qits-4230), which its callerResult carries in
 // onboardingClientID. No other service client: with a token of its own it could
 // make itself an admin.
@@ -313,12 +372,12 @@ func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Reques
 	return res
 }
 
-// requireAdminPerson admits a person with qits:admin, and no service client.
-func (h *Handler) requireAdminPerson(ctx context.Context, r *http.Request) callerResult {
+// requireAdminNoService admits a person with qits:admin and an admin agent, and no service client.
+func (h *Handler) requireAdminNoService(ctx context.Context, r *http.Request) callerResult {
 	res := h.requireAdmin(ctx, r, false)
 	if res.err == nil && res.client != nil {
 		h.warnRefused(ctx, r, res.client.ClientID, "")
-		return callerResult{err: idpcrypto.AccessDenied("only a person with qits:admin may do this")}
+		return callerResult{err: idpcrypto.AccessDenied("only a person with qits:admin or an admin agent may do this")}
 	}
 	return res
 }
@@ -333,10 +392,20 @@ func (h *Handler) requirePerson(ctx context.Context, r *http.Request) callerResu
 	return res
 }
 
-// requireDeviceTokenMinter admits a person, and by Basic a service client of RegisterTokenMinters. For
-// whom each may mint, the operation says.
+// requireDeviceTokenMinter admits a person, an admin agent, and by Basic a service client of
+// RegisterTokenMinters. For whom each may mint, the operation says.
 func (h *Handler) requireDeviceTokenMinter(ctx context.Context, r *http.Request) callerResult {
-	if _, _, present, _ := parseBasicHeader(strings.TrimSpace(r.Header.Get("Authorization"))); !present {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if _, _, present, _ := parseBasicHeader(auth); !present {
+		if tok, ok := parseBearerHeader(auth); ok {
+			agent, err := h.isAdminAgent(ctx, tok)
+			if err != nil {
+				return callerResult{err: err}
+			}
+			if agent {
+				return h.requireAdmin(ctx, r, false)
+			}
+		}
 		return h.requirePerson(ctx, r)
 	}
 	res := h.requireStaticSystem(ctx, r)
@@ -345,6 +414,27 @@ func (h *Handler) requireDeviceTokenMinter(ctx context.Context, r *http.Request)
 		return callerResult{err: idpcrypto.AccessDenied("this service client may not use register tokens")}
 	}
 	return res
+}
+
+// isAdminAgent tells whether tok says that it is an admin agent's; requireAdmin then checks it. A token
+// that a service exchanged one for is not, as in requirePerson.
+func (h *Handler) isAdminAgent(ctx context.Context, tok string) (bool, error) {
+	if strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
+		rec, found, err := h.CommissionedTokens.Introspect(ctx, tok)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			return false, idpcrypto.InvalidToken("invalid bearer token")
+		}
+		return containsStr(idpcrypto.CommissionRoles(rec.ContextKind), idpcrypto.RoleAdminAgent), nil
+	}
+	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
+	if err != nil {
+		return false, bearerRefusal(err)
+	}
+	_, exchanged := claims["act"]
+	return !exchanged && containsStr(claimStringSlice(claims["groups"]), idpcrypto.RoleAdminAgent), nil
 }
 
 // onboardingClient reports whether r carries a client_credentials JWT this idp

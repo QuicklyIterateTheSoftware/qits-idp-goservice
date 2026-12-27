@@ -75,14 +75,24 @@ Whoever may rotate a service client's secret gets the new one, and with it all r
 - Every other service client answers 403, also for its own client, and the log has a WARN with the caller and the client it asked for.
 - A setting that is missing or names nobody counts as the default, so a slip does not lock out the deployer or the bootstrap.
 
+## Admin agents
+
+An admin agent (`qits:admin-agent`) may do what a person with `qits:admin` may (the owner, 2026-12-27; qits-5558): the invitations, device tokens for any user, the users and their subjects. Take no right from it without asking the owner.
+
+- Only one whose credential qits-workspaces commissioned, and still has, counts. Every service client can commission a token of the kind `workspace-admin`, and would else be an admin by it. Such a token answers 403 here, and the log has a WARN with its owner.
+- A JWT is checked against that credential for each request, so one that was made for an ended agent opens nothing.
+- What it makes or revokes has `agent:<id>` as its maker, the id being the claim `agent_id`, or the subject of a token without one. The agent's end does not end its invitations and links: they end by themselves, or an admin revokes them.
+- It has no account, so what is a person's own stays closed to it: password, passkeys, sign-ins, devices, and the list of one's own device tokens. For a device token it has to name the user.
+- The delivery desk (`qits:desk-admin`) is no admin agent. It reads the subjects of the users, and nothing else of this.
+
 ## Register tokens: the invitations
 
 A register token registers one user, once, and that user is an admin (qits-5478).
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /idp/api/register-tokens` | an admin, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours. `"connect":true` makes one that also connects a device, see below |
-| `GET /idp/api/register-tokens` | an admin, no service client | every token ever minted, newest first |
+| `POST /idp/api/register-tokens` | an admin, an admin agent, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours. `"connect":true` makes one that also connects a device, see below |
+| `GET /idp/api/register-tokens` | an admin, an admin agent, no service client | every token ever minted, newest first |
 | `DELETE /idp/api/register-tokens/{id}` | as the list | takes back an open one; 409 when it is not open any more |
 | `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}`, for qits-onboarding |
 
@@ -91,7 +101,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - A refused token gets one answer, whether it is unknown, used, expired or revoked: 401 `invalid_credentials`. Only the list tells which.
 - Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
 - Every other service client answers 403, and the log has a WARN with the caller: with a token it could make itself an admin. The setting `QITS_IDP_REGISTER_TOKEN_MINTERS` (comma list of client ids, default `<QITS_ENVIRONMENT>-qits-bootstrap`) names those that may come by Basic; one that names nobody counts as the default.
-- `minted_by` is the client id, `user:<id>`, or `the server` (below).
+- `minted_by` is the client id, `user:<id>`, `agent:<id>` for an admin agent, or `the server` (below).
 - A token of a person counts only while they have `qits:admin`. Deleting a user revokes their open tokens in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
 - `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
@@ -125,8 +135,8 @@ A register token of its own form (qits-5479) also connects one device to the pri
 
 | Purpose | Made by | Connects | Registers | Ends |
 | --- | --- | --- | --- | --- |
-| `INVITATION`, with `"connect":true` | an admin; a client of `QITS_IDP_REGISTER_TOKEN_MINTERS`; `connect-device` on the server | one device of the person who registers with it later: their id is reserved in it | yes | when used, revoked or expired |
-| `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin or such a client for any user; `connect-device --user` on the server | one device of that user | no | 15 minutes after the join, or when revoked or expired |
+| `INVITATION`, with `"connect":true` | an admin or admin agent; a client of `QITS_IDP_REGISTER_TOKEN_MINTERS`; `connect-device` on the server | one device of the person who registers with it later: their id is reserved in it | yes | when used, revoked or expired |
+| `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin, admin agent or such a client for any user; `connect-device --user` on the server | one device of that user | no | 15 minutes after the join, or when revoked or expired |
 
 - A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
 - A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.

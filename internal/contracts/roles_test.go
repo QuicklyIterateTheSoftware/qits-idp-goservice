@@ -1,6 +1,7 @@
 package contracts_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -11,9 +12,10 @@ import (
 // TestRoles holds the callers docs/openapi.yml names to the running service.
 //
 // CheckRoles sends one kind of credential per role: qits:system is a service
-// client by Basic, every other role the bearer of `qits login`. What it cannot
-// send (a cookie, a commissioned client by Basic) is in the exceptions, and the
-// tests of internal/httpapi and the golden masters cover it.
+// client by Basic, qits:admin-agent an admin agent's token, every other role the
+// bearer of `qits login`. What it cannot send (a cookie, a commissioned client
+// by Basic) is in the exceptions, and the tests of internal/httpapi and the
+// golden masters cover it.
 func TestRoles(t *testing.T) {
 	env, s := start(t)
 	s.setUp(t, "a published signing key")
@@ -49,6 +51,10 @@ func TestRoles(t *testing.T) {
 			if slices.Equal(roles, []string{idpcrypto.RoleSystem}) {
 				return callerAuth()
 			}
+			// qits:admin-agent counts only for a token that qits-workspaces commissioned.
+			if slices.Equal(roles, []string{idpcrypto.RoleAdminAgent}) {
+				return "Bearer " + s.adminAgent()
+			}
 			// qits:admin counts only for a person who holds it.
 			person := s.person(slices.Contains(roles, idpcrypto.RoleAdmin))
 			token, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, person.UserID, roles)
@@ -59,6 +65,24 @@ func TestRoles(t *testing.T) {
 		},
 		Exceptions: exceptions,
 	})
+}
+
+// adminAgent is the token of a live admin agent. The states clear the database, so each has its own.
+func (s *states) adminAgent() string {
+	s.t.Helper()
+	ctx, owner := context.Background(), s.env.Cfg.AgentCommissionerClientID()
+	exists, err := s.env.ServiceClients.Exists(ctx, owner)
+	if err == nil && !exists {
+		_, err = s.env.ServiceClients.Create(ctx, owner, "test")
+	}
+	if err != nil {
+		s.t.Fatalf("the service client %s: %v", owner, err)
+	}
+	tok, err := s.env.CommissionedTokens.Commission(ctx, owner, "workspace-admin", "agent-1", nil, nil, nil)
+	if err != nil {
+		s.t.Fatalf("commission an admin agent: %v", err)
+	}
+	return tok.Token
 }
 
 // setUp brings the service into one state of the golden masters.

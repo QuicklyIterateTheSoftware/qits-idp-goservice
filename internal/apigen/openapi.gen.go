@@ -146,8 +146,8 @@ type Invitation struct {
 	DeviceName *string `json:"deviceName"`
 	// When that device was connected first.
 	JoinedAt *string `json:"joinedAt"`
-	// Who made it: user:<the user's id>, the id of a service client, or `the server` for one made
-	// there with the command connect-device.
+	// Who made it: user:<the user's id>, agent:<the id of an admin agent>, the id of a service
+	// client, or `the server` for one made there with the command connect-device.
 	MintedBy string `json:"mintedBy"`
 	// For a person the username, else as mintedBy. A deleted user is user:<id>.
 	MintedByName string `json:"mintedByName"`
@@ -225,8 +225,8 @@ type MintRequest struct {
 
 // MintDeviceRequest is the document's schema.
 type MintDeviceRequest struct {
-	// Whose device it is. Without it: the caller's. Only qits:admin may name somebody else, and a
-	// service client has to name a user.
+	// Whose device it is. Without it: the caller's. Only qits:admin, an admin agent and a service
+	// client may name somebody else, and the last two have to.
 	UserID string `json:"userId,omitempty"`
 	// How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it:
 	// 24h. It ends at the latest 15 minutes after the device joined.
@@ -1177,8 +1177,8 @@ func MintDeviceToken201(body DeviceToken) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(201, body)}
 }
 
-// MintDeviceToken400 answers 400. The ttl is no duration from 1m to 168h, userId is no id, a
-// service client names no user, or the body is no JSON
+// MintDeviceToken400 answers 400. The ttl is no duration from 1m to 168h, userId is no id, an
+// admin agent or a service client names no user, or the body is no JSON
 func MintDeviceToken400(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(400, body)}
 }
@@ -1188,7 +1188,7 @@ func MintDeviceToken401() MintDeviceTokenAnswer { return MintDeviceTokenAnswer{a
 
 // MintDeviceToken403 answers 403. A person without qits:admin who names somebody else, a
 // service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a
-// commissioned token
+// commissioned token that is no admin agent's
 func MintDeviceToken403(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(403, body)}
 }
@@ -1286,8 +1286,9 @@ func ListRegisterTokens401() ListRegisterTokensAnswer {
 	return ListRegisterTokensAnswer{apicall.Empty(401)}
 }
 
-// ListRegisterTokens403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer). Every service client is refused, and so is a commissioned token.
+// ListRegisterTokens403 answers 403. Neither a person who holds qits:admin now (by session or
+// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has. Every service
+// client is refused, and so is every other commissioned token.
 func ListRegisterTokens403() ListRegisterTokensAnswer {
 	return ListRegisterTokensAnswer{apicall.Empty(403)}
 }
@@ -1335,10 +1336,11 @@ func MintRegisterToken401() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(401)}
 }
 
-// MintRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
-// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
-// Every other service client is refused, and so is a commissioned token.
+// MintRegisterToken403 answers 403. Neither a person who holds qits:admin now (by session or
+// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of
+// QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the
+// bootstrap's by default), and not qits-onboarding's own service client by bearer. Every
+// other service client is refused, and so is every other commissioned token.
 func MintRegisterToken403() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(403)}
 }
@@ -1378,10 +1380,11 @@ func GetRegisterToken200(body RegisterTokenView) GetRegisterTokenAnswer {
 // GetRegisterToken401 answers 401. No credentials, or invalid ones.
 func GetRegisterToken401() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(401)} }
 
-// GetRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
-// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
-// Every other service client is refused, and so is a commissioned token.
+// GetRegisterToken403 answers 403. Neither a person who holds qits:admin now (by session or
+// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of
+// QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the
+// bootstrap's by default), and not qits-onboarding's own service client by bearer. Every
+// other service client is refused, and so is every other commissioned token.
 func GetRegisterToken403() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(403)} }
 
 // GetRegisterToken404 answers 404. No register token with this id
@@ -1422,8 +1425,9 @@ func RevokeRegisterToken401() RevokeRegisterTokenAnswer {
 	return RevokeRegisterTokenAnswer{apicall.Empty(401)}
 }
 
-// RevokeRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer). Every service client is refused, and so is a commissioned token.
+// RevokeRegisterToken403 answers 403. Neither a person who holds qits:admin now (by session
+// or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has. Every
+// service client is refused, and so is every other commissioned token.
 func RevokeRegisterToken403() RevokeRegisterTokenAnswer {
 	return RevokeRegisterTokenAnswer{apicall.Empty(403)}
 }
@@ -2189,9 +2193,9 @@ func ListUserSubjects200(body []SubjectView) ListUserSubjectsAnswer {
 // ListUserSubjects401 answers 401. No credentials, or invalid ones.
 func ListUserSubjects401() ListUserSubjectsAnswer { return ListUserSubjectsAnswer{apicall.Empty(401)} }
 
-// ListUserSubjects403 answers 403. None of the named roles. A session needs qits:admin, and
-// qits:admin counts only for a person who holds it now. By Basic only a service client is
-// taken.
+// ListUserSubjects403 answers 403. None of the named roles. A session needs qits:admin.
+// qits:admin counts only for a person who holds it now, qits:admin-agent only for an agent
+// that qits-workspaces still has. By Basic only a service client is taken.
 func ListUserSubjects403() ListUserSubjectsAnswer { return ListUserSubjectsAnswer{apicall.Empty(403)} }
 
 // ListUserSubjects500 answers 500. The idp could not answer
@@ -2219,9 +2223,10 @@ func ListUsers200(body []UserView) ListUsersAnswer { return ListUsersAnswer{apic
 // ListUsers401 answers 401. No credentials, or invalid ones.
 func ListUsers401() ListUsersAnswer { return ListUsersAnswer{apicall.Empty(401)} }
 
-// ListUsers403 answers 403. Not a person who holds qits:admin now (by session or bearer), and
-// not a service client with qits:system by Basic. A bearer with qits:system is refused, and
-// so is a commissioned token.
+// ListUsers403 answers 403. Neither a person who holds qits:admin now (by session or bearer)
+// nor an admin agent (qits:admin-agent) that qits-workspaces still has, and not a service
+// client with qits:system by Basic. A bearer with qits:system is refused, and so is every
+// other commissioned token.
 func ListUsers403() ListUsersAnswer { return ListUsersAnswer{apicall.Empty(403)} }
 
 // ListUsers500 answers 500. The idp could not answer
@@ -2250,9 +2255,10 @@ func DeleteUser204() DeleteUserAnswer { return DeleteUserAnswer{apicall.Empty(20
 // DeleteUser401 answers 401. No credentials, or invalid ones.
 func DeleteUser401() DeleteUserAnswer { return DeleteUserAnswer{apicall.Empty(401)} }
 
-// DeleteUser403 answers 403. Not a person who holds qits:admin now (by session or bearer),
-// and not a service client with qits:system by Basic. A bearer with qits:system is refused,
-// and so is a commissioned token.
+// DeleteUser403 answers 403. Neither a person who holds qits:admin now (by session or bearer)
+// nor an admin agent (qits:admin-agent) that qits-workspaces still has, and not a service
+// client with qits:system by Basic. A bearer with qits:system is refused, and so is every
+// other commissioned token.
 func DeleteUser403() DeleteUserAnswer { return DeleteUserAnswer{apicall.Empty(403)} }
 
 // DeleteUser404 answers 404. No such user

@@ -307,6 +307,30 @@ func (q *Queries) GetCommissionedTokenByID(ctx context.Context, id pgtype.UUID) 
 	return i, err
 }
 
+const getCommissionedTokenBySubject = `-- name: GetCommissionedTokenBySubject :one
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+FROM idp_token
+WHERE subject = $1
+`
+
+func (q *Queries) GetCommissionedTokenBySubject(ctx context.Context, subject string) (IdpToken, error) {
+	row := q.db.QueryRow(ctx, getCommissionedTokenBySubject, subject)
+	var i IdpToken
+	err := row.Scan(
+		&i.ID,
+		&i.Subject,
+		&i.TokenHash,
+		&i.Owner,
+		&i.ContextKind,
+		&i.ContextID,
+		&i.Claims,
+		&i.GitRefs,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const getCommissionedTokenBySubjectForUpdate = `-- name: GetCommissionedTokenBySubjectForUpdate :one
 SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
 FROM idp_token

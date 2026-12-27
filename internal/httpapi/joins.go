@@ -80,8 +80,8 @@ func (h *Handler) GetRegisterDevice(ctx context.Context, call apigen.GetRegister
 	return apigen.GetRegisterDevice200(out).With("Cache-Control", "no-store"), nil
 }
 
-// MintDeviceToken mints a token for one device of a user: the caller, or whom an admin or a service
-// client names.
+// MintDeviceToken mints a token for one device of a user: the caller, or whom an admin, an admin agent or
+// a service client names.
 func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTokenCall) (apigen.MintDeviceTokenAnswer, error) {
 	refused := refusals[apigen.MintDeviceTokenAnswer]{400: apigen.MintDeviceToken400, 403: apigen.MintDeviceToken403, 404: apigen.MintDeviceToken404,
 		409: apigen.MintDeviceToken409, 500: apigen.MintDeviceToken500, 503: apigen.MintDeviceToken503}
@@ -119,7 +119,7 @@ func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTok
 func deviceOwner(caller callerResult, asked string) (uuid.UUID, error) {
 	if asked == "" {
 		if caller.account == nil {
-			return uuid.Nil, idpcrypto.InvalidRequest("userId is required: a service client has no devices")
+			return uuid.Nil, idpcrypto.InvalidRequest("userId is required: only a person has devices")
 		}
 		return caller.account.UserID, nil
 	}
