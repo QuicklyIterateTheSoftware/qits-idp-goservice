@@ -13,7 +13,8 @@ import (
 
 const bindDevice = `-- name: BindDevice :one
 UPDATE idp_register_token t
-SET device_key = $2::varchar, device_name = $3::varchar,
+SET device_key = $2::varchar, device_name = CASE WHEN t.device_name IS NULL OR (t.purpose = 'DEVICE' AND t.joined_at IS NULL)
+                       THEN $3::varchar ELSE t.device_name END,
     bound_at = coalesce(t.bound_at, clock_timestamp())
 WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp()
@@ -40,6 +41,9 @@ type BindDeviceRow struct {
 // BindDevice makes the token the device's, or finds that it is already. Who
 // made the token counts as for a registration (OpenRegisterTokenExists); a
 // DEVICE token needs its user, who may have made it without being an admin.
+// The first name stays, as the network keeps it: the register page shows it, and
+// the device must not change it later. Only a DEVICE token's name can be taken
+// already, and then the device asks again with another one.
 func (q *Queries) BindDevice(ctx context.Context, arg BindDeviceParams) (BindDeviceRow, error) {
 	row := q.db.QueryRow(ctx, bindDevice, arg.TokenHash, arg.DeviceKey, arg.DeviceName)
 	var i BindDeviceRow
@@ -85,13 +89,14 @@ WHERE c.id IN (
     LIMIT 5
     FOR UPDATE SKIP LOCKED
 )
-RETURNING c.id, c.user_id, c.device_key::varchar AS device_key, c.bound_at::timestamptz AS bound_at,
+RETURNING c.id, c.user_id, c.purpose, c.device_key::varchar AS device_key, c.bound_at::timestamptz AS bound_at,
           LEAST(c.expires_at, c.revoked_at, c.consumed_at)::timestamptz AS ended_at
 `
 
 type ClaimDevicesToDisconnectRow struct {
 	ID        pgtype.UUID
 	UserID    pgtype.UUID
+	Purpose   string
 	DeviceKey string
 	BoundAt   pgtype.Timestamptz
 	EndedAt   pgtype.Timestamptz
@@ -112,6 +117,7 @@ func (q *Queries) ClaimDevicesToDisconnect(ctx context.Context) ([]ClaimDevicesT
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.Purpose,
 			&i.DeviceKey,
 			&i.BoundAt,
 			&i.EndedAt,

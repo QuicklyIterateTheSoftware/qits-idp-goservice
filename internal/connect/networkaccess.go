@@ -105,7 +105,7 @@ func (n *NetworkAccess) Disconnect(ctx context.Context, owner uuid.UUID, publicK
 		return err
 	}
 	for _, p := range peers {
-		if p.PublicKey == publicKey && p.CreatedAt.IsZero() {
+		if p.PublicKey == publicKey && !since.IsZero() && p.CreatedAt.IsZero() {
 			return fmt.Errorf("network-access does not say since when device %s is connected", p.ID)
 		}
 		if p.PublicKey == publicKey && !p.CreatedAt.Before(since) {

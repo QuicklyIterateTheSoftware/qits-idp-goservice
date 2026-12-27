@@ -59,7 +59,11 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 		return
 	}
 	for _, d := range left {
-		if err := s.Network.Disconnect(ctx, d.Owner, d.PublicKey, d.BoundAt.Add(-clockSkew)); err != nil {
+		since := d.BoundAt
+		if !since.IsZero() {
+			since = since.Add(-clockSkew)
+		}
+		if err := s.Network.Disconnect(ctx, d.Owner, d.PublicKey, since); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
