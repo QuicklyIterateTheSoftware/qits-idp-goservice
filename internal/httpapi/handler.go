@@ -147,22 +147,20 @@ var (
 		"authorize":   true,
 		"join":        true,
 	}
-	// Angular production outputHashing pattern: -<8 uppercase alnum with >=1 digit>.<ext>
-	reAngularHashedAsset = regexp.MustCompile(`-[A-Z0-9]{8}\.[A-Za-z0-9]+$`)
+	// The names of Angular's hashed output: -<8 characters>.<ext>. A script or
+	// style of the build has a known first part, and its hash may be any mix of
+	// letters (chunk-BGGFNCSK.js, chunk-rATb-ogR.js). Any other file, such as a
+	// font, needs upper case and a digit, so app-settings.json is no match.
+	reAngularBuildFile   = regexp.MustCompile(`^(chunk|main|polyfills|scripts|styles)-[A-Za-z0-9_-]{8}\.(js|css)$`)
+	reAngularHashedAsset = regexp.MustCompile(`-([A-Z0-9]{8})\.[A-Za-z0-9]+$`)
 )
 
 func isAngularHashedAsset(p string) bool {
-	m := reAngularHashedAsset.FindString(p)
-	if m == "" {
-		return false
+	if reAngularBuildFile.MatchString(p) {
+		return true
 	}
-	hashPart := m[1:9]
-	for i := 0; i < len(hashPart); i++ {
-		if hashPart[i] >= '0' && hashPart[i] <= '9' {
-			return true
-		}
-	}
-	return false
+	m := reAngularHashedAsset.FindStringSubmatch(p)
+	return m != nil && strings.ContainsAny(m[1], "0123456789")
 }
 
 func newSPAHandler(webFS fs.FS) http.Handler {

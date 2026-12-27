@@ -471,11 +471,18 @@ func TestAdmToViewsAndNonNilMap(t *testing.T) {
 
 func TestAdmIsAngularHashedAsset(t *testing.T) {
 	for p, want := range map[string]bool{
-		"main-4RS6EA47.js":   true,
-		"main-ABCDEFGH.js":   false, // no digit
-		"main.js":            false,
-		"chunk-12345678.css": true,
-		"main-4rs6ea47.js":   false,
+		"main-4RS6EA47.js":          true,
+		"chunk-BGGFNCSK.js":         true, // no digit
+		"chunk-rATb-ogR.js":         true,
+		"chunk-Csg_U0p3.js":         true,
+		"main.js":                   false,
+		"chunk-12345678.css":        true,
+		"chunk-short.js":            false,
+		"assets/chunk-BGGFNCSK.js":  false,
+		"media/font-4RS6EA47.woff2": true,
+		"media/font-ABCDEFGH.woff2": false, // no digit
+		"app-settings.json":         false,
+		"app-settings.js":           false,
 	} {
 		if got := isAngularHashedAsset(p); got != want {
 			t.Errorf("isAngularHashedAsset(%q) = %v, want %v", p, got, want)
