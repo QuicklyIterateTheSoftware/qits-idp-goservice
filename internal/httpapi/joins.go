@@ -105,14 +105,14 @@ func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTok
 		return refuse(h, ctx, h.noKey(ctx, err), refused)
 	}
 	private, public, open := h.links(ctx, mint)
-	out := apigen.DeviceToken{
-		ID: mint.ID.String(), Token: mint.Token, UserID: user.String(), CreatedAt: formatInstant(mint.CreatedAt), ExpiresAt: formatInstant(mint.ExpiresAt),
-		PrivateURL: private, PublicOpen: open,
-	}
+	var outside *string // null where the platform has no public ingress
 	if public != "" {
-		out.PublicURL = &public
+		outside = &public
 	}
-	return noStore(apigen.MintDeviceToken201(out)), nil
+	return noStore(apigen.MintDeviceToken201(apigen.DeviceToken{
+		ID: mint.ID.String(), Token: mint.Token, UserID: user.String(), CreatedAt: formatInstant(mint.CreatedAt), ExpiresAt: formatInstant(mint.ExpiresAt),
+		PrivateURL: private, PublicURL: outside, PublicOpen: open,
+	})), nil
 }
 
 // deviceOwner is the user a caller may mint a device token for.
