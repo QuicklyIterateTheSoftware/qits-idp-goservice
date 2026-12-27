@@ -302,8 +302,9 @@ func (u *Users) List(ctx context.Context) ([]Account, error) {
 	return out, nil
 }
 
-// Delete removes a user and all child records in strict FK order, then emits UserDeleted.
-func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UUID) error {
+// Delete removes a user and all child records in strict FK order, then emits UserDeleted. It revokes the
+// open register tokens the user made, or they could register again with one; by is who deletes, for the record.
+func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UUID, by string) error {
 	tx, err := u.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -324,6 +325,13 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	}
 	pgUID := toPGUUID(uid)
 
+	if err := q.RevokeRegisterTokensMintedBy(ctx, store.RevokeRegisterTokensMintedByParams{
+		MintedBy:  "user:" + uid.String(),
+		RevokedBy: &by,
+		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+	}); err != nil {
+		return err
+	}
 	if err := q.DetachRegisterTokensForUser(ctx, pgUID); err != nil {
 		return err
 	}

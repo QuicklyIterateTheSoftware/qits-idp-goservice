@@ -902,8 +902,7 @@ func ListRegisterTokens401() ListRegisterTokensAnswer {
 }
 
 // ListRegisterTokens403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), and not a service client with qits:system by Basic. A bearer with qits:system is
-// refused, qits-onboarding's too, and so is a commissioned token.
+// bearer). Every service client is refused, and so is a commissioned token.
 func ListRegisterTokens403() ListRegisterTokensAnswer {
 	return ListRegisterTokensAnswer{apicall.Empty(403)}
 }
@@ -952,9 +951,9 @@ func MintRegisterToken401() MintRegisterTokenAnswer {
 }
 
 // MintRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not a service client with qits:system by Basic, and not qits-onboarding's own
-// service client by bearer. Every other bearer with qits:system is refused, and so is a
-// commissioned token.
+// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
+// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
+// Every other service client is refused, and so is a commissioned token.
 func MintRegisterToken403() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(403)}
 }
@@ -990,9 +989,9 @@ func GetRegisterToken200(body RegisterTokenView) GetRegisterTokenAnswer {
 func GetRegisterToken401() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(401)} }
 
 // GetRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), not a service client with qits:system by Basic, and not qits-onboarding's own
-// service client by bearer. Every other bearer with qits:system is refused, and so is a
-// commissioned token.
+// bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by
+// Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer.
+// Every other service client is refused, and so is a commissioned token.
 func GetRegisterToken403() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(403)} }
 
 // GetRegisterToken404 answers 404. No register token with this id
@@ -1034,8 +1033,7 @@ func RevokeRegisterToken401() RevokeRegisterTokenAnswer {
 }
 
 // RevokeRegisterToken403 answers 403. Not a person who holds qits:admin now (by session or
-// bearer), and not a service client with qits:system by Basic. A bearer with qits:system is
-// refused, qits-onboarding's too, and so is a commissioned token.
+// bearer). Every service client is refused, and so is a commissioned token.
 func RevokeRegisterToken403() RevokeRegisterTokenAnswer {
 	return RevokeRegisterTokenAnswer{apicall.Empty(403)}
 }

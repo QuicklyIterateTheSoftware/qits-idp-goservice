@@ -243,7 +243,7 @@ func TestUsersLookupAndPassword(t *testing.T) {
 		if _, err := u.List(ctx); err == nil {
 			t.Fatal("List succeeded")
 		}
-		if err := u.Delete(ctx, "x", nil); domCode(err) != "other" {
+		if err := u.Delete(ctx, "x", nil, "test"); domCode(err) != "other" {
 			t.Fatalf("Delete: %v", err)
 		}
 		if err := u.AddPasskey(ctx, uuid.New(), *domPasskey("x")); domCode(err) != "other" {
@@ -295,13 +295,13 @@ func TestUsersDelete(t *testing.T) {
 	env.Publisher.Events = nil
 
 	// anUnknownUserPublishesNothing; anAdminCannotDeleteThemselves / theRefusedSelfDeletePublishesNothing
-	domWant(t, env.Users.Delete(ctx, "nobody", &admin.Account.UserID), "not_found")
-	domWant(t, env.Users.Delete(ctx, "admin", &admin.Account.UserID), "conflict")
+	domWant(t, env.Users.Delete(ctx, "nobody", &admin.Account.UserID, "test"), "not_found")
+	domWant(t, env.Users.Delete(ctx, "admin", &admin.Account.UserID, "test"), "conflict")
 	if len(env.Publisher.Events) != 0 {
 		t.Fatalf("a refused delete published %+v", env.Publisher.Events)
 	}
 
-	if err := env.Users.Delete(ctx, "victim", &admin.Account.UserID); err != nil {
+	if err := env.Users.Delete(ctx, "victim", &admin.Account.UserID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.Publisher.Events) != 1 || env.Publisher.Events[0].Name != "UserDeleted" {
@@ -327,12 +327,12 @@ func TestUsersDelete(t *testing.T) {
 	t.Run("a failed publish does not fail the delete", func(t *testing.T) {
 		pub := &domFailingPublisher{}
 		reg := domRegister(t, env, "p1")
-		if err := domain.NewUsers(env.Pool, pub, domLog()).Delete(ctx, "p1", nil); err != nil || pub.calls != 1 {
+		if err := domain.NewUsers(env.Pool, pub, domLog()).Delete(ctx, "p1", nil, "test"); err != nil || pub.calls != 1 {
 			t.Fatalf("delete = %v, calls %d", err, pub.calls)
 		}
 		_ = reg
 		domRegister(t, env, "p2")
-		if err := domain.NewUsers(env.Pool, nil, nil).Delete(ctx, "p2", nil); err != nil {
+		if err := domain.NewUsers(env.Pool, nil, nil).Delete(ctx, "p2", nil, "test"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -352,7 +352,7 @@ func TestUsersDelete(t *testing.T) {
 			e := domEnv(t)
 			domFullUser(t, e, "v")
 			domRefuse(t, e.Pool, s.table, s.op)
-			if err := e.Users.Delete(ctx, "v", nil); domCode(err) != "other" {
+			if err := e.Users.Delete(ctx, "v", nil, "test"); domCode(err) != "other" {
 				t.Fatalf("delete = %v", err)
 			}
 			if len(e.Publisher.Events) != 0 {

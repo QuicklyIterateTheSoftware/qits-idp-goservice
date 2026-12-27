@@ -254,7 +254,7 @@ func TestUserDeletePublishesUserDeletedAndClearsChildren(t *testing.T) {
 	}
 	_, _ = env.Devices.Remember(ctx, reg.Account, "Browser/1")
 
-	if err := env.Users.Delete(ctx, "dave", nil); err != nil {
+	if err := env.Users.Delete(ctx, "dave", nil, "test"); err != nil {
 		t.Fatalf("delete dave: %v", err)
 	}
 	if len(env.Publisher.Events) != 1 || env.Publisher.Events[0].Name != "UserDeleted" {

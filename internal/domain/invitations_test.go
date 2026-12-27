@@ -292,7 +292,7 @@ func TestTheListIsTheRecord(t *testing.T) {
 		t.Errorf("revoked: %+v", got)
 	}
 	for _, name := range []string{"bob", "admin"} {
-		if err := env.Users.Delete(ctx, name, nil); err != nil {
+		if err := env.Users.Delete(ctx, name, nil, "test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -303,5 +303,93 @@ func TestTheListIsTheRecord(t *testing.T) {
 	list, err := env.RegisterTokens.List(ctx)
 	if err != nil || len(list) != 3 || list[0].ID != taken.ID {
 		t.Errorf("newest first: %v %v", list, err)
+	}
+}
+
+// domAdmin registers an admin and answers how the tokens they make name them.
+func domAdmin(t *testing.T, env *testkit.Env, name string) string {
+	t.Helper()
+	reg, _, err := env.Registrations.WithToken(context.Background(), domMint(t, env).Token, name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "user:" + reg.Account.UserID.String()
+}
+
+// domRefused wants that nobody can register with the token.
+func domRefused(t *testing.T, env *testkit.Env, what, token string) {
+	t.Helper()
+	ctx := context.Background()
+	domWant(t, env.RegisterTokens.CheckOpen(ctx, token), "invalid_credentials")
+	_, _, err := env.Registrations.WithToken(ctx, token, "back-again", nil)
+	domWant(t, err, "invalid_credentials")
+	if n := domCount(t, env, "SELECT count(*) FROM idp_user WHERE username = 'back-again'"); n != 0 {
+		t.Errorf("%s: registered", what)
+	}
+}
+
+// A removed admin must not come back with a token they made before.
+func TestTheTokensOfADeletedAdminRegisterNobody(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{})
+	ctx := context.Background()
+	alice, bob := domAdmin(t, env, "alice"), domAdmin(t, env, "bob")
+	mint := func(by string) domain.RegisterTokenMint {
+		t.Helper()
+		m, err := env.RegisterTokens.Mint(ctx, by, domain.RegisterTokenTTL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	open, used, ofBob := mint(alice), mint(alice), mint(bob)
+	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "carol", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := env.Users.Delete(ctx, "alice", nil, bob); err != nil {
+		t.Fatal(err)
+	}
+	domRefused(t, env, "a token of a deleted admin", open.Token)
+	if i := domInvitation(t, env, open.ID); i.State != apigen.RegisterTokenStateRevoked || i.RevokedByName == nil || *i.RevokedByName != "bob" {
+		t.Errorf("the open one: %+v", i)
+	}
+	if i := domInvitation(t, env, used.ID); i.State != apigen.RegisterTokenStateUsed {
+		t.Errorf("the used one: %+v", i)
+	}
+	if _, _, err := env.Registrations.WithToken(ctx, ofBob.Token, "dave", nil); err != nil {
+		t.Errorf("the token of another admin: %v", err)
+	}
+	// A request of theirs that was let in before the deletion may still mint.
+	domRefused(t, env, "a token minted after the deletion", mint(alice).Token)
+}
+
+// Nothing here takes a role away yet, but the database can, and the release before deletes a user
+// without a look at their tokens.
+func TestATokenCountsOnlyWhileItsMakerIsAnAdmin(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{})
+	mint, err := env.RegisterTokens.Mint(context.Background(), domAdmin(t, env, "alice"), domain.RegisterTokenTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.RegisterTokens.CheckOpen(context.Background(), mint.Token); err != nil {
+		t.Fatalf("while they are an admin: %v", err)
+	}
+	domExec(t, env.Pool, "DELETE FROM idp_user_role WHERE role = 'qits:admin' AND user_id = (SELECT id FROM idp_user WHERE username = 'alice')")
+	domRefused(t, env, "a token of somebody who is no admin any more", mint.Token)
+}
+
+func TestTheRecordKeepsANameTheReleaseBeforeDidNotWrite(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{})
+	ctx := context.Background()
+	mint := domMint(t, env)
+	if _, _, err := env.Registrations.WithToken(ctx, mint.Token, "alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	domExec(t, env.Pool, "UPDATE idp_register_token SET created_username = NULL WHERE id = $1", mint.ID)
+	if err := env.Users.Delete(ctx, "alice", nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if i := domInvitation(t, env, mint.ID); i.CreatedUserID != nil || i.CreatedUsername == nil || *i.CreatedUsername != "alice" {
+		t.Errorf("after the deletion: %+v", i)
 	}
 }

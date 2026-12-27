@@ -292,9 +292,11 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 	return callerResult{err: idpcrypto.InvalidClient("unsupported authorization scheme")}
 }
 
-// requireRegisterTokenCaller admits what requireAdmin admits and, on top of
-// it, qits-onboarding's own service client (qits-4230). Its callerResult
-// carries that client in onboardingClientID.
+// requireRegisterTokenCaller admits who may mint a register token and read one
+// by id: a person with qits:admin, a service client of RegisterTokenMinters,
+// and qits-onboarding's own (qits-4230), which its callerResult carries in
+// onboardingClientID. No other service client: with a token of its own it could
+// make itself an admin.
 func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Request) callerResult {
 	clientID, ok, err := h.onboardingClient(ctx, r)
 	if err != nil {
@@ -303,7 +305,22 @@ func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Reques
 	if ok {
 		return callerResult{onboardingClientID: clientID}
 	}
-	return h.requireAdmin(ctx, r, false)
+	res := h.requireAdmin(ctx, r, false)
+	if res.err == nil && res.client != nil && !h.Cfg.RegisterTokenMinters[res.client.ClientID] {
+		h.warnRefused(ctx, r, res.client.ClientID, "")
+		return callerResult{err: idpcrypto.AccessDenied("this service client may not use register tokens")}
+	}
+	return res
+}
+
+// requireAdminPerson admits a person with qits:admin, and no service client.
+func (h *Handler) requireAdminPerson(ctx context.Context, r *http.Request) callerResult {
+	res := h.requireAdmin(ctx, r, false)
+	if res.err == nil && res.client != nil {
+		h.warnRefused(ctx, r, res.client.ClientID, "")
+		return callerResult{err: idpcrypto.AccessDenied("only a person with qits:admin may do this")}
+	}
+	return res
 }
 
 // onboardingClient reports whether r carries a client_credentials JWT this idp

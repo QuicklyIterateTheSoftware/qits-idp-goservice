@@ -523,7 +523,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			// Clear all other users so GET /idp/api/users is deterministic.
 			existing, _ := s.env.Users.List(s.ctx())
 			for _, u := range existing {
-				_ = s.env.Users.Delete(s.ctx(), u.Username, nil)
+				_ = s.env.Users.Delete(s.ctx(), u.Username, nil, "test")
 			}
 			adm := s.adminBearer()
 			other := s.person(true)

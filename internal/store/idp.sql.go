@@ -26,9 +26,11 @@ func (q *Queries) ConsumeAuthorizationCode(ctx context.Context, arg ConsumeAutho
 }
 
 const consumeRegisterToken = `-- name: ConsumeRegisterToken :execrows
-UPDATE idp_register_token
+UPDATE idp_register_token t
 SET consumed_at = $4, created_user_id = $2, created_username = $3
-WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $4
+WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > $4
+  AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
+      SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
 `
 
 type ConsumeRegisterTokenParams struct {
@@ -38,6 +40,8 @@ type ConsumeRegisterTokenParams struct {
 	Now             pgtype.Timestamptz
 }
 
+// ConsumeRegisterToken asks again whether the maker is an admin, like
+// OpenRegisterTokenExists: this is where it is decided.
 func (q *Queries) ConsumeRegisterToken(ctx context.Context, arg ConsumeRegisterTokenParams) (int64, error) {
 	result, err := q.db.Exec(ctx, consumeRegisterToken,
 		arg.ID,
@@ -191,11 +195,15 @@ func (q *Queries) DeleteWebAuthnCredentialsByUser(ctx context.Context, userID pg
 }
 
 const detachRegisterTokensForUser = `-- name: DetachRegisterTokensForUser :exec
-UPDATE idp_register_token SET created_user_id = NULL WHERE created_user_id = $1
+UPDATE idp_register_token t
+SET created_user_id = NULL,
+    created_username = coalesce(t.created_username, (SELECT u.username FROM idp_user u WHERE u.id = $1))
+WHERE t.created_user_id = $1
 `
 
-func (q *Queries) DetachRegisterTokensForUser(ctx context.Context, createdUserID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, detachRegisterTokensForUser, createdUserID)
+// The name stays in the record; the release before qits-5478 did not write it.
+func (q *Queries) DetachRegisterTokensForUser(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, detachRegisterTokensForUser, id)
 	return err
 }
 
@@ -1575,8 +1583,10 @@ func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, arg MarkRefreshToken
 
 const openRegisterTokenExists = `-- name: OpenRegisterTokenExists :one
 SELECT EXISTS (
-    SELECT 1 FROM idp_register_token
-    WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $2
+    SELECT 1 FROM idp_register_token t
+    WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > $2
+      AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
+          SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
 )
 `
 
@@ -1585,6 +1595,8 @@ type OpenRegisterTokenExistsParams struct {
 	Now       pgtype.Timestamptz
 }
 
+// The token of a person counts only while they are an admin: else a removed
+// admin comes back with one they made before.
 func (q *Queries) OpenRegisterTokenExists(ctx context.Context, arg OpenRegisterTokenExistsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, openRegisterTokenExists, arg.TokenHash, arg.Now)
 	var exists bool
@@ -1659,6 +1671,23 @@ func (q *Queries) RevokeRegisterToken(ctx context.Context, arg RevokeRegisterTok
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeRegisterTokensMintedBy = `-- name: RevokeRegisterTokensMintedBy :exec
+UPDATE idp_register_token
+SET revoked_at = $1, revoked_by = $2
+WHERE minted_by = $3 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $1
+`
+
+type RevokeRegisterTokensMintedByParams struct {
+	Now       pgtype.Timestamptz
+	RevokedBy *string
+	MintedBy  string
+}
+
+func (q *Queries) RevokeRegisterTokensMintedBy(ctx context.Context, arg RevokeRegisterTokensMintedByParams) error {
+	_, err := q.db.Exec(ctx, revokeRegisterTokensMintedBy, arg.Now, arg.RevokedBy, arg.MintedBy)
+	return err
 }
 
 const revokeSession = `-- name: RevokeSession :exec

@@ -509,8 +509,8 @@ func TestAdmStoreFailureIsAServerError(t *testing.T) {
 	}{
 		{http.MethodPost, "/idp/api/register-tokens", "", admAuth(e.sysBasic())},
 		{http.MethodGet, "/idp/api/register-tokens/" + uuid.NewString(), "", admAuth(e.sysBasic())},
-		{http.MethodGet, "/idp/api/register-tokens", "", admAuth(e.sysBasic())},
-		{http.MethodDelete, "/idp/api/register-tokens/" + uuid.NewString(), "", admAuth(e.sysBasic())},
+		{http.MethodGet, "/idp/api/register-tokens", "", admBearer(adminBearer)},
+		{http.MethodDelete, "/idp/api/register-tokens/" + uuid.NewString(), "", admBearer(adminBearer)},
 		{http.MethodGet, "/idp/api/users", "", admAuth(e.sysBasic())},
 		{http.MethodGet, "/idp/api/users", "", admBearer(adminBearer)},
 		{http.MethodGet, "/idp/api/users", "", admSession(session)},

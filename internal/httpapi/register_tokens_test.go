@@ -273,3 +273,40 @@ func TestOnboardingNeitherListsNorRevokes(t *testing.T) {
 		}
 	}
 }
+
+// A service that somebody controls must not make itself an admin.
+func TestOnlyTheBootstrapAndOnboardingUseRegisterTokens(t *testing.T) {
+	e, log := failedReadStart(t)
+	const door = "/idp/api/register-tokens"
+	admin, _ := e.person("admin-", idpcrypto.RoleAdmin)
+	auth := map[string]string{}
+	for _, id := range []string{"dev-qits-bootstrap", "dev-qits-landing", "dev-qits-deployments-goservice"} {
+		auth[id] = admBasic(id, e.createServiceClient(id))
+	}
+
+	bootstrap := admAuth(auth["dev-qits-bootstrap"])
+	minted := e.do(http.MethodPost, door, `{"ttl":"168h"}`, bootstrap)
+	admExpect(t, "the bootstrap mints", minted, http.StatusCreated)
+	path := door + "/" + minted.str("id")
+	admExpect(t, "the bootstrap reads by id", e.do(http.MethodGet, path, "", bootstrap), http.StatusOK)
+
+	refused := func(caller, method, path string) {
+		t.Helper()
+		log.take()
+		admExpect(t, caller+" "+method+" "+path, e.do(method, path, "", admAuth(auth[caller])), http.StatusForbidden, "access_denied")
+		if line := log.take(); !strings.Contains(line, "level=WARN") || !strings.Contains(line, "caller="+caller+" ") {
+			t.Errorf("%s %s logs %q", method, path, line)
+		}
+	}
+	for _, caller := range []string{"dev-qits-landing", "dev-qits-deployments-goservice"} {
+		refused(caller, http.MethodPost, door)
+		refused(caller, http.MethodGet, path)
+	}
+	for caller := range auth {
+		refused(caller, http.MethodGet, door)
+		refused(caller, http.MethodDelete, path)
+	}
+	if n := len(e.do(http.MethodGet, door, "", admBearer(e.cliBearer(admin))).list()); n != 1 {
+		t.Errorf("%d tokens, want the bootstrap's alone", n)
+	}
+}

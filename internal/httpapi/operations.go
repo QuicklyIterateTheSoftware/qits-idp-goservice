@@ -302,7 +302,7 @@ func (h *Handler) DeleteUser(ctx context.Context, call apigen.DeleteUserCall) (a
 		id := caller.account.UserID
 		selfID = &id
 	}
-	if err := h.Users.Delete(ctx, call.Username(), selfID); err != nil {
+	if err := h.Users.Delete(ctx, call.Username(), selfID, registerTokenActor(callerOf(ctx))); err != nil {
 		return refuse(h, ctx, err, refusals[apigen.DeleteUserAnswer]{404: apigen.DeleteUser404, 409: apigen.DeleteUser409, 500: apigen.DeleteUser500})
 	}
 	return apigen.DeleteUser204(), nil

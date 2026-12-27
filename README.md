@@ -81,8 +81,8 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /idp/api/register-tokens` | an admin, a service client with `qits:system` by Basic (the bootstrap), qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours |
-| `GET /idp/api/register-tokens` | as above without qits-onboarding | every token ever minted, newest first |
+| `POST /idp/api/register-tokens` | an admin, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours |
+| `GET /idp/api/register-tokens` | an admin, no service client | every token ever minted, newest first |
 | `DELETE /idp/api/register-tokens/{id}` | as the list | takes back an open one; 409 when it is not open any more |
 | `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}`, for qits-onboarding |
 
@@ -90,7 +90,9 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - The state is derived: `USED`, `REVOKED`, `EXPIRED`, else `OPEN`. A registration locks the row and spends it in one transaction, so of several requests at once only one succeeds.
 - A refused token gets one answer, whether it is unknown, used, expired or revoked: 401 `invalid_credentials`. Only the list tells which.
 - Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
+- Every other service client answers 403, and the log has a WARN with the caller: with a token it could make itself an admin. The setting `QITS_IDP_REGISTER_TOKEN_MINTERS` (comma list of client ids, default `<QITS_ENVIRONMENT>-qits-bootstrap`) names those that may come by Basic; one that names nobody counts as the default.
 - `minted_by` is the client id, or `user:<id>`.
+- A token of a person counts only while they have `qits:admin`. Deleting a user revokes their open tokens in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
 - `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
 

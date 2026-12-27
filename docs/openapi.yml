@@ -1163,7 +1163,6 @@ paths:
       security:
       - SecurityScheme: [qits:admin]
       - Session: [qits:admin]
-      - Basic: [qits:system]
       responses:
         "200":
           description: OK
@@ -1176,7 +1175,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, qits-onboarding's too, and so is a commissioned token."
+          description: "Not a person who holds qits:admin now (by session or bearer). Every service client is refused, and so is a commissioned token."
         "500":
           description: "The idp could not answer"
           content:
@@ -1216,7 +1215,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), not a service client with qits:system by Basic, and not qits-onboarding's own service client by bearer. Every other bearer with qits:system is refused, and so is a commissioned token."
+          description: "Not a person who holds qits:admin now (by session or bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is a commissioned token."
         "500":
           description: "The idp could not answer"
           content:
@@ -1225,7 +1224,7 @@ paths:
                 $ref: "#/components/schemas/OAuthError"
       summary: Mint
       description: "Mints one register token, which registers one user until it ends. Callers: qits:admin (a person,\
-        \ or a static qits:system service client) and qits-onboarding's own\
+        \ or a service client of QITS_IDP_REGISTER_TOKEN_MINTERS) and qits-onboarding's own\
         \ service client (a client_credentials bearer), which becomes minted_by.\
         \ id names the token for GET /idp/api/register-tokens/{id}."
       tags:
@@ -1253,7 +1252,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), not a service client with qits:system by Basic, and not qits-onboarding's own service client by bearer. Every other bearer with qits:system is refused, and so is a commissioned token."
+          description: "Not a person who holds qits:admin now (by session or bearer), not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is a commissioned token."
         "404":
           description: No register token with this id
           content:
@@ -1269,8 +1268,7 @@ paths:
       summary: Get
       description: "Reads one register token back by id: when it was minted, and\
         \ when and by which user it was spent (both null until then). Never the\
-        \ token or its hash. Callers: qits:admin and qits-onboarding's own service\
-        \ client."
+        \ token or its hash. Callers: as the mint."
       tags:
       - Idp Register Tokens Controller
     delete:
@@ -1286,12 +1284,13 @@ paths:
         - "HTTP 404: there is no such invitation. HTTP 409: it is not open any more."
         examples:
         - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
+        - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f --yes"
+        confirm: "This takes back the invitation: whoever holds it cannot register any more."
         args:
           id: { position: 1, completes: users invitations list }
       security:
       - SecurityScheme: [qits:admin]
       - Session: [qits:admin]
-      - Basic: [qits:system]
       parameters:
       - name: id
         in: path
@@ -1305,7 +1304,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, qits-onboarding's too, and so is a commissioned token."
+          description: "Not a person who holds qits:admin now (by session or bearer). Every service client is refused, and so is a commissioned token."
         "404":
           description: No register token with this id
           content:

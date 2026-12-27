@@ -213,10 +213,14 @@ SELECT id, created_at, expires_at, consumed_at, revoked_at, created_user_id
 FROM idp_register_token
 WHERE id = $1;
 
+-- The token of a person counts only while they are an admin: else a removed
+-- admin comes back with one they made before.
 -- name: OpenRegisterTokenExists :one
 SELECT EXISTS (
-    SELECT 1 FROM idp_register_token
-    WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now)
+    SELECT 1 FROM idp_register_token t
+    WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
+      AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
+          SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
 );
 
 -- LockRegisterToken holds the row, open or not, so that whoever waits for it
@@ -227,15 +231,24 @@ FROM idp_register_token
 WHERE token_hash = $1
 FOR UPDATE;
 
+-- ConsumeRegisterToken asks again whether the maker is an admin, like
+-- OpenRegisterTokenExists: this is where it is decided.
 -- name: ConsumeRegisterToken :execrows
-UPDATE idp_register_token
+UPDATE idp_register_token t
 SET consumed_at = sqlc.arg(now), created_user_id = $2, created_username = $3
-WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
+WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
+  AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
+      SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'));
 
 -- name: RevokeRegisterToken :execrows
 UPDATE idp_register_token
 SET revoked_at = sqlc.arg(now), revoked_by = sqlc.arg(revoked_by)
 WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
+
+-- name: RevokeRegisterTokensMintedBy :exec
+UPDATE idp_register_token
+SET revoked_at = sqlc.arg(now), revoked_by = sqlc.arg(revoked_by)
+WHERE minted_by = sqlc.arg(minted_by) AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
 
 -- ListRegisterTokens never reads the hash. minted_by and revoked_by are a
 -- client's id or user:<uuid>; the names are those of users who still exist.
@@ -249,8 +262,12 @@ LEFT JOIN idp_user minter ON t.minted_by = 'user:' || minter.id::text
 LEFT JOIN idp_user revoker ON t.revoked_by = 'user:' || revoker.id::text
 ORDER BY t.created_at DESC, t.id DESC;
 
+-- The name stays in the record; the release before qits-5478 did not write it.
 -- name: DetachRegisterTokensForUser :exec
-UPDATE idp_register_token SET created_user_id = NULL WHERE created_user_id = $1;
+UPDATE idp_register_token t
+SET created_user_id = NULL,
+    created_username = coalesce(t.created_username, (SELECT u.username FROM idp_user u WHERE u.id = $1))
+WHERE t.created_user_id = $1;
 
 -- WebAuthn credentials
 -- name: GetWebAuthnCredential :one
