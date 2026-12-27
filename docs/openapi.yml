@@ -265,10 +265,10 @@ components:
           description: "When that device was connected first."
         mintedBy:
           type: string
-          description: "Who made it: user:<the user's id>, or the id of a service client."
+          description: "Who made it: user:<the user's id>, the id of a service client, or `the server` for one made there with the command connect-device."
         mintedByName:
           type: string
-          description: "The same for people: the username, or the id of a service client. A deleted user is user:<id>."
+          description: "For a person the username, else as mintedBy. A deleted user is user:<id>."
         createdAt:
           type: string
         expiresAt:

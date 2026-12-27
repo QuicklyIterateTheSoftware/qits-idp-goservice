@@ -91,7 +91,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - A refused token gets one answer, whether it is unknown, used, expired or revoked: 401 `invalid_credentials`. Only the list tells which.
 - Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
 - Every other service client answers 403, and the log has a WARN with the caller: with a token it could make itself an admin. The setting `QITS_IDP_REGISTER_TOKEN_MINTERS` (comma list of client ids, default `<QITS_ENVIRONMENT>-qits-bootstrap`) names those that may come by Basic; one that names nobody counts as the default.
-- `minted_by` is the client id, or `user:<id>`.
+- `minted_by` is the client id, `user:<id>`, or `the server` (below).
 - A token of a person counts only while they have `qits:admin`. Deleting a user revokes their open tokens in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
 - `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
@@ -100,14 +100,32 @@ qits-onboarding mints with its own service client: a `client_credentials` bearer
 
 The register page (`/idp/register?token=…`) prefills the token and drops it from the address bar.
 
+## The first device, and the way back
+
+Whoever has lost every device, and the first person of a new platform, need nothing but SSH to the server (qits-5482). On your own computer, run:
+
+```sh
+ssh -t -D 1080 root@node.wohlben.eu 'docker exec $(docker ps -q -f label=com.docker.swarm.service.name=dev-qits-idp-goservice | head -n1) /work/qits-idp-goservice connect-device && sleep 1h'
+```
+
+It prints a link, good for one hour and one device. Open it on the new device. The page connects that device and then makes a new account, an admin. Leave the command open until then; Ctrl-C ends it.
+
+- **You can still sign in**, with a password or a passkey that is not lost: put `--user <username>` after `connect-device`. The link then connects a device of yours, and makes no account.
+- **Your sign-in is lost too:** nobody can reset one. Make the new account, and delete the old one on the Users page. That also disconnects its devices.
+- **The public address does not answer:** the output has a second link, to the idp's private page, and the command that opens it in a browser through this SSH connection (`-D 1080`). This needs the server itself to be in the private network, which a server of the platform is.
+- **Another platform:** `node.<QITS_DOMAIN>` is its server, and the service is `<QITS_ENVIRONMENT>-qits-idp-goservice`. The report of qits-bootstrap prints the line filled in.
+- **To take the link back,** revoke it in the list of the invitations, or let it end.
+
+`connect-device` writes one register token into the idp's database by the idp's own code and ends. It needs no service client and leaves no secret behind. It opens nothing new either: whoever can run it in the container has the password of that database. The list of the invitations has `the server` as its maker, and each running task writes a WARN, `a register token was made on the server`, within 15 seconds. The service opens the public path for it as for every other token, so the command waits up to 45 seconds until the page answers.
+
 ## Connecting a device with a register token
 
 A register token of its own form (qits-5479) also connects one device to the private network: `qits_idp_<download key>~<secret>`. The package is `internal/connect`.
 
 | Purpose | Made by | Connects | Registers | Ends |
 | --- | --- | --- | --- | --- |
-| `INVITATION`, with `"connect":true` | an admin; a client of `QITS_IDP_REGISTER_TOKEN_MINTERS` | one device of the person who registers with it later: their id is reserved in it | yes | when used, revoked or expired |
-| `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin or such a client for any user | one device of that user | no | 15 minutes after the join, or when revoked or expired |
+| `INVITATION`, with `"connect":true` | an admin; a client of `QITS_IDP_REGISTER_TOKEN_MINTERS`; `connect-device` on the server | one device of the person who registers with it later: their id is reserved in it | yes | when used, revoked or expired |
+| `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin or such a client for any user; `connect-device --user` on the server | one device of that user | no | 15 minutes after the join, or when revoked or expired |
 
 - A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
 - A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.

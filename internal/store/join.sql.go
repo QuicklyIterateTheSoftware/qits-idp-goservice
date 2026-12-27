@@ -315,6 +315,54 @@ func (q *Queries) LockUserForDeviceToken(ctx context.Context, id pgtype.UUID) (p
 	return id_2, err
 }
 
+const madeOnServer = `-- name: MadeOnServer :many
+SELECT t.id, t.purpose, t.created_at, t.expires_at, u.username
+FROM idp_register_token t
+LEFT JOIN idp_user u ON u.id = t.user_id
+WHERE t.minted_by = $1 AND t.created_at > $2
+ORDER BY t.created_at
+`
+
+type MadeOnServerParams struct {
+	MintedBy  string
+	CreatedAt pgtype.Timestamptz
+}
+
+type MadeOnServerRow struct {
+	ID        pgtype.UUID
+	Purpose   string
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	Username  *string
+}
+
+// MadeOnServer is what `connect-device` made since a moment (qits-5482).
+func (q *Queries) MadeOnServer(ctx context.Context, arg MadeOnServerParams) ([]MadeOnServerRow, error) {
+	rows, err := q.db.Query(ctx, madeOnServer, arg.MintedBy, arg.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MadeOnServerRow
+	for rows.Next() {
+		var i MadeOnServerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Purpose,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markJoined = `-- name: MarkJoined :execrows
 UPDATE idp_register_token t
 SET joined_at = coalesce(t.joined_at, clock_timestamp()),
