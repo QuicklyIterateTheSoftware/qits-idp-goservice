@@ -323,6 +323,30 @@ func (h *Handler) requireAdminPerson(ctx context.Context, r *http.Request) calle
 	return res
 }
 
+// requirePerson admits a person, by the browser session or the bearer of `qits login`. A token that a
+// service exchanged one for is not the person.
+func (h *Handler) requirePerson(ctx context.Context, r *http.Request) callerResult {
+	res := h.requireSessionOrCLIBearer(ctx, r)
+	if _, exchanged := res.jwtClaims["act"]; res.err == nil && exchanged {
+		return callerResult{err: idpcrypto.AccessDenied("only a person may do this")}
+	}
+	return res
+}
+
+// requireDeviceTokenMinter admits a person, and by Basic a service client of RegisterTokenMinters. For
+// whom each may mint, the operation says.
+func (h *Handler) requireDeviceTokenMinter(ctx context.Context, r *http.Request) callerResult {
+	if _, _, present, _ := parseBasicHeader(strings.TrimSpace(r.Header.Get("Authorization"))); !present {
+		return h.requirePerson(ctx, r)
+	}
+	res := h.requireStaticSystem(ctx, r)
+	if res.err == nil && !h.Cfg.RegisterTokenMinters[res.client.ClientID] {
+		h.warnRefused(ctx, r, res.client.ClientID, "")
+		return callerResult{err: idpcrypto.AccessDenied("this service client may not use register tokens")}
+	}
+	return res
+}
+
 // onboardingClient reports whether r carries a client_credentials JWT this idp
 // issued to qits-onboarding's own service client, and answers its client id.
 // It recognises the client the way every service client is named and issued

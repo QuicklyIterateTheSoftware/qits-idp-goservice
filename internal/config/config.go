@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -122,6 +123,14 @@ type Config struct {
 	ShutdownDelay   time.Duration
 	DBRetryDeadline time.Duration
 
+	// PublicOrigin is https://<host>[:<port>] of the project's public host, from
+	// what the deployer hands a service with an endpoints.yml
+	// (QITS_PUBLIC_ENDPOINT_HOST and _PORT); "" without one (qits-5479).
+	PublicOrigin string
+	// NetworkAccessURL is qits-network-access with its path (QITS_NETWORK_ACCESS_URL),
+	// which connects the devices; "" without a domain.
+	NetworkAccessURL string
+
 	// Eventstream & Frontend
 	EventstreamEnabled bool
 	EventsURL          string
@@ -235,6 +244,11 @@ func Load() (Config, error) {
 		eventsURL = "https://events.qits." + domain
 	}
 
+	networkAccessURL := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_NETWORK_ACCESS_URL")), "/")
+	if networkAccessURL == "" && rawDomain != "" {
+		networkAccessURL = "https://network-access.qits." + domain + "/network-access"
+	}
+
 	challengeKey := os.Getenv("QITS_IDP_WEBAUTHN_CHALLENGE_KEY")
 	if challengeKey == "" {
 		challengeKey = os.Getenv("QUARKUS_HTTP_AUTH_SESSION_ENCRYPTION_KEY")
@@ -309,6 +323,8 @@ func Load() (Config, error) {
 		ServedHosts:              servedHosts,
 		ShutdownDelay:            5 * time.Second,
 		DBRetryDeadline:          15 * time.Second,
+		PublicOrigin:             publicOrigin(os.Getenv("QITS_PUBLIC_ENDPOINT_HOST"), os.Getenv("QITS_PUBLIC_ENDPOINT_PORT")),
+		NetworkAccessURL:         networkAccessURL,
 		EventstreamEnabled:       eventstreamEnabled,
 		EventsURL:                eventsURL,
 		WebUIDir:                 envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),
@@ -364,6 +380,18 @@ func (c Config) PublicClientByID(id string) (PublicClient, bool) {
 func (c Config) IsPublicClient(id string) bool {
 	_, ok := c.PublicClientByID(id)
 	return ok
+}
+
+// publicOrigin leaves out the port of https, as links do.
+func publicOrigin(host, port string) string {
+	host, port = strings.TrimSpace(host), strings.TrimSpace(port)
+	if host == "" {
+		return ""
+	}
+	if port != "" && port != "443" {
+		host = net.JoinHostPort(host, port)
+	}
+	return "https://" + host
 }
 
 func envOr(key, fallback string) string {

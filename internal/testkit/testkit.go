@@ -17,6 +17,7 @@ import (
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
+	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
@@ -43,6 +44,8 @@ type Options struct {
 	ServiceClientManagers   []string
 	RegisterTokenMinters    []string
 	ServiceClientCollectors []string
+	// PublicOrigin is the public host of the links; none by default. The door does not run.
+	PublicOrigin string
 }
 
 func idSet(more []string, platform ...string) map[string]bool {
@@ -92,6 +95,7 @@ type Env struct {
 	Devices            *domain.Devices
 	Workstations       *domain.WorkstationCredentials
 	WebAuthn           *webauthn.Service
+	Network            *FakeNetwork
 	Publisher          *FakePublisher
 	Handler            *httpapi.Handler
 	Server             *httptest.Server
@@ -254,6 +258,9 @@ func Start(t testing.TB, opts Options) *Env {
 		return srvURL
 	}))
 
+	network := &FakeNetwork{}
+	join := connect.NewService(regTokens, network, cfg.CanonicalOrigin(), log)
+
 	h := &httpapi.Handler{
 		Cfg:                cfg,
 		Keys:               keys,
@@ -269,6 +276,8 @@ func Start(t testing.TB, opts Options) *Env {
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
+		Join:               connect.NewSite(join, opts.PublicOrigin, log),
+		Door:               &connect.Door{Tokens: regTokens, PublicOrigin: opts.PublicOrigin, Log: log},
 		Probes:             &probes,
 		Log:                log,
 	}
@@ -293,6 +302,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
+		Network:            network,
 		Publisher:          pub,
 		Handler:            h,
 		Server:             srv,

@@ -3,5 +3,7 @@
 exceptions:
   - route: /idp/
     reason: the web pages, the sign-in page among them
+  - route: GET /idp/join/{$}
+    reason: the page that connects a device
   - route: GET /idp
     reason: sends the browser to /idp/

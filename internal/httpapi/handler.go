@@ -15,6 +15,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/docs"
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
+	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
 	"qits.wohlben.eu/qits-integrations-golib/apicall"
@@ -45,6 +46,8 @@ type Handler struct {
 	Devices            *domain.Devices
 	Workstations       *domain.WorkstationCredentials
 	WebAuthn           *webauthn.Service
+	Join               *connect.Site // the private side of the join
+	Door               *connect.Door
 	Probes             *health.Registry
 	WellProbes         *health.Registry
 	WebUIFS            fs.FS // optional; if nil and Cfg.WebUIDir exists, loaded from disk
@@ -61,6 +64,8 @@ func (h *Handler) RegisterDocumented(m RouteRegistrar) {
 	apigen.RegisterIdpRememberedDevicesController(m, h, h.gate, h.failed, wire)
 	apigen.RegisterIdpWorkstationController(m, h, h.gate, h.failed, wire)
 	apigen.RegisterIdpRegisterTokensController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpDeviceTokensController(m, h, h.gate, h.failed, wire)
+	apigen.RegisterIdpJoinController(m, h, h.gate, h.failed, wire)
 	apigen.RegisterIdpUsersController(m, h, h.gate, h.failed, wire)
 	apigen.RegisterIdpUserSubjectsController(m, h, h.gate, h.failed, wire)
 	apigen.RegisterIdpSessionsController(m, h, h.gate, h.failed, wire)
@@ -104,6 +109,7 @@ func (h *Handler) Openapi(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Build() http.Handler {
 	mux := http.NewServeMux()
 	h.RegisterDocumented(mux)
+	mux.HandleFunc("GET "+connect.PrivatePage+"{$}", h.Join.Page)
 
 	// SPA frontend at /idp/ with strict protocol-prefix isolation
 	webFS := h.WebUIFS
@@ -139,6 +145,7 @@ var (
 		"token":       true,
 		"jwks":        true,
 		"authorize":   true,
+		"join":        true,
 	}
 	// Angular production outputHashing pattern: -<8 uppercase alnum with >=1 digit>.<ext>
 	reAngularHashedAsset = regexp.MustCompile(`-[A-Z0-9]{8}\.[A-Za-z0-9]+$`)

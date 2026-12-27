@@ -93,6 +93,14 @@ func adminPerson(h *Handler, ctx context.Context, r *http.Request) callerResult 
 	return h.requireAdminPerson(ctx, r)
 }
 
+func person(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	return h.requirePerson(ctx, r)
+}
+
+func deviceTokenMinter(h *Handler, ctx context.Context, r *http.Request) callerResult {
+	return h.requireDeviceTokenMinter(ctx, r)
+}
+
 func adminOrDesk(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	return h.requireAdmin(ctx, r, true)
 }
@@ -193,6 +201,9 @@ var callers = map[apicall.Operation]caller{
 	apigen.OpGetRegisterToken:    registerTokenCaller,
 	apigen.OpListRegisterTokens:  adminPerson,
 	apigen.OpRevokeRegisterToken: adminPerson,
+	apigen.OpListDeviceTokens:    person,
+	apigen.OpMintDeviceToken:     deviceTokenMinter,
+	apigen.OpRevokeDeviceToken:   person,
 	apigen.OpListUsers:           admin,
 	apigen.OpDeleteUser:          admin,
 	apigen.OpListUserSubjects:    adminOrDesk,
@@ -222,7 +233,7 @@ var callers = map[apicall.Operation]caller{
 var open = map[apicall.Operation]bool{
 	apigen.OpGetOpenIDConfiguration: true, apigen.OpGetJwks: true, apigen.OpIssueToken: true, apigen.OpAuthorize: true,
 	apigen.OpGetReturnLocation: true, apigen.OpLogin: true, apigen.OpGetLoginOptions: true, apigen.OpRegister: true,
-	apigen.OpGetRegisterOptions: true, apigen.OpResume: true, apigen.OpLogout: true,
+	apigen.OpGetRegisterOptions: true, apigen.OpConnectDevice: true, apigen.OpResume: true, apigen.OpLogout: true,
 	apigen.OpHealth: true, apigen.OpHealthLive: true, apigen.OpHealthReady: true, apigen.OpHealthWell: true, apigen.OpOpenapi: true,
 }
 

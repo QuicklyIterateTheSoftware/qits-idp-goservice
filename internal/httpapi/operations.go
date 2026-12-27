@@ -204,17 +204,21 @@ func registerTokenActor(caller callerResult) string {
 }
 
 func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegisterTokenCall) (apigen.MintRegisterTokenAnswer, error) {
-	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400, 500: apigen.MintRegisterToken500}
+	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400, 500: apigen.MintRegisterToken500, 503: apigen.MintRegisterToken503}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
-	ttl := domain.RegisterTokenTTL
 	// The bootstrap, qits-onboarding and older CLIs send no body.
-	if req != nil && req.TTL != "" {
-		if ttl, err = time.ParseDuration(req.TTL); err != nil {
-			return refuse(h, ctx, idpcrypto.InvalidRequest("ttl must be a duration such as 24h or 90m"), refused)
-		}
+	if req == nil {
+		req = &apigen.MintRequest{}
+	}
+	ttl, err := registerTokenTTL(req.TTL)
+	if err != nil {
+		return refuse(h, ctx, err, refused)
+	}
+	if req.Connect != nil && *req.Connect {
+		return h.mintConnecting(ctx, ttl, refused)
 	}
 	mint, err := h.RegisterTokens.Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
 	if err != nil {
@@ -231,9 +235,14 @@ func (h *Handler) ListRegisterTokens(ctx context.Context, _ apigen.ListRegisterT
 	if err != nil {
 		return refuse(h, ctx, err, refusals[apigen.ListRegisterTokensAnswer]{500: apigen.ListRegisterTokens500})
 	}
+	return noStore(apigen.ListRegisterTokens200(invitationViews(list))), nil
+}
+
+func invitationViews(list []domain.Invitation) []apigen.Invitation {
 	out := make([]apigen.Invitation, 0, len(list))
 	for _, i := range list {
 		view := apigen.Invitation{
+			Purpose: i.Purpose, UserID: i.UserID.String(), Username: i.Username, DeviceName: i.DeviceName, JoinedAt: formatOptional(i.JoinedAt),
 			ID: i.ID.String(), State: i.State, MintedBy: i.MintedBy, MintedByName: i.MintedByName,
 			CreatedAt: formatInstant(i.CreatedAt), ExpiresAt: formatInstant(i.ExpiresAt),
 			ConsumedAt: formatOptional(i.ConsumedAt), CreatedUserID: nil, CreatedUsername: i.CreatedUsername,
@@ -245,7 +254,7 @@ func (h *Handler) ListRegisterTokens(ctx context.Context, _ apigen.ListRegisterT
 		}
 		out = append(out, view)
 	}
-	return noStore(apigen.ListRegisterTokens200(out)), nil
+	return out
 }
 
 func (h *Handler) RevokeRegisterToken(ctx context.Context, call apigen.RevokeRegisterTokenCall) (apigen.RevokeRegisterTokenAnswer, error) {
@@ -258,6 +267,7 @@ func (h *Handler) RevokeRegisterToken(ctx context.Context, call apigen.RevokeReg
 	if err != nil {
 		return refuse(h, ctx, err, refusals[apigen.RevokeRegisterTokenAnswer]{404: apigen.RevokeRegisterToken404, 409: apigen.RevokeRegisterToken409, 500: apigen.RevokeRegisterToken500})
 	}
+	h.Door.Wake()
 	return apigen.RevokeRegisterToken204(), nil
 }
 
@@ -305,6 +315,7 @@ func (h *Handler) DeleteUser(ctx context.Context, call apigen.DeleteUserCall) (a
 	if err := h.Users.Delete(ctx, call.Username(), selfID, registerTokenActor(callerOf(ctx))); err != nil {
 		return refuse(h, ctx, err, refusals[apigen.DeleteUserAnswer]{404: apigen.DeleteUser404, 409: apigen.DeleteUser409, 500: apigen.DeleteUser500})
 	}
+	h.Door.Wake()
 	return apigen.DeleteUser204(), nil
 }
 

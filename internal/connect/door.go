@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel/metric"
 
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/downloadkeys"
@@ -44,6 +47,14 @@ type Door struct {
 	// Every is how often it looks, 15 s; DrainTimeout how long a running request may take when it
 	// closes, 10 s.
 	Every, DrainTimeout time.Duration
+	// BlindFor is how long the door stays open while the database cannot be read, 5 minutes;
+	// OverdueAfter after how long without an open token an open session is a fault, 7 minutes.
+	BlindFor, OverdueAfter time.Duration
+
+	serve    func(context.Context, publicclaim.Options) error // publicclaim.ServeIngress; tests replace it
+	running  atomic.Int32                                     // the sessions that have not ended
+	lastOpen atomic.Int64                                     // when a token was last seen open, Unix ns
+	overdue  atomic.Bool
 
 	once  sync.Once
 	wake  chan struct{}
@@ -53,8 +64,12 @@ type Door struct {
 const (
 	lookEvery    = 15 * time.Second
 	drainTimeout = 10 * time.Second
-	// blindFor is how long the door stays open while the database cannot be read.
-	blindFor = 5 * time.Minute
+	blindFor     = 5 * time.Minute
+	// Longer than blindFor and a drain, which are no fault.
+	overdueAfter = 7 * time.Minute
+
+	// MetricOverdue is read by a rule of .config/qits/observability.yml.
+	MetricOverdue = "qits.idp.public.door.overdue"
 )
 
 func (d *Door) init() {
@@ -65,6 +80,15 @@ func (d *Door) init() {
 		}
 		if d.DrainTimeout == 0 {
 			d.DrainTimeout = drainTimeout
+		}
+		if d.BlindFor == 0 {
+			d.BlindFor = blindFor
+		}
+		if d.OverdueAfter == 0 {
+			d.OverdueAfter = overdueAfter
+		}
+		if d.serve == nil {
+			d.serve = publicclaim.ServeIngress
 		}
 	})
 }
@@ -85,6 +109,10 @@ func (d *Door) Run(ctx context.Context) {
 		d.Log.Info("no public host, so devices are connected on the private network only")
 		return
 	}
+	// Beside the loop, so that it also sees a loop that hangs.
+	watching, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
+	go d.watch(watching)
 	var st doorState
 	defer st.sessions.Wait()
 	defer st.close()
@@ -140,13 +168,16 @@ func (d *Door) look(ctx context.Context, st *doorState) {
 			st.blind = time.Now()
 			d.Log.Warn("the open register tokens could not be read; the public path stays as it is. Said once until it works.", "error", err)
 		}
-		if st.cancel != nil && time.Since(st.blind) > blindFor {
-			d.Log.Error("closing the public path: the open register tokens could not be read for 5 minutes", "error", err)
+		if st.cancel != nil && time.Since(st.blind) > d.BlindFor {
+			d.Log.Error("closing the public path: the open register tokens could not be read", "since", st.blind, "error", err)
 			st.close()
 		}
 		return
 	}
 	st.blind = time.Time{}
+	if open {
+		d.lastOpen.Store(time.Now().UnixNano())
+	}
 	switch {
 	case !open && st.cancel != nil:
 		d.Log.Info("no register token is open: closing the public path")
@@ -187,11 +218,13 @@ func (d *Door) open(ctx context.Context, st *doorState, key *downloadkeys.Key) {
 		f()
 	}
 	st.sessions.Go(func() { guarded("the workload certificate", func() { d.Workload.Run(ctx) }) })
+	d.running.Add(1)
 	st.sessions.Go(func() {
 		defer close(done)
+		defer d.running.Add(-1)
 		guarded("the session with the public ingress", func() {
 			// Never another handler and never another prefix: this is the only call.
-			if err := publicclaim.ServeIngress(ctx, publicclaim.Options{
+			if err := d.serve(ctx, publicclaim.Options{
 				Prefixes: []string{PublicPrefix}, Handler: d.Handler, Workload: d.Workload, Issuer: issuer, Roots: d.Roots, Log: d.Log,
 				MaxBodyBytes: maxRedeemBytes, BodyTimeout: 10 * time.Second, MaxStreams: 8, MaxRequestDuration: 45 * time.Second,
 				DrainTimeout: d.DrainTimeout,
@@ -200,6 +233,41 @@ func (d *Door) open(ctx context.Context, st *doorState, key *downloadkeys.Key) {
 			}
 		})
 	})
+}
+
+// watch says when a session is open that should not be: only the idp knows whether a token is open. It
+// is a WARN and a gauge, whose rule opens the ticket.
+func (d *Door) watch(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d.Every):
+		}
+		last := time.Unix(0, d.lastOpen.Load())
+		overdue := d.running.Load() > 0 && time.Since(last) > d.OverdueAfter
+		switch was := d.overdue.Swap(overdue); {
+		case overdue && !was:
+			d.Log.Warn("the public path is open although no register token is", "path", PublicPrefix, "last token seen open", last)
+		case was && !overdue:
+			d.Log.Info("the public path is no longer open without a register token")
+		}
+	}
+}
+
+// RegisterGauge registers the gauge of watch: 1 while a session is open that should not be.
+func (d *Door) RegisterGauge(meter metric.Meter) error {
+	_, err := meter.Int64ObservableGauge(MetricOverdue, metric.WithUnit("1"),
+		metric.WithDescription("1 while the public path is open although no register token is"),
+		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+			var v int64
+			if d.overdue.Load() {
+				v = 1
+			}
+			o.Observe(v)
+			return nil
+		}))
+	return err
 }
 
 // tellEnded tells the ingress of each key once. A new session reads them all by itself.

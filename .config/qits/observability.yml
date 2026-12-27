@@ -1,0 +1,15 @@
+# Metric rules qits-observability evaluates on this service's own metrics (qits-5261), loaded at every
+# release of this repository.
+#
+# The public path /connect is open only while a register token is (qits-5479, internal/connect/door.go).
+# The deployer cannot tell a path that stays open by mistake from one that is meant to be open. Each task
+# says 1 when its session with the public ingress has outlived the last open token by 7 minutes.
+#
+# `max` over a window: a restart begins at 0, and must not close the issue and open another one.
+rules:
+  - id: public-door-overdue
+    description: "The idp's public path is open although no register token is. Redeploy the idp"
+    metric: qits.idp.public.door.overdue
+    aggregation: max
+    window: 10m
+    crit: 0

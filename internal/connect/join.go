@@ -104,8 +104,10 @@ func check(req apigen.JoinRequest) error {
 	if _, ok := downloadkey.FromToken(req.Token, domain.ConnectingTokenPrefix); !ok || len(req.Token) > 256 {
 		return badRequest("That is no token for a device: it starts with " + domain.ConnectingTokenPrefix + ".")
 	}
-	raw, err := base64.StdEncoding.Strict().DecodeString(req.PublicKey)
-	if err != nil || len(raw) != 32 || len(req.PublicKey) != 44 {
+	// Only the spelling that encodes to itself: base64 has four for the same 32 bytes, and the token
+	// and the network compare the text.
+	raw, err := base64.StdEncoding.DecodeString(req.PublicKey)
+	if err != nil || len(raw) != 32 || base64.StdEncoding.EncodeToString(raw) != req.PublicKey {
 		return badRequest("publicKey has to be a WireGuard public key: 32 bytes as base64.")
 	}
 	if !deviceName.MatchString(req.Name) {

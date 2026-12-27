@@ -18,10 +18,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	internalcert "qits.wohlben.eu/qits-idp-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
+	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 	"qits.wohlben.eu/qits-idp-goservice/internal/httpapi"
 	"qits.wohlben.eu/qits-idp-goservice/internal/webauthn"
@@ -32,6 +34,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
+	"qits.wohlben.eu/qits-integrations-golib/trust"
 )
 
 const Publisher = "qits-idp-goservice"
@@ -201,6 +204,22 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		return fmt.Errorf("init webauthn: %w", err)
 	}
 
+	// Connecting devices (qits-5479). Nothing waits for it, and no fault of it stops the sign-in. The
+	// door and the sweeper start once the listeners are there.
+	network := connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens)
+	join := connect.NewService(registerTokens, network, cfg.CanonicalOrigin(), log)
+	door := &connect.Door{
+		Tokens:       registerTokens,
+		Handler:      connect.NewSite(join, cfg.PublicOrigin, log).Public(),
+		Workload:     &trust.Workload{URL: trust.WorkloadURL(), Tokens: selfTokens},
+		PublicOrigin: cfg.PublicOrigin,
+		Log:          log,
+	}
+	if err := door.RegisterGauge(otel.Meter("qits-idp-goservice/connect")); err != nil {
+		log.Warn("no alarm for a public path that stays open: its gauge could not be registered", "error", err)
+	}
+	sweeper := &connect.Sweeper{Tokens: registerTokens, Network: network, Log: log}
+
 	var plainBase atomic.Value
 	plainBase.Store("")
 
@@ -238,6 +257,8 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		Devices:            devices,
 		Workstations:       workstations,
 		WebAuthn:           wa,
+		Join:               connect.NewSite(join, cfg.PublicOrigin, log),
+		Door:               door,
 		Probes:             &probes,
 		WellProbes:         &wellProbes,
 		Log:                log,
@@ -271,6 +292,10 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		opts.ShutdownDelay = cfg.ShutdownDelay
 		secure = tl.Addr()
 	}
+
+	// They end with ctx, as the listeners do, so both drain at the same time.
+	bgWG.Go(func() { door.Run(bgCtx) })
+	bgWG.Go(func() { sweeper.Run(bgCtx) })
 
 	log.Info("qits-idp-goservice listening",
 		"addr", plain.Addr().String(),

@@ -1557,7 +1557,7 @@ paths:
         examples:
         - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
         - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f --yes"
-        confirm: "This takes back the invitation: whoever holds it cannot register any more."
+        confirm: "This takes back the invitation: whoever holds it cannot register any more. If it connected a device and nobody registered, that device is disconnected."
         args:
           id: { position: 1, completes: users invitations list }
       security:
