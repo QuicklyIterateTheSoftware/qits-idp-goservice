@@ -1,0 +1,269 @@
+package domain_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
+)
+
+func domMint(t *testing.T, env *testkit.Env) domain.RegisterTokenMint {
+	t.Helper()
+	mint, err := env.RegisterTokens.Mint(context.Background(), "dev-client", domain.RegisterTokenTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mint
+}
+
+// domEnded moves the end of a token to a second ago.
+func domEnded(t *testing.T, env *testkit.Env, id uuid.UUID) {
+	t.Helper()
+	domExec(t, env.Pool, "UPDATE idp_register_token SET created_at = now() - interval '1 hour', expires_at = now() - interval '1 second' WHERE id = $1", id)
+}
+
+func domInvitation(t *testing.T, env *testkit.Env, id uuid.UUID) domain.Invitation {
+	t.Helper()
+	list, err := env.RegisterTokens.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range list {
+		if i.ID == id {
+			return i
+		}
+	}
+	t.Fatalf("no invitation %s in the list", id)
+	return domain.Invitation{}
+}
+
+func domCount(t *testing.T, env *testkit.Env, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := env.Pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Criterion 1 of qits-5478. All refusals are the same, so they say nothing about the token.
+func TestAnEndedInvitationRegistersNobody(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	expired, revoked, used := domMint(t, env), domMint(t, env), domMint(t, env)
+	domEnded(t, env, expired.ID)
+	if err := env.RegisterTokens.Revoke(ctx, revoked.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := env.Registrations.WithToken(ctx, used.Token, "first", nil); err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]bool{}
+	for name, token := range map[string]string{"expired": expired.Token, "revoked": revoked.Token, "used": used.Token, "unknown": "nope"} {
+		_, _, err := env.Registrations.WithToken(ctx, token, "somebody", nil)
+		domWant(t, err, "invalid_credentials")
+		said[err.Error()] = true
+		err = env.RegisterTokens.CheckOpen(ctx, token)
+		domWant(t, err, "invalid_credentials")
+		said[err.Error()] = true
+		if domCount(t, env, "SELECT count(*) FROM idp_user WHERE username = 'somebody'") != 0 {
+			t.Fatalf("an %s token registered somebody", name)
+		}
+	}
+	if len(said) != 1 {
+		t.Errorf("the refusals differ: %v", said)
+	}
+	for id, want := range map[uuid.UUID]apigen.RegisterTokenState{
+		expired.ID: apigen.RegisterTokenStateExpired, revoked.ID: apigen.RegisterTokenStateRevoked, used.ID: apigen.RegisterTokenStateUsed,
+	} {
+		if got := domInvitation(t, env, id).State; got != want {
+			t.Errorf("state = %s, want %s", got, want)
+		}
+		domWant(t, env.RegisterTokens.Revoke(ctx, id, "admin"), "conflict")
+	}
+	domWant(t, env.RegisterTokens.Revoke(ctx, uuid.New(), "admin"), "not_found")
+}
+
+func TestHowLongAnInvitationMayLast(t *testing.T) {
+	env := domEnv(t)
+	for ttl, ok := range map[time.Duration]bool{
+		time.Minute: true, 24 * time.Hour: true, 7 * 24 * time.Hour: true,
+		-time.Hour: false, 0: false, time.Minute - 1: false, 7*24*time.Hour + 1: false,
+	} {
+		mint, err := env.RegisterTokens.Mint(context.Background(), "a", ttl)
+		if !ok {
+			domWant(t, err, "invalid_request")
+		} else if err != nil || mint.ExpiresAt.Sub(mint.CreatedAt) != ttl {
+			t.Errorf("%s: %s to %s, %v", ttl, mint.CreatedAt, mint.ExpiresAt, err)
+		}
+	}
+}
+
+func TestOneInvitationRegistersOnePersonOfManyAtOnce(t *testing.T) {
+	env := domEnv(t)
+	mint := domMint(t, env)
+	const people = 8
+	errs := make([]error, people)
+	var wg sync.WaitGroup
+	for i := range people {
+		wg.Go(func() {
+			_, _, errs[i] = env.Registrations.WithToken(context.Background(), mint.Token, fmt.Sprintf("racer-%d", i), nil)
+		})
+	}
+	wg.Wait()
+	won := 0
+	for _, err := range errs {
+		if err == nil {
+			won++
+		} else {
+			domWant(t, err, "invalid_credentials")
+		}
+	}
+	if n := domCount(t, env, "SELECT count(*) FROM idp_user"); won != 1 || n != 1 {
+		t.Errorf("%d registrations succeeded and %d users exist, want 1 and 1", won, n)
+	}
+}
+
+// Of a registration and a revocation at once, exactly one wins, and the list says which.
+func TestARevocationAndARegistrationAtOnce(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	for i := range 20 {
+		mint, name := domMint(t, env), fmt.Sprintf("racer-%d", i)
+		var registered, revoked error
+		var wg sync.WaitGroup
+		wg.Go(func() { _, _, registered = env.Registrations.WithToken(ctx, mint.Token, name, nil) })
+		wg.Go(func() {
+			time.Sleep(time.Duration(i) * 5 * time.Millisecond) // a registration takes about 60 ms
+			revoked = env.RegisterTokens.Revoke(ctx, mint.ID, "admin")
+		})
+		wg.Wait()
+		want := apigen.RegisterTokenStateUsed
+		if registered != nil {
+			want = apigen.RegisterTokenStateRevoked
+			domWant(t, registered, "invalid_credentials")
+		} else {
+			domWant(t, revoked, "conflict")
+		}
+		users := domCount(t, env, "SELECT count(*) FROM idp_user WHERE username = $1", name)
+		if got := domInvitation(t, env, mint.ID).State; got != want || (users == 1) != (registered == nil) {
+			t.Fatalf("round %d: %s, %d users; registered: %v, revoked: %v", i, got, users, registered, revoked)
+		}
+	}
+}
+
+// Whoever waited for the row judges the token as it is after the wait.
+func TestATokenThatEndsWhileARegistrationWaits(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	for name, end := range map[string]string{
+		"revoked": "UPDATE idp_register_token SET revoked_at = now(), revoked_by = 'a' WHERE id = $1",
+		"expired": "UPDATE idp_register_token SET expires_at = clock_timestamp() WHERE id = $1",
+	} {
+		mint := domMint(t, env)
+		tx, err := env.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, end, mint.ID); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := env.Registrations.WithToken(ctx, mint.Token, "waiter", nil)
+			done <- err
+		}()
+		for deadline := time.Now().Add(10 * time.Second); domCount(t, env, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%LockRegisterToken%' AND datname = current_database()") == 0; {
+			if time.Now().After(deadline) {
+				t.Fatal("the registration does not wait for the row")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; domCode(err) != "invalid_credentials" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The release before qits-5478 looks at consumed_at alone, and mints without an end. It runs beside this
+// one during a deployment, and again after a rollback. These are its statements.
+func TestTheReleaseBeforeRegistersNobodyWithAnEndedToken(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	reg := domRegister(t, env, "alice")
+	const consume = "UPDATE idp_register_token SET consumed_at = $2, created_user_id = $3 WHERE id = $1"
+
+	expired, revoked, open := domMint(t, env), domMint(t, env), domMint(t, env)
+	domEnded(t, env, expired.ID)
+	if err := env.RegisterTokens.Revoke(ctx, revoked.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	for id, check := range map[uuid.UUID]string{expired.ID: "spent_before_end", revoked.ID: "spent_or_revoked"} {
+		if _, err := env.Pool.Exec(ctx, consume, id, time.Now(), reg.Account.UserID); err == nil || !strings.Contains(err.Error(), check) {
+			t.Errorf("want the check %s, got %v", check, err)
+		}
+	}
+	domExec(t, env.Pool, consume, open.ID, time.Now(), reg.Account.UserID)
+	if got := domInvitation(t, env, open.ID); got.State != apigen.RegisterTokenStateUsed || got.CreatedUsername == nil || *got.CreatedUsername != "alice" {
+		t.Errorf("spent by the release before: %+v", got)
+	}
+
+	id := uuid.New()
+	domExec(t, env.Pool, `INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, consumed_at, created_user_id)
+		VALUES ($1, 'h', 'old', now(), NULL, NULL)`, id)
+	if left := time.Until(domInvitation(t, env, id).ExpiresAt); left < 167*time.Hour || left > 169*time.Hour {
+		t.Errorf("minted by the release before, it lasts %s, want 7 days", left)
+	}
+}
+
+// Criterion 3: maker, state and the user it made, whose name stays when the user is deleted.
+func TestTheListIsTheRecord(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	admin := domRegister(t, env, "admin")
+	by := "user:" + admin.Account.UserID.String()
+	mint, err := env.RegisterTokens.Mint(ctx, by, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, _, err := env.Registrations.WithToken(ctx, mint.Token, "bob", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := domInvitation(t, env, mint.ID)
+	if got.MintedBy != by || got.MintedByName != "admin" || got.State != apigen.RegisterTokenStateUsed || got.ConsumedAt == nil ||
+		got.CreatedUserID == nil || *got.CreatedUserID != made.Account.UserID || got.CreatedUsername == nil || *got.CreatedUsername != "bob" {
+		t.Errorf("used: %+v", got)
+	}
+	taken := domMint(t, env)
+	if err := env.RegisterTokens.Revoke(ctx, taken.ID, by); err != nil {
+		t.Fatal(err)
+	}
+	if got := domInvitation(t, env, taken.ID); got.MintedByName != "dev-client" || got.RevokedAt == nil || *got.RevokedBy != by || *got.RevokedByName != "admin" {
+		t.Errorf("revoked: %+v", got)
+	}
+	for _, name := range []string{"bob", "admin"} {
+		if err := env.Users.Delete(ctx, name, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = domInvitation(t, env, mint.ID)
+	if got.MintedByName != by || got.CreatedUserID != nil || got.CreatedUsername == nil || *got.CreatedUsername != "bob" || got.State != apigen.RegisterTokenStateUsed {
+		t.Errorf("after the users are deleted: %+v", got)
+	}
+	list, err := env.RegisterTokens.List(ctx)
+	if err != nil || len(list) != 3 || list[0].ID != taken.ID {
+		t.Errorf("newest first: %v %v", list, err)
+	}
+}

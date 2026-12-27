@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/store"
 	"qits.wohlben.eu/qits-integrations-golib/db"
@@ -72,11 +73,23 @@ type NewPasskey struct {
 	Counter            int64
 }
 
+// How long a register token lasts (qits-5478).
+const (
+	RegisterTokenTTL    = 24 * time.Hour
+	MinRegisterTokenTTL = time.Minute
+	MaxRegisterTokenTTL = 7 * 24 * time.Hour
+)
+
+// errRegisterToken is the one refusal of a register token. Whether it is unknown, spent, expired or
+// revoked is for the list alone: whoever tries tokens learns nothing from it.
+var errRegisterToken = idpcrypto.AuthInvalidCredentials("invalid register token: it is unknown, used, expired or revoked")
+
 // RegisterTokenMint is returned when an admin mints an invite token.
 type RegisterTokenMint struct {
 	ID        uuid.UUID
 	Token     string
 	CreatedAt time.Time
+	ExpiresAt time.Time
 }
 
 // RegisterTokenRecord is what may be read back about a register token by id
@@ -88,6 +101,34 @@ type RegisterTokenRecord struct {
 	CreatedAt     time.Time
 	ConsumedAt    *time.Time
 	CreatedUserID *uuid.UUID
+}
+
+// Invitation is a register token as the list shows it: never the token or its hash.
+type Invitation struct {
+	RegisterTokenRecord
+	State     apigen.RegisterTokenState
+	ExpiresAt time.Time
+	// MintedBy and RevokedBy are a client's id or user:<uuid>. The names are the client's id, the
+	// username, or user:<uuid> once that user is deleted.
+	MintedBy        string
+	MintedByName    string
+	CreatedUsername *string // kept when the user is deleted
+	RevokedAt       *time.Time
+	RevokedBy       *string
+	RevokedByName   *string
+}
+
+// registerTokenState is derived, never stored.
+func registerTokenState(consumedAt, revokedAt, expiresAt pgtype.Timestamptz, now time.Time) apigen.RegisterTokenState {
+	switch {
+	case consumedAt.Valid:
+		return apigen.RegisterTokenStateUsed
+	case revokedAt.Valid:
+		return apigen.RegisterTokenStateRevoked
+	case !now.Before(expiresAt.Time):
+		return apigen.RegisterTokenStateExpired
+	}
+	return apigen.RegisterTokenStateOpen
 }
 
 // RegistrationResult is returned by Registrations.WithToken.
@@ -447,7 +488,11 @@ func NewRegisterTokens(pool *db.Pool) *RegisterTokens {
 	return &RegisterTokens{pool: pool}
 }
 
-func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string) (RegisterTokenMint, error) {
+// Mint mints a token that ends after ttl.
+func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string, ttl time.Duration) (RegisterTokenMint, error) {
+	if ttl < MinRegisterTokenTTL || ttl > MaxRegisterTokenTTL {
+		return RegisterTokenMint{}, idpcrypto.InvalidRequest("ttl must be between 1m and 168h (7 days)")
+	}
 	raw, err := idpcrypto.RandomCredential()
 	if err != nil {
 		return RegisterTokenMint{}, err
@@ -458,6 +503,7 @@ func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string) (RegisterTok
 		TokenHash: idpcrypto.HashSecret(raw),
 		MintedBy:  mintedBy,
 		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+		ExpiresAt: pgtype.Timestamptz{Time: now.Add(ttl), Valid: true},
 	})
 	if err != nil {
 		return RegisterTokenMint{}, err
@@ -466,6 +512,7 @@ func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string) (RegisterTok
 		ID:        fromPGUUID(row.ID),
 		Token:     raw,
 		CreatedAt: row.CreatedAt.Time.UTC(),
+		ExpiresAt: row.ExpiresAt.Time.UTC(),
 	}, nil
 }
 
@@ -478,34 +525,95 @@ func (r *RegisterTokens) ByID(ctx context.Context, id uuid.UUID) (RegisterTokenR
 		}
 		return RegisterTokenRecord{}, false, err
 	}
-	rec := RegisterTokenRecord{
-		ID:        fromPGUUID(row.ID),
-		CreatedAt: row.CreatedAt.Time.UTC(),
-	}
-	if row.ConsumedAt.Valid {
-		at := row.ConsumedAt.Time.UTC()
-		rec.ConsumedAt = &at
-	}
-	if row.CreatedUserID.Valid {
-		uid := fromPGUUID(row.CreatedUserID)
-		rec.CreatedUserID = &uid
-	}
-	return rec, true, nil
+	return registerTokenRecord(row.ID, row.CreatedAt, row.ConsumedAt, row.CreatedUserID), true, nil
 }
 
-// CheckUnspent returns (known, unspent, err).
-func (r *RegisterTokens) CheckUnspent(ctx context.Context, rawToken string) (bool, bool, error) {
-	if rawToken == "" {
-		return false, false, nil
+func registerTokenRecord(id pgtype.UUID, createdAt, consumedAt pgtype.Timestamptz, createdUserID pgtype.UUID) RegisterTokenRecord {
+	rec := RegisterTokenRecord{ID: fromPGUUID(id), CreatedAt: createdAt.Time.UTC(), ConsumedAt: optionalInstant(consumedAt)}
+	if createdUserID.Valid {
+		uid := fromPGUUID(createdUserID)
+		rec.CreatedUserID = &uid
 	}
-	row, err := store.New(r.pool).GetRegisterTokenByHash(ctx, idpcrypto.HashSecret(rawToken))
+	return rec
+}
+
+func optionalInstant(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	at := t.Time.UTC()
+	return &at
+}
+
+// List reads every register token, newest first.
+func (r *RegisterTokens) List(ctx context.Context) ([]Invitation, error) {
+	rows, err := store.New(r.pool).ListRegisterTokens(ctx)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, false, nil
-		}
-		return false, false, err
+		return nil, err
 	}
-	return true, !row.ConsumedAt.Valid, nil
+	now := time.Now()
+	out := make([]Invitation, 0, len(rows))
+	for _, row := range rows {
+		inv := Invitation{
+			RegisterTokenRecord: registerTokenRecord(row.ID, row.CreatedAt, row.ConsumedAt, row.CreatedUserID),
+			State:               registerTokenState(row.ConsumedAt, row.RevokedAt, row.ExpiresAt, now),
+			ExpiresAt:           row.ExpiresAt.Time.UTC(),
+			MintedBy:            row.MintedBy,
+			MintedByName:        row.MintedBy,
+			CreatedUsername:     row.CreatedUsername,
+			RevokedAt:           optionalInstant(row.RevokedAt),
+			RevokedBy:           row.RevokedBy,
+			RevokedByName:       row.RevokedBy,
+		}
+		if row.MintedByUsername != nil {
+			inv.MintedByName = *row.MintedByUsername
+		}
+		if row.RevokedByUsername != nil {
+			inv.RevokedByName = row.RevokedByUsername
+		}
+		if inv.CreatedUsername == nil { // spent by the release before qits-5478
+			inv.CreatedUsername = row.MadeUsername
+		}
+		out = append(out, inv)
+	}
+	return out, nil
+}
+
+// Revoke ends an open register token at once. One that is not open any more is a conflict. The state is
+// checked and changed in one statement, which waits for a registration that holds the row.
+func (r *RegisterTokens) Revoke(ctx context.Context, id uuid.UUID, revokedBy string) error {
+	q := store.New(r.pool)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	n, err := q.RevokeRegisterToken(ctx, store.RevokeRegisterTokenParams{
+		ID:        toPGUUID(id),
+		Now:       pgtype.Timestamptz{Time: now, Valid: true},
+		RevokedBy: &revokedBy,
+	})
+	if err != nil || n > 0 {
+		return err
+	}
+	row, err := q.GetRegisterTokenByID(ctx, toPGUUID(id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return idpcrypto.NotFound("no such register token")
+	}
+	if err != nil {
+		return err
+	}
+	return idpcrypto.Conflict("the register token is not open any more: it is " +
+		registerTokenState(row.ConsumedAt, row.RevokedAt, row.ExpiresAt, now).String())
+}
+
+// CheckOpen refuses a token that nobody can register with. It is only a courtesy before the passkey
+// ceremony: Registrations.WithToken decides.
+func (r *RegisterTokens) CheckOpen(ctx context.Context, rawToken string) error {
+	open, err := store.New(r.pool).OpenRegisterTokenExists(ctx, store.OpenRegisterTokenExistsParams{
+		TokenHash: idpcrypto.HashSecret(rawToken),
+		Now:       pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+	})
+	if err == nil && !open {
+		err = errRegisterToken
+	}
+	return err
 }
 
 // Registrations performs atomic token-gated account registration + session opening.
@@ -530,7 +638,7 @@ func (r *Registrations) WithToken(
 		return RegistrationResult{}, true, err
 	}
 	if rawToken == "" {
-		return RegistrationResult{}, false, idpcrypto.AuthInvalidCredentials("invalid register token")
+		return RegistrationResult{}, false, errRegisterToken
 	}
 
 	tx, err := r.pool.Begin(ctx)
@@ -540,15 +648,17 @@ func (r *Registrations) WithToken(
 	defer tx.Rollback(ctx)
 	q := store.New(r.pool).WithTx(tx)
 
-	tokRow, err := q.GetRegisterTokenByHashForUpdate(ctx, idpcrypto.HashSecret(rawToken))
+	tokRow, err := q.LockRegisterToken(ctx, idpcrypto.HashSecret(rawToken))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return RegistrationResult{}, false, idpcrypto.AuthInvalidCredentials("invalid register token")
+			return RegistrationResult{}, false, errRegisterToken
 		}
 		return RegistrationResult{}, true, err
 	}
-	if tokRow.ConsumedAt.Valid {
-		return RegistrationResult{}, true, idpcrypto.AuthInvalidCredentials("register token already used")
+	// Read after the wait for the row: the token may have ended meanwhile.
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if registerTokenState(tokRow.ConsumedAt, tokRow.RevokedAt, tokRow.ExpiresAt, now) != apigen.RegisterTokenStateOpen {
+		return RegistrationResult{}, true, errRegisterToken
 	}
 
 	// Check username free
@@ -558,7 +668,6 @@ func (r *Registrations) WithToken(
 		return RegistrationResult{}, true, err
 	}
 
-	now := time.Now().UTC().Truncate(time.Microsecond)
 	var (
 		pwHash      *string
 		generatedPW *string
@@ -621,12 +730,17 @@ func (r *Registrations) WithToken(
 		}
 	}
 
-	if err := q.ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{
-		ID:            tokRow.ID,
-		ConsumedAt:    pgtype.Timestamptz{Time: now, Valid: true},
-		CreatedUserID: toPGUUID(userID),
-	}); err != nil {
+	spent, err := q.ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{
+		ID:              tokRow.ID,
+		Now:             pgtype.Timestamptz{Time: now, Valid: true},
+		CreatedUserID:   toPGUUID(userID),
+		CreatedUsername: &validUser,
+	})
+	if err != nil {
 		return RegistrationResult{}, true, err
+	}
+	if spent == 0 {
+		return RegistrationResult{}, true, errRegisterToken
 	}
 
 	sessToken, err := idpcrypto.RandomCredential()

@@ -345,24 +345,37 @@ func TestUsersRolesRegisterTokensWebAuthn(t *testing.T) {
 	eq(t, "roles gone", len(roles), 0)
 
 	// register tokens
-	rt, err := q.InsertRegisterToken(ctx, store.InsertRegisterTokenParams{ID: uid(10), TokenHash: "rh", MintedBy: "alice", CreatedAt: ts(0)})
+	rt, err := q.InsertRegisterToken(ctx, store.InsertRegisterTokenParams{ID: uid(10), TokenHash: "rh", MintedBy: "alice", CreatedAt: ts(0), ExpiresAt: ts(30)})
 	noErr(t, err)
-	eq(t, "rt minted", rt.MintedBy, "alice")
-	eq(t, "rt consumed", rt.ConsumedAt.Valid, false)
-	eq(t, "rt user", rt.CreatedUserID.Valid, false)
-	byHash, err := q.GetRegisterTokenByHash(ctx, "rh")
-	noErr(t, err)
-	eq(t, "rt byHash", byHash.ID, uid(10))
+	sameTime(t, "rt expires", rt.ExpiresAt, ts(30))
 	byRid, err := q.GetRegisterTokenByID(ctx, uid(10))
 	noErr(t, err)
-	eq(t, "rt byID", byRid.TokenHash, "rh")
-	locked, err := q.GetRegisterTokenByHashForUpdate(ctx, "rh")
+	eq(t, "rt consumed", byRid.ConsumedAt.Valid, false)
+	eq(t, "rt user", byRid.CreatedUserID.Valid, false)
+	locked, err := q.LockRegisterToken(ctx, "rh")
 	noErr(t, err)
 	eq(t, "rt locked", locked.ID, uid(10))
-	if _, err := q.GetRegisterTokenByHash(ctx, "nope"); err == nil {
-		t.Fatal("expected no rows")
+	for _, c := range []struct {
+		hash string
+		at   int
+		want bool
+	}{{"rh", 29, true}, {"rh", 30, false}, {"nope", 1, false}} {
+		open, err := q.OpenRegisterTokenExists(ctx, store.OpenRegisterTokenExistsParams{TokenHash: c.hash, Now: ts(c.at)})
+		noErr(t, err)
+		eq(t, "rt open", open, c.want)
 	}
-	noErr(t, q.ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{ID: uid(10), ConsumedAt: ts(20), CreatedUserID: uid(2)}))
+	name := "bob"
+	spend := func(at int) int64 {
+		n, err := q.ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{ID: uid(10), Now: ts(at), CreatedUserID: uid(2), CreatedUsername: &name})
+		noErr(t, err)
+		return n
+	}
+	eq(t, "spent at its end", spend(30), int64(0))
+	eq(t, "spent", spend(20), int64(1))
+	eq(t, "spent again", spend(21), int64(0))
+	revoked, err := q.RevokeRegisterToken(ctx, store.RevokeRegisterTokenParams{ID: uid(10), Now: ts(22), RevokedBy: &name})
+	noErr(t, err)
+	eq(t, "revoked after it was spent", revoked, int64(0))
 	byRid, err = q.GetRegisterTokenByID(ctx, uid(10))
 	noErr(t, err)
 	sameTime(t, "consumed", byRid.ConsumedAt, ts(20))

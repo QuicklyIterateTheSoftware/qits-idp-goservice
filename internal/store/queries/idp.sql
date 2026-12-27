@@ -204,30 +204,50 @@ DELETE FROM idp_user_role WHERE user_id = $1;
 
 -- Register tokens
 -- name: InsertRegisterToken :one
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, consumed_at, created_user_id)
-VALUES ($1, $2, $3, $4, NULL, NULL)
-RETURNING id, token_hash, minted_by, created_at, consumed_at, created_user_id;
-
--- name: GetRegisterTokenByHash :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
-FROM idp_register_token
-WHERE token_hash = $1;
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, created_at, expires_at;
 
 -- name: GetRegisterTokenByID :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
+SELECT id, created_at, expires_at, consumed_at, revoked_at, created_user_id
 FROM idp_register_token
 WHERE id = $1;
 
--- name: GetRegisterTokenByHashForUpdate :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
+-- name: OpenRegisterTokenExists :one
+SELECT EXISTS (
+    SELECT 1 FROM idp_register_token
+    WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now)
+);
+
+-- LockRegisterToken holds the row, open or not, so that whoever waits for it
+-- judges it by a time after the wait.
+-- name: LockRegisterToken :one
+SELECT id, expires_at, consumed_at, revoked_at
 FROM idp_register_token
 WHERE token_hash = $1
 FOR UPDATE;
 
--- name: ConsumeRegisterToken :exec
+-- name: ConsumeRegisterToken :execrows
 UPDATE idp_register_token
-SET consumed_at = $2, created_user_id = $3
-WHERE id = $1;
+SET consumed_at = sqlc.arg(now), created_user_id = $2, created_username = $3
+WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
+
+-- name: RevokeRegisterToken :execrows
+UPDATE idp_register_token
+SET revoked_at = sqlc.arg(now), revoked_by = sqlc.arg(revoked_by)
+WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
+
+-- ListRegisterTokens never reads the hash. minted_by and revoked_by are a
+-- client's id or user:<uuid>; the names are those of users who still exist.
+-- name: ListRegisterTokens :many
+SELECT t.id, t.minted_by, t.created_at, t.expires_at, t.consumed_at, t.revoked_at, t.revoked_by,
+       t.created_user_id, t.created_username,
+       made.username AS made_username, minter.username AS minted_by_username, revoker.username AS revoked_by_username
+FROM idp_register_token t
+LEFT JOIN idp_user made ON made.id = t.created_user_id
+LEFT JOIN idp_user minter ON t.minted_by = 'user:' || minter.id::text
+LEFT JOIN idp_user revoker ON t.revoked_by = 'user:' || revoker.id::text
+ORDER BY t.created_at DESC, t.id DESC;
 
 -- name: DetachRegisterTokensForUser :exec
 UPDATE idp_register_token SET created_user_id = NULL WHERE created_user_id = $1;

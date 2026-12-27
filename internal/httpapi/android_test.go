@@ -30,7 +30,7 @@ func androidChallenge() string {
 func signedIn(t *testing.T, env *testkit.Env, name string) (domain.Account, string) {
 	t.Helper()
 	ctx := context.Background()
-	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint register token: %v", err)
 	}

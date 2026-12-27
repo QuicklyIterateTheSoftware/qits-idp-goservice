@@ -160,7 +160,7 @@ func TestDeviceRotationGraceAndReplayRevocation(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint register token: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestWorkstationPKCEAndRefreshReplayFamilyRevocation(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, "carol", nil)
 	if err != nil {
 		t.Fatalf("register carol: %v", err)
@@ -246,7 +246,7 @@ func TestUserDeletePublishesUserDeletedAndClearsChildren(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, "dave", nil)
 	if err != nil {
 		t.Fatalf("register dave: %v", err)

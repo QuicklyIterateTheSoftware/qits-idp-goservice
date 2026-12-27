@@ -190,21 +190,75 @@ func (h *Handler) RevokeWorkstation(ctx context.Context, call apigen.RevokeWorks
 	return apigen.RevokeWorkstation204(), nil
 }
 
-func (h *Handler) MintRegisterToken(ctx context.Context, _ apigen.MintRegisterTokenCall) (apigen.MintRegisterTokenAnswer, error) {
-	caller := callerOf(ctx)
-	mintedBy := ""
-	if caller.onboardingClientID != "" {
-		mintedBy = caller.onboardingClientID
-	} else if caller.client != nil {
-		mintedBy = caller.client.ClientID
-	} else if caller.account != nil {
-		mintedBy = "user:" + caller.account.UserID.String()
+// registerTokenActor is who mints or revokes, as the register token records it.
+func registerTokenActor(caller callerResult) string {
+	switch {
+	case caller.onboardingClientID != "":
+		return caller.onboardingClientID
+	case caller.client != nil:
+		return caller.client.ClientID
+	case caller.account != nil:
+		return "user:" + caller.account.UserID.String()
 	}
-	mint, err := h.RegisterTokens.Mint(ctx, mintedBy)
+	return ""
+}
+
+func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegisterTokenCall) (apigen.MintRegisterTokenAnswer, error) {
+	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400, 500: apigen.MintRegisterToken500}
+	// The bootstrap, qits-onboarding and older CLIs send no body.
+	req, err := call.Body(MaxBodyBytes)
+	if err != nil && !noBody(err) {
+		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
+	}
+	ttl := domain.RegisterTokenTTL
+	if req.TTL != "" {
+		if ttl, err = time.ParseDuration(req.TTL); err != nil {
+			return refuse(h, ctx, idpcrypto.InvalidRequest("ttl must be a duration such as 24h or 90m"), refused)
+		}
+	}
+	mint, err := h.RegisterTokens.Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
 	if err != nil {
-		return refuse(h, ctx, err, refusals[apigen.MintRegisterTokenAnswer]{500: apigen.MintRegisterToken500})
+		return refuse(h, ctx, err, refused)
 	}
-	return noStore(apigen.MintRegisterToken201(apigen.MintResponse{ID: mint.ID.String(), Token: mint.Token, CreatedAt: formatInstant(mint.CreatedAt)})), nil
+	return noStore(apigen.MintRegisterToken201(apigen.MintResponse{
+		ID: mint.ID.String(), Token: mint.Token, CreatedAt: formatInstant(mint.CreatedAt), ExpiresAt: formatInstant(mint.ExpiresAt),
+	})), nil
+}
+
+// ListRegisterTokens is the record of all invitations (qits-5478). Never a token or its hash.
+func (h *Handler) ListRegisterTokens(ctx context.Context, _ apigen.ListRegisterTokensCall) (apigen.ListRegisterTokensAnswer, error) {
+	list, err := h.RegisterTokens.List(ctx)
+	if err != nil {
+		return refuse(h, ctx, err, refusals[apigen.ListRegisterTokensAnswer]{500: apigen.ListRegisterTokens500})
+	}
+	out := make([]apigen.Invitation, 0, len(list))
+	for _, i := range list {
+		view := apigen.Invitation{
+			ID: i.ID.String(), State: i.State, MintedBy: i.MintedBy, MintedByName: i.MintedByName,
+			CreatedAt: formatInstant(i.CreatedAt), ExpiresAt: formatInstant(i.ExpiresAt),
+			ConsumedAt: formatOptional(i.ConsumedAt), CreatedUserID: nil, CreatedUsername: i.CreatedUsername,
+			RevokedAt: formatOptional(i.RevokedAt), RevokedBy: i.RevokedBy, RevokedByName: i.RevokedByName,
+		}
+		if i.CreatedUserID != nil {
+			v := i.CreatedUserID.String()
+			view.CreatedUserID = &v
+		}
+		out = append(out, view)
+	}
+	return noStore(apigen.ListRegisterTokens200(out)), nil
+}
+
+func (h *Handler) RevokeRegisterToken(ctx context.Context, call apigen.RevokeRegisterTokenCall) (apigen.RevokeRegisterTokenAnswer, error) {
+	id, err := uuid.Parse(call.ID())
+	if err != nil {
+		err = idpcrypto.NotFound("no such register token")
+	} else {
+		err = h.RegisterTokens.Revoke(ctx, id, registerTokenActor(callerOf(ctx)))
+	}
+	if err != nil {
+		return refuse(h, ctx, err, refusals[apigen.RevokeRegisterTokenAnswer]{404: apigen.RevokeRegisterToken404, 409: apigen.RevokeRegisterToken409, 500: apigen.RevokeRegisterToken500})
+	}
+	return apigen.RevokeRegisterToken204(), nil
 }
 
 // GetRegisterToken reads one register token back by id (qits-4230): whether it was spent, when, and by

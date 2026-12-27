@@ -544,6 +544,15 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				uniqueTokens: []string{tok.AccessToken},
 			}
 		},
+		"an open invitation, read by an admin signed in to the CLI": func(_ map[string]any) stateResult {
+			adm := s.adminBearer()
+			mint, err := s.env.RegisterTokens.Mint(s.ctx(), "user:"+adm.params["userId"], domain.RegisterTokenTTL)
+			if err != nil {
+				s.t.Fatalf("mint register token: %v", err)
+			}
+			id := mint.ID.String()
+			return stateResult{params: cloneWith(adm.params, "id", id), uniqueTokens: append(adm.uniqueTokens, id)}
+		},
 		"no user with the given name": func(_ map[string]any) stateResult {
 			adm := s.adminBearer()
 			return stateResult{params: cloneWith(adm.params, "username", "contract-unknown-user"), uniqueTokens: adm.uniqueTokens}
@@ -565,7 +574,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			}
 		},
 		"an unspent register token": func(_ map[string]any) stateResult {
-			mint, err := s.env.RegisterTokens.Mint(s.ctx(), stateCaller)
+			mint, err := s.env.RegisterTokens.Mint(s.ctx(), stateCaller, domain.RegisterTokenTTL)
 			if err != nil {
 				s.t.Fatalf("mint register token: %v", err)
 			}
@@ -818,17 +827,18 @@ func (s *states) onboardingCalling(id *uuid.UUID) stateResult {
 // spends it on a freshly seeded person; it answers the token's id.
 func (s *states) registerTokenID(spent bool) *uuid.UUID {
 	ctx := s.ctx()
-	mint, err := s.env.RegisterTokens.Mint(ctx, s.env.Cfg.OnboardingClientID())
+	mint, err := s.env.RegisterTokens.Mint(ctx, s.env.Cfg.OnboardingClientID(), domain.RegisterTokenTTL)
 	if err != nil {
 		s.t.Fatalf("mint register token: %v", err)
 	}
 	if spent {
 		acct := s.person(false)
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		if err := store.New(s.env.Pool).ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{
-			ID:            pgtype.UUID{Bytes: mint.ID, Valid: true},
-			ConsumedAt:    pgtype.Timestamptz{Time: now, Valid: true},
-			CreatedUserID: pgtype.UUID{Bytes: acct.UserID, Valid: true},
+		if _, err := store.New(s.env.Pool).ConsumeRegisterToken(ctx, store.ConsumeRegisterTokenParams{
+			ID:              pgtype.UUID{Bytes: mint.ID, Valid: true},
+			Now:             pgtype.Timestamptz{Time: now, Valid: true},
+			CreatedUserID:   pgtype.UUID{Bytes: acct.UserID, Valid: true},
+			CreatedUsername: &acct.Username,
 		}); err != nil {
 			s.t.Fatalf("spend register token: %v", err)
 		}

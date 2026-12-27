@@ -68,7 +68,7 @@ func domWant(t *testing.T, err error, code string) {
 func domRegister(t *testing.T, env *testkit.Env, name string) domain.RegistrationResult {
 	t.Helper()
 	ctx := context.Background()
-	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, err := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}

@@ -25,21 +25,30 @@ func (q *Queries) ConsumeAuthorizationCode(ctx context.Context, arg ConsumeAutho
 	return err
 }
 
-const consumeRegisterToken = `-- name: ConsumeRegisterToken :exec
+const consumeRegisterToken = `-- name: ConsumeRegisterToken :execrows
 UPDATE idp_register_token
-SET consumed_at = $2, created_user_id = $3
-WHERE id = $1
+SET consumed_at = $4, created_user_id = $2, created_username = $3
+WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $4
 `
 
 type ConsumeRegisterTokenParams struct {
-	ID            pgtype.UUID
-	ConsumedAt    pgtype.Timestamptz
-	CreatedUserID pgtype.UUID
+	ID              pgtype.UUID
+	CreatedUserID   pgtype.UUID
+	CreatedUsername *string
+	Now             pgtype.Timestamptz
 }
 
-func (q *Queries) ConsumeRegisterToken(ctx context.Context, arg ConsumeRegisterTokenParams) error {
-	_, err := q.db.Exec(ctx, consumeRegisterToken, arg.ID, arg.ConsumedAt, arg.CreatedUserID)
-	return err
+func (q *Queries) ConsumeRegisterToken(ctx context.Context, arg ConsumeRegisterTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeRegisterToken,
+		arg.ID,
+		arg.CreatedUserID,
+		arg.CreatedUsername,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countWebAuthnCredentialsByUser = `-- name: CountWebAuthnCredentialsByUser :one
@@ -379,62 +388,30 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 	return i, err
 }
 
-const getRegisterTokenByHash = `-- name: GetRegisterTokenByHash :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
-FROM idp_register_token
-WHERE token_hash = $1
-`
-
-func (q *Queries) GetRegisterTokenByHash(ctx context.Context, tokenHash string) (IdpRegisterToken, error) {
-	row := q.db.QueryRow(ctx, getRegisterTokenByHash, tokenHash)
-	var i IdpRegisterToken
-	err := row.Scan(
-		&i.ID,
-		&i.TokenHash,
-		&i.MintedBy,
-		&i.CreatedAt,
-		&i.ConsumedAt,
-		&i.CreatedUserID,
-	)
-	return i, err
-}
-
-const getRegisterTokenByHashForUpdate = `-- name: GetRegisterTokenByHashForUpdate :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
-FROM idp_register_token
-WHERE token_hash = $1
-FOR UPDATE
-`
-
-func (q *Queries) GetRegisterTokenByHashForUpdate(ctx context.Context, tokenHash string) (IdpRegisterToken, error) {
-	row := q.db.QueryRow(ctx, getRegisterTokenByHashForUpdate, tokenHash)
-	var i IdpRegisterToken
-	err := row.Scan(
-		&i.ID,
-		&i.TokenHash,
-		&i.MintedBy,
-		&i.CreatedAt,
-		&i.ConsumedAt,
-		&i.CreatedUserID,
-	)
-	return i, err
-}
-
 const getRegisterTokenByID = `-- name: GetRegisterTokenByID :one
-SELECT id, token_hash, minted_by, created_at, consumed_at, created_user_id
+SELECT id, created_at, expires_at, consumed_at, revoked_at, created_user_id
 FROM idp_register_token
 WHERE id = $1
 `
 
-func (q *Queries) GetRegisterTokenByID(ctx context.Context, id pgtype.UUID) (IdpRegisterToken, error) {
+type GetRegisterTokenByIDRow struct {
+	ID            pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+	ExpiresAt     pgtype.Timestamptz
+	ConsumedAt    pgtype.Timestamptz
+	RevokedAt     pgtype.Timestamptz
+	CreatedUserID pgtype.UUID
+}
+
+func (q *Queries) GetRegisterTokenByID(ctx context.Context, id pgtype.UUID) (GetRegisterTokenByIDRow, error) {
 	row := q.db.QueryRow(ctx, getRegisterTokenByID, id)
-	var i IdpRegisterToken
+	var i GetRegisterTokenByIDRow
 	err := row.Scan(
 		&i.ID,
-		&i.TokenHash,
-		&i.MintedBy,
 		&i.CreatedAt,
+		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.RevokedAt,
 		&i.CreatedUserID,
 	)
 	return i, err
@@ -825,9 +802,9 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 }
 
 const insertRegisterToken = `-- name: InsertRegisterToken :one
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, consumed_at, created_user_id)
-VALUES ($1, $2, $3, $4, NULL, NULL)
-RETURNING id, token_hash, minted_by, created_at, consumed_at, created_user_id
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, created_at, expires_at
 `
 
 type InsertRegisterTokenParams struct {
@@ -835,25 +812,26 @@ type InsertRegisterTokenParams struct {
 	TokenHash string
 	MintedBy  string
 	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+type InsertRegisterTokenRow struct {
+	ID        pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
 }
 
 // Register tokens
-func (q *Queries) InsertRegisterToken(ctx context.Context, arg InsertRegisterTokenParams) (IdpRegisterToken, error) {
+func (q *Queries) InsertRegisterToken(ctx context.Context, arg InsertRegisterTokenParams) (InsertRegisterTokenRow, error) {
 	row := q.db.QueryRow(ctx, insertRegisterToken,
 		arg.ID,
 		arg.TokenHash,
 		arg.MintedBy,
 		arg.CreatedAt,
+		arg.ExpiresAt,
 	)
-	var i IdpRegisterToken
-	err := row.Scan(
-		&i.ID,
-		&i.TokenHash,
-		&i.MintedBy,
-		&i.CreatedAt,
-		&i.ConsumedAt,
-		&i.CreatedUserID,
-	)
+	var i InsertRegisterTokenRow
+	err := row.Scan(&i.ID, &i.CreatedAt, &i.ExpiresAt)
 	return i, err
 }
 
@@ -1329,6 +1307,67 @@ func (q *Queries) ListRefreshTokensByUser(ctx context.Context, userID pgtype.UUI
 	return items, nil
 }
 
+const listRegisterTokens = `-- name: ListRegisterTokens :many
+SELECT t.id, t.minted_by, t.created_at, t.expires_at, t.consumed_at, t.revoked_at, t.revoked_by,
+       t.created_user_id, t.created_username,
+       made.username AS made_username, minter.username AS minted_by_username, revoker.username AS revoked_by_username
+FROM idp_register_token t
+LEFT JOIN idp_user made ON made.id = t.created_user_id
+LEFT JOIN idp_user minter ON t.minted_by = 'user:' || minter.id::text
+LEFT JOIN idp_user revoker ON t.revoked_by = 'user:' || revoker.id::text
+ORDER BY t.created_at DESC, t.id DESC
+`
+
+type ListRegisterTokensRow struct {
+	ID                pgtype.UUID
+	MintedBy          string
+	CreatedAt         pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	ConsumedAt        pgtype.Timestamptz
+	RevokedAt         pgtype.Timestamptz
+	RevokedBy         *string
+	CreatedUserID     pgtype.UUID
+	CreatedUsername   *string
+	MadeUsername      *string
+	MintedByUsername  *string
+	RevokedByUsername *string
+}
+
+// ListRegisterTokens never reads the hash. minted_by and revoked_by are a
+// client's id or user:<uuid>; the names are those of users who still exist.
+func (q *Queries) ListRegisterTokens(ctx context.Context) ([]ListRegisterTokensRow, error) {
+	rows, err := q.db.Query(ctx, listRegisterTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRegisterTokensRow
+	for rows.Next() {
+		var i ListRegisterTokensRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MintedBy,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.ConsumedAt,
+			&i.RevokedAt,
+			&i.RevokedBy,
+			&i.CreatedUserID,
+			&i.CreatedUsername,
+			&i.MadeUsername,
+			&i.MintedByUsername,
+			&i.RevokedByUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServiceClients = `-- name: ListServiceClients :many
 SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
 FROM idp_service_client
@@ -1490,6 +1529,34 @@ func (q *Queries) ListWebAuthnCredentialsByUser(ctx context.Context, userID pgty
 	return items, nil
 }
 
+const lockRegisterToken = `-- name: LockRegisterToken :one
+SELECT id, expires_at, consumed_at, revoked_at
+FROM idp_register_token
+WHERE token_hash = $1
+FOR UPDATE
+`
+
+type LockRegisterTokenRow struct {
+	ID         pgtype.UUID
+	ExpiresAt  pgtype.Timestamptz
+	ConsumedAt pgtype.Timestamptz
+	RevokedAt  pgtype.Timestamptz
+}
+
+// LockRegisterToken holds the row, open or not, so that whoever waits for it
+// judges it by a time after the wait.
+func (q *Queries) LockRegisterToken(ctx context.Context, tokenHash string) (LockRegisterTokenRow, error) {
+	row := q.db.QueryRow(ctx, lockRegisterToken, tokenHash)
+	var i LockRegisterTokenRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
 const markRefreshTokenUsed = `-- name: MarkRefreshTokenUsed :exec
 UPDATE idp_workstation_refresh_token SET used_at = $2 WHERE id = $1
 `
@@ -1502,6 +1569,25 @@ type MarkRefreshTokenUsedParams struct {
 func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, arg MarkRefreshTokenUsedParams) error {
 	_, err := q.db.Exec(ctx, markRefreshTokenUsed, arg.ID, arg.UsedAt)
 	return err
+}
+
+const openRegisterTokenExists = `-- name: OpenRegisterTokenExists :one
+SELECT EXISTS (
+    SELECT 1 FROM idp_register_token
+    WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $2
+)
+`
+
+type OpenRegisterTokenExistsParams struct {
+	TokenHash string
+	Now       pgtype.Timestamptz
+}
+
+func (q *Queries) OpenRegisterTokenExists(ctx context.Context, arg OpenRegisterTokenExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, openRegisterTokenExists, arg.TokenHash, arg.Now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const retireSigningKey = `-- name: RetireSigningKey :exec
@@ -1547,6 +1633,26 @@ type RevokeRefreshTokenFamilyParams struct {
 
 func (q *Queries) RevokeRefreshTokenFamily(ctx context.Context, arg RevokeRefreshTokenFamilyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeRefreshTokenFamily, arg.FamilyID, arg.RevokedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeRegisterToken = `-- name: RevokeRegisterToken :execrows
+UPDATE idp_register_token
+SET revoked_at = $2, revoked_by = $3
+WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $2
+`
+
+type RevokeRegisterTokenParams struct {
+	ID        pgtype.UUID
+	Now       pgtype.Timestamptz
+	RevokedBy *string
+}
+
+func (q *Queries) RevokeRegisterToken(ctx context.Context, arg RevokeRegisterTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeRegisterToken, arg.ID, arg.Now, arg.RevokedBy)
 	if err != nil {
 		return 0, err
 	}

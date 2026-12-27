@@ -30,7 +30,7 @@ func challenge() string {
 func signIn(t *testing.T, env *testkit.Env, pc config.PublicClient, name, redirect string, peer *uuid.UUID) string {
 	t.Helper()
 	ctx := context.Background()
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap")
+	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
 	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, name, nil)
 	if err != nil {
 		t.Fatalf("register %s: %v", name, err)

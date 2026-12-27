@@ -185,11 +185,13 @@ var callers = map[apicall.Operation]caller{
 	apigen.OpListWorkstations:       browserSession,
 	apigen.OpRevokeWorkstation:      browserSession,
 
-	apigen.OpMintRegisterToken: registerTokenCaller,
-	apigen.OpGetRegisterToken:  registerTokenCaller,
-	apigen.OpListUsers:         admin,
-	apigen.OpDeleteUser:        admin,
-	apigen.OpListUserSubjects:  adminOrDesk,
+	apigen.OpMintRegisterToken:   registerTokenCaller,
+	apigen.OpGetRegisterToken:    registerTokenCaller,
+	apigen.OpListRegisterTokens:  admin,
+	apigen.OpRevokeRegisterToken: admin,
+	apigen.OpListUsers:           admin,
+	apigen.OpDeleteUser:          admin,
+	apigen.OpListUserSubjects:    adminOrDesk,
 
 	apigen.OpIntrospectSession:    staticSystem,
 	apigen.OpCommissionClient:     staticSystem,

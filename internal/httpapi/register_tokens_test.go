@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func TestRegisterTokenReadAnswers404ForAnUnknownID(t *testing.T) {
 func TestRegisterTokensRefuseEveryOtherClient(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
-	mint, err := env.RegisterTokens.Mint(ctx, "test")
+	mint, err := env.RegisterTokens.Mint(ctx, "test", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -203,4 +204,72 @@ func TestRegisterTokensRefuseEveryOtherClient(t *testing.T) {
 	expect("a commissioned token", sign(jwt.MapClaims{"context_kind": "contract", "context_id": "run-1"}), http.StatusForbidden)
 
 	expect("nobody", "", http.StatusUnauthorized)
+}
+
+func TestAnAdminListsAndRevokesInvitations(t *testing.T) {
+	e := admStart(t)
+	admin, name := e.person("admin-", idpcrypto.RoleAdmin)
+	by := "user:" + admin.String()
+	bearer := admBearer(e.cliBearer(admin))
+
+	before := time.Now()
+	minted := e.do(http.MethodPost, "/idp/api/register-tokens", `{"ttl":"90m"}`, bearer)
+	admExpect(t, "mint for 90 minutes", minted, http.StatusCreated)
+	if end, err := time.Parse(time.RFC3339Nano, minted.str("expiresAt")); err != nil || end.Sub(before) < 89*time.Minute || end.Sub(before) > 91*time.Minute {
+		t.Errorf("expiresAt = %s", minted.raw)
+	}
+	for _, body := range []string{"", "{}"} {
+		r := e.do(http.MethodPost, "/idp/api/register-tokens", body, bearer)
+		admExpect(t, "mint without a ttl", r, http.StatusCreated)
+		if end, err := time.Parse(time.RFC3339Nano, r.str("expiresAt")); err != nil || end.Sub(before) < 24*time.Hour || end.Sub(before) > 24*time.Hour+time.Minute {
+			t.Errorf("by default it ends %s, want in 24 hours", r.raw)
+		}
+	}
+	for _, body := range []string{`{"ttl":"169h"}`, `{"ttl":"0s"}`, `{"ttl":"-1h"}`, `{"ttl":"soon"}`, `{"ttl":7}`, `{`} {
+		admExpect(t, "mint with "+body, e.do(http.MethodPost, "/idp/api/register-tokens", body, bearer), http.StatusBadRequest, "invalid_request")
+	}
+
+	path, token := "/idp/api/register-tokens/"+minted.str("id"), minted.str("token")
+	admExpect(t, "revoke", e.do(http.MethodDelete, path, "", admSession(e.sessionOf(admin))), http.StatusNoContent)
+	admExpect(t, "revoke again", e.do(http.MethodDelete, path, "", bearer), http.StatusConflict, "conflict")
+	admExpect(t, "revoke what is not there", e.do(http.MethodDelete, "/idp/api/register-tokens/"+uuid.NewString(), "", bearer), http.StatusNotFound, "not_found")
+	admExpect(t, "revoke no id", e.do(http.MethodDelete, "/idp/api/register-tokens/x", "", bearer), http.StatusNotFound, "not_found")
+	for _, door := range []string{"register", "register-options"} {
+		r := e.do(http.MethodPost, "/idp/api/auth/"+door, `{"username":"late","token":"`+token+`"}`)
+		admExpect(t, door+" with a revoked token", r, http.StatusUnauthorized, "invalid_credentials")
+		unknown := e.do(http.MethodPost, "/idp/api/auth/"+door, `{"username":"late","token":"unknown"}`)
+		if string(r.raw) != string(unknown.raw) {
+			t.Errorf("%s tells a revoked token from an unknown one: %s, %s", door, r.raw, unknown.raw)
+		}
+	}
+
+	list := e.do(http.MethodGet, "/idp/api/register-tokens", "", bearer)
+	admExpect(t, "list", list, http.StatusOK)
+	if list.header.Get("Cache-Control") != "no-store" {
+		t.Error("the list may be stored")
+	}
+	if raw := string(list.raw); strings.Contains(raw, token) || strings.Contains(raw, "sha-256:") || strings.Contains(raw, strings.TrimPrefix(idpcrypto.HashSecret(token), "sha-256:")) {
+		t.Errorf("the list shows the token or its hash: %s", raw)
+	}
+	rows := list.list()
+	if len(rows) != 3 {
+		t.Fatalf("%d rows, want 3: %s", len(rows), list.raw)
+	}
+	row := rows[2]
+	if row["id"] != minted.str("id") || row["state"] != "REVOKED" || row["mintedBy"] != by || row["mintedByName"] != name || row["revokedBy"] != by || row["revokedByName"] != name {
+		t.Errorf("row = %v", row)
+	}
+}
+
+// qits-onboarding mints and reads as before, and may do no more.
+func TestOnboardingNeitherListsNorRevokes(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{})
+	bearer := serviceBearer(t, env, env.Cfg.OnboardingClientID())
+	_, minted := call(t, env, http.MethodPost, "/idp/api/register-tokens", bearer)
+	id, _ := minted["id"].(string)
+	for method, path := range map[string]string{http.MethodGet: "/idp/api/register-tokens", http.MethodDelete: "/idp/api/register-tokens/" + id} {
+		if status, body := call(t, env, method, path, bearer); status != http.StatusForbidden {
+			t.Errorf("%s: %d %v, want 403", method, status, body)
+		}
+	}
 }

@@ -45,15 +45,15 @@ func TestRegistrationsWithToken(t *testing.T) {
 	env := domEnv(t)
 	ctx := context.Background()
 
-	mint, err := env.RegisterTokens.Mint(ctx, "admin")
+	mint, err := env.RegisterTokens.Mint(ctx, "admin", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec, ok, err := env.RegisterTokens.ByID(ctx, mint.ID); err != nil || !ok || rec.ConsumedAt != nil || rec.CreatedUserID != nil {
 		t.Fatalf("unspent record = %+v %v %v", rec, ok, err)
 	}
-	if known, unspent, err := env.RegisterTokens.CheckUnspent(ctx, mint.Token); !known || !unspent || err != nil {
-		t.Fatalf("check unspent = %v %v %v", known, unspent, err)
+	if err := env.RegisterTokens.CheckOpen(ctx, mint.Token); err != nil {
+		t.Fatalf("check open = %v", err)
 	}
 
 	_, known, err := env.Registrations.WithToken(ctx, mint.Token, " ", nil)
@@ -93,21 +93,15 @@ func TestRegistrationsWithToken(t *testing.T) {
 	if rec.ConsumedAt == nil || rec.CreatedUserID == nil || *rec.CreatedUserID != reg.Account.UserID {
 		t.Fatalf("spent record = %+v", rec)
 	}
-	if _, unspent, _ := env.RegisterTokens.CheckUnspent(ctx, mint.Token); unspent {
-		t.Fatal("a spent token is unspent")
-	}
-	if known, _, _ := env.RegisterTokens.CheckUnspent(ctx, ""); known {
-		t.Fatal("a blank token is known")
-	}
-	if known, _, _ := env.RegisterTokens.CheckUnspent(ctx, "nope"); known {
-		t.Fatal("an unknown token is known")
+	for _, token := range []string{mint.Token, "", "nope"} {
+		domWant(t, env.RegisterTokens.CheckOpen(ctx, token), "invalid_credentials")
 	}
 	if _, ok, err := env.RegisterTokens.ByID(ctx, uuid.New()); ok || err != nil {
 		t.Fatalf("unknown id = %v %v", ok, err)
 	}
 
 	// a taken username
-	m2, _ := env.RegisterTokens.Mint(ctx, "admin")
+	m2, _ := env.RegisterTokens.Mint(ctx, "admin", domain.RegisterTokenTTL)
 	_, _, err = env.Registrations.WithToken(ctx, m2.Token, "alice", nil)
 	domWant(t, err, "invalid_request")
 
@@ -121,7 +115,7 @@ func TestRegistrationsWithToken(t *testing.T) {
 		t.Fatal("a passkey-only account authenticated with a password")
 	}
 	// the same credential twice
-	m3, _ := env.RegisterTokens.Mint(ctx, "admin")
+	m3, _ := env.RegisterTokens.Mint(ctx, "admin", domain.RegisterTokenTTL)
 	_, _, err = env.Registrations.WithToken(ctx, m3.Token, "dave", pk)
 	domWant(t, err, "invalid_request")
 }
@@ -138,7 +132,7 @@ func TestRegistrationsFailures(t *testing.T) {
 	for _, s := range steps {
 		t.Run(s.table+" "+s.op, func(t *testing.T) {
 			env := domEnv(t)
-			mint, _ := env.RegisterTokens.Mint(ctx, "admin")
+			mint, _ := env.RegisterTokens.Mint(ctx, "admin", domain.RegisterTokenTTL)
 			domRefuse(t, env.Pool, s.table, s.op)
 			_, _, err := env.Registrations.WithToken(ctx, mint.Token, "alice", domPasskey("c-"+s.table))
 			if domCode(err) != "other" {
@@ -152,14 +146,20 @@ func TestRegistrationsFailures(t *testing.T) {
 			t.Fatalf("register: %v", err)
 		}
 		rt := domain.NewRegisterTokens(pool)
-		if _, err := rt.Mint(ctx, "a"); err == nil {
+		if _, err := rt.Mint(ctx, "a", domain.RegisterTokenTTL); err == nil {
 			t.Fatal("mint succeeded")
 		}
 		if _, _, err := rt.ByID(ctx, uuid.New()); err == nil {
 			t.Fatal("ByID succeeded")
 		}
-		if _, _, err := rt.CheckUnspent(ctx, "t"); err == nil {
-			t.Fatal("CheckUnspent succeeded")
+		if err := rt.CheckOpen(ctx, "t"); domCode(err) != "other" {
+			t.Fatalf("CheckOpen: %v", err)
+		}
+		if _, err := rt.List(ctx); err == nil {
+			t.Fatal("List succeeded")
+		}
+		if err := rt.Revoke(ctx, uuid.New(), "a"); domCode(err) != "other" {
+			t.Fatalf("Revoke: %v", err)
 		}
 	})
 }
@@ -366,7 +366,7 @@ func TestUsersPasskeys(t *testing.T) {
 	env := domEnv(t)
 	ctx := context.Background()
 	pwUser := domRegister(t, env, "pw")
-	m, _ := env.RegisterTokens.Mint(ctx, "a")
+	m, _ := env.RegisterTokens.Mint(ctx, "a", domain.RegisterTokenTTL)
 	pkUser, _, err := env.Registrations.WithToken(ctx, m.Token, "pk", domPasskey("pk-1"))
 	if err != nil {
 		t.Fatal(err)

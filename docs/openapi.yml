@@ -240,6 +240,42 @@ components:
       format: date-time
       examples:
       - 2022-03-10T16:15:50Z
+    Invitation:
+      type: object
+      description: "A register token as the list shows it: never the token or its hash."
+      required: [id, state, mintedBy, mintedByName, createdAt, expiresAt, consumedAt, createdUserId, createdUsername, revokedAt, revokedBy, revokedByName]
+      properties:
+        id:
+          type: string
+        state:
+          $ref: "#/components/schemas/RegisterTokenState"
+        mintedBy:
+          type: string
+          description: "Who made it: user:<the user's id>, or the id of a service client."
+        mintedByName:
+          type: string
+          description: "The same for people: the username, or the id of a service client. A deleted user is user:<id>."
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        consumedAt:
+          type: [string, "null"]
+          description: "When somebody registered with it."
+        createdUserId:
+          type: [string, "null"]
+          description: "The user who registered with it; null once that user is deleted."
+        createdUsername:
+          type: [string, "null"]
+          description: "The name of that user, kept when the user is deleted."
+        revokedAt:
+          type: [string, "null"]
+        revokedBy:
+          type: [string, "null"]
+          description: "Who revoked it, as mintedBy."
+        revokedByName:
+          type: [string, "null"]
+          description: "Who revoked it, as mintedByName."
     IntrospectRequest:
       type: object
       properties:
@@ -319,9 +355,15 @@ components:
           additionalProperties: {}
         remember:
           type: boolean
+    MintRequest:
+      type: object
+      properties:
+        ttl:
+          type: string
+          description: "How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it: 24h."
     MintResponse:
       type: object
-      required: [id, token, createdAt]
+      required: [id, token, createdAt, expiresAt]
       properties:
         id:
           type: string
@@ -329,6 +371,9 @@ components:
           type: string
         createdAt:
           type: string
+        expiresAt:
+          type: string
+          description: "Nobody registers with the token from then on."
     Passkey:
       type: object
       required: [credentialId, aaguid, createdAt]
@@ -522,6 +567,10 @@ components:
           type: string
         expiresAt:
           type: [string, "null"]
+    RegisterTokenState:
+      type: string
+      description: "OPEN: one person can register with it. The other states are final."
+      enum: [OPEN, USED, EXPIRED, REVOKED]
     RegisterTokenView:
       type: object
       required: [id, createdAt, consumedAt, createdUserId]
@@ -1095,12 +1144,62 @@ paths:
       tags:
       - Idp Passkeys Controller
   /idp/api/register-tokens:
+    get:
+      operationId: listRegisterTokens
+      x-qits-action:
+        version: 1
+        command: users invitations list
+        summary: "List the invitations, newest first: who made each, its state, when it ends, and the user it made."
+        notes:
+        - "It never shows a token. `qits users invite` makes one and prints it once."
+        - "OPEN: one person can still register with it. USED, EXPIRED and REVOKED are final."
+        - "Needs qits:admin."
+        - "HTTP 403: managing users needs qits:admin."
+        examples:
+        - "qits users invitations list"
+        - "qits users invitations list -o json"
+        output:
+          columns: [id, state, mintedByName, createdAt, expiresAt, createdUsername]
+      security:
+      - SecurityScheme: [qits:admin]
+      - Session: [qits:admin]
+      - Basic: [qits:system]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invitation"
+        "401":
+          description: "No credentials, or invalid ones."
+        "403":
+          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, qits-onboarding's too, and so is a commissioned token."
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: List
+      description: "Every register token ever minted, newest first: who made it, when, its\
+        \ state, and the user it made. It is the record of who let whom in. Never a token\
+        \ or its hash."
+      tags:
+      - Idp Register Tokens Controller
     post:
       operationId: mintRegisterToken
       security:
       - SecurityScheme: [qits:admin]
       - Session: [qits:admin]
       - Basic: [qits:system]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MintRequest"
       responses:
         "201":
           description: Created
@@ -1108,6 +1207,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MintResponse"
+        "400":
+          description: "The ttl is no duration from 1m to 168h, or the body is no JSON"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: "No credentials, or invalid ones."
         "403":
@@ -1119,7 +1224,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
       summary: Mint
-      description: "Mints one register token. Callers: qits:admin (a person,\
+      description: "Mints one register token, which registers one user until it ends. Callers: qits:admin (a person,\
         \ or a static qits:system service client) and qits-onboarding's own\
         \ service client (a client_credentials bearer), which becomes minted_by.\
         \ id names the token for GET /idp/api/register-tokens/{id}."
@@ -1166,6 +1271,61 @@ paths:
         \ when and by which user it was spent (both null until then). Never the\
         \ token or its hash. Callers: qits:admin and qits-onboarding's own service\
         \ client."
+      tags:
+      - Idp Register Tokens Controller
+    delete:
+      operationId: revokeRegisterToken
+      x-qits-action:
+        version: 1
+        command: users invitations revoke
+        summary: "Take back an open invitation: nobody can register with it any more."
+        notes:
+        - "The id is the ID column of `qits users invitations list`."
+        - "A user who has registered already stays; `qits users delete` removes one."
+        - "HTTP 403: managing users needs qits:admin."
+        - "HTTP 404: there is no such invitation. HTTP 409: it is not open any more."
+        examples:
+        - "qits users invitations revoke 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
+        args:
+          id: { position: 1, completes: users invitations list }
+      security:
+      - SecurityScheme: [qits:admin]
+      - Session: [qits:admin]
+      - Basic: [qits:system]
+      parameters:
+      - name: id
+        in: path
+        description: "The invitation to take back: its id, from `qits users invitations list`."
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: "No credentials, or invalid ones."
+        "403":
+          description: "Not a person who holds qits:admin now (by session or bearer), and not a service client with qits:system by Basic. A bearer with qits:system is refused, qits-onboarding's too, and so is a commissioned token."
+        "404":
+          description: No register token with this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "409":
+          description: "The register token is used, expired or revoked already"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "500":
+          description: "The idp could not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+      summary: Revoke
+      description: "Ends an open register token at once. The row stays in the list."
       tags:
       - Idp Register Tokens Controller
   /idp/api/remembered-devices:
@@ -2132,9 +2292,13 @@ paths:
           description: OK
 x-qits-action-groups:
   users:
-    summary: "The people who sign in to the platform, on the idp: invite mints a register token, register spends one on a new username and shows the generated password once, list shows the users and their roles, subjects shows each user's subject id (what a toggle's user rule names), and delete removes one."
+    summary: "The people who sign in to the platform, on the idp: invite mints a register token, which ends after a day or --ttl, invitations lists and revokes them, register spends one on a new username and shows the generated password once, list shows the users and their roles, subjects shows each user's subject id (what a toggle's user rule names), and delete removes one."
     notes:
-    - "invite, list and delete need qits:admin; subjects needs qits:admin or the delivery desk; register needs only the token, and no sign-in."
+    - "invite, invitations, list and delete need qits:admin; subjects needs qits:admin or the delivery desk; register needs only the token, and no sign-in."
+  users invitations:
+    summary: "The invitations of `qits users invite`: list shows who made each, its state and the user it made, and revoke takes back an open one."
+    notes:
+    - "Both need qits:admin. No token is ever shown."
   remembered-devices:
     summary: "Your remembered browsers at the idp: the browsers that sign back in without a password. list shows them, and revoke forgets one and ends every session it opened."
     notes:

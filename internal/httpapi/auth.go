@@ -53,17 +53,8 @@ func (h *Handler) GetRegisterOptions(w http.ResponseWriter, r *http.Request) {
 			h.writeError(w, r, err)
 			return
 		}
-		known, unspent, err := h.RegisterTokens.CheckUnspent(r.Context(), strings.TrimSpace(req.Token))
-		if err != nil {
+		if err := h.RegisterTokens.CheckOpen(r.Context(), strings.TrimSpace(req.Token)); err != nil {
 			h.writeError(w, r, err)
-			return
-		}
-		if !known {
-			writeAuthError(w, idpcrypto.AuthInvalidCredentials("invalid register token"))
-			return
-		}
-		if !unspent {
-			writeAuthError(w, idpcrypto.AuthInvalidCredentials("register token already used"))
 			return
 		}
 		if _, exists, err := h.Users.ByUsername(r.Context(), validUser); err != nil {
