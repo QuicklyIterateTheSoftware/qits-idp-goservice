@@ -38,7 +38,8 @@ RUN test -f webui/dist/qits-platform-spa-idp/browser/index.html || { \
       echo "Run 'npm ci && npm run build' inside webui/ before building the image." >&2; \
       exit 1; \
     }
-RUN GOPROXY=off go build -trimpath -ldflags '-s -w' -o /out/qits-idp-goservice .
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    GOPROXY=off go build -trimpath -ldflags '-s -w' -o /out/qits-idp-goservice .
 
 # --- runtime ----------------------------------------------------------------------------------
 FROM registry.qits.${QITS_DOMAIN}/redhat/ubi9/ubi-minimal:9.6
