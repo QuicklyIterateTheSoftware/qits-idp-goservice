@@ -1408,7 +1408,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
         "409":
-          description: "The user has 5 open device tokens"
+          description: "The user has 5 open device tokens, and devices use all of them"
           content:
             application/json:
               schema:

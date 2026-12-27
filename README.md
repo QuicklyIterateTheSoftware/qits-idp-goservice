@@ -111,7 +111,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 
 - A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
 - A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.
-- A user has at most 5 open `DEVICE` tokens, whoever made them. The next one is a 409 `conflict`.
+- A user has at most 5 open `DEVICE` tokens, whoever made them. The next one replaces the oldest that no device has used, so a link that was only shown blocks nobody. It is a 409 `conflict` when devices use all 5. Invitations are not counted and not replaced.
 - The mint answers `privateUrl`, and with a public host `publicUrl` and `publicOpen`. It waits up to 15 s until the public page answers. If it does not, show the private link.
 - The person opens the link. The page makes a WireGuard key pair, sends the public key, shows the config and sends the person on to register or to sign in. The private key never leaves the page.
 - The qits app for Android takes the same link, scanned or pasted, and asks the redeem beside the page. The page offers the link for it, since a link connects one device only.

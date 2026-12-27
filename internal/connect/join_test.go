@@ -606,44 +606,44 @@ func TestADeviceFromBeforeTheTokenStays(t *testing.T) {
 func TestAUserHasFiveOpenDeviceTokens(t *testing.T) {
 	b := newBench(t)
 	alice, bob := b.user("alice"), b.user("bob")
-	mint := func() error {
-		_, err := b.RegisterTokens.MintDevice(context.Background(), "dev-client", time.Hour, alice)
-		return err
-	}
-	var made, refused atomic.Int32
+	invitation, bobs := b.invitation(), b.device(bob)
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Go(func() {
-			var said *idpcrypto.OAuthError
-			switch err := mint(); {
-			case err == nil:
-				made.Add(1)
-			case errors.As(err, &said) && said.Status == 409 && strings.Contains(said.Description, "5 open device tokens"):
-				refused.Add(1)
-			default:
+			if _, err := b.RegisterTokens.MintDevice(context.Background(), "dev-client", time.Hour, alice); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	if made.Load() != 5 || refused.Load() != 7 {
-		t.Errorf("%d made and %d refused at once, want 5 and 7", made.Load(), refused.Load())
+	const open = "SELECT count(*) FROM idp_register_token WHERE user_id = $1 AND purpose = 'DEVICE' AND LEAST(expires_at, revoked_at) > clock_timestamp()"
+	if n := b.count(open, alice); n != 5 {
+		t.Errorf("%d are open, want 5", n)
 	}
-	b.device(bob) // has their own five
-	list, err := b.RegisterTokens.ListOwn(t.Context(), alice)
-	if err != nil || len(list) != 5 {
-		t.Fatal(len(list), err)
+	b.later(2 * time.Minute)
+
+	// The oldest that no device has used goes, and not an older one that a device has.
+	var mine []domain.ConnectingMint
+	for range 5 {
+		mine = append(mine, b.device(alice))
+		b.later(time.Minute)
 	}
-	if err := b.RegisterTokens.Revoke(t.Context(), list[0].ID, "a"); err != nil {
-		t.Fatal(err)
+	b.joins(mine[0].Token, wgKey(), "")
+	sixth := b.device(alice)
+	b.joins(mine[1].Token, wgKey(), "token-refused")
+	for _, m := range []domain.ConnectingMint{mine[2], mine[3], mine[4], sixth} {
+		b.joins(m.Token, wgKey(), "")
 	}
-	if err := mint(); err != nil {
-		t.Errorf("after a revoke: %v", err)
+	// Devices use all five.
+	var said *idpcrypto.OAuthError
+	if _, err := b.RegisterTokens.MintDevice(t.Context(), "dev-client", time.Hour, alice); !errors.As(err, &said) || said.Status != 409 || !strings.Contains(said.Description, "5 open device tokens") {
+		t.Errorf("with five used ones: %v", err)
 	}
+	// Nobody else's token went, nor an invitation.
+	b.joins(bobs.Token, wgKey(), "")
+	b.joins(invitation.Token, wgKey(), "")
 	b.later(2 * time.Hour)
-	if err := mint(); err != nil {
-		t.Errorf("after the others ended: %v", err)
-	}
+	b.device(alice) // after the others ended
 }
 
 // Of a join and a registration that end together, the person keeps the device or the join is refused.

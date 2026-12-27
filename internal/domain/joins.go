@@ -57,7 +57,9 @@ func (r *RegisterTokens) MintConnecting(ctx context.Context, mintedBy string, tt
 // MaxOpenDeviceTokens is how many DEVICE tokens one user may have open at a time, whoever made them.
 const MaxOpenDeviceTokens = 5
 
-// MintDevice mints a token that connects one device of an existing user, and registers nobody.
+// MintDevice mints a token that connects one device of an existing user, and registers nobody. It
+// takes the place of the user's oldest unused one when they have too many: a page that showed a link
+// and was closed must not keep the user from the next one.
 func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl time.Duration, user uuid.UUID) (ConnectingMint, error) {
 	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
 		tx, err := r.pool.Begin(ctx)
@@ -71,6 +73,9 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 		} else if err != nil {
 			return err
 		}
+		if err := q.ReplaceOldestDeviceToken(ctx, store.ReplaceOldestDeviceTokenParams{UserID: toPGUUID(user), RevokedBy: &mintedBy, MaxOpen: MaxOpenDeviceTokens}); err != nil {
+			return err
+		}
 		n, err := q.InsertDeviceToken(ctx, store.InsertDeviceTokenParams{
 			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, UserID: toPGUUID(user), MaxOpen: MaxOpenDeviceTokens,
 			CreatedAt: pgtype.Timestamptz{Time: m.CreatedAt, Valid: true}, ExpiresAt: pgtype.Timestamptz{Time: m.ExpiresAt, Valid: true},
@@ -79,7 +84,7 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 			return err
 		}
 		if n == 0 {
-			return idpcrypto.Conflict(fmt.Sprintf("this user has %d open device tokens already: use one, revoke one, or wait until one ends", MaxOpenDeviceTokens))
+			return idpcrypto.Conflict(fmt.Sprintf("devices use all of this user's %d open device tokens: revoke one, or wait until one ends", MaxOpenDeviceTokens))
 		}
 		return tx.Commit(ctx)
 	})

@@ -1198,7 +1198,8 @@ func MintDeviceToken404(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(404, body)}
 }
 
-// MintDeviceToken409 answers 409. The user has 5 open device tokens
+// MintDeviceToken409 answers 409. The user has 5 open device tokens, and devices use all of
+// them
 func MintDeviceToken409(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(409, body)}
 }

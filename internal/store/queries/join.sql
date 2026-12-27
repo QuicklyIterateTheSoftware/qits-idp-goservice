@@ -22,6 +22,20 @@ VALUES ($1, $2, $3, $4, $5, $6, $5);
 -- name: LockUserForDeviceToken :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE;
 
+-- ReplaceOldestDeviceToken makes room, after the lock: of a user with max_open
+-- tokens it ends the oldest that no device has used. A device that asks at the
+-- same time wins or is refused; then there may be no room.
+-- name: ReplaceOldestDeviceToken :exec
+UPDATE idp_register_token
+SET revoked_at = clock_timestamp(), revoked_by = sqlc.arg(revoked_by)
+WHERE id = (SELECT o.id FROM idp_register_token o
+            WHERE o.user_id = sqlc.arg(user_id)::uuid AND o.purpose = 'DEVICE' AND o.device_key IS NULL
+              AND LEAST(o.expires_at, o.revoked_at) > clock_timestamp()
+            ORDER BY o.created_at, o.id LIMIT 1 FOR UPDATE)
+  AND (SELECT count(*) FROM idp_register_token t
+       WHERE t.user_id = sqlc.arg(user_id)::uuid AND t.purpose = 'DEVICE'
+         AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) >= sqlc.arg(max_open)::bigint;
+
 -- InsertDeviceToken comes after the lock. It inserts nothing when the user has
 -- max_open tokens: each of them keeps the public path open.
 -- name: InsertDeviceToken :execrows

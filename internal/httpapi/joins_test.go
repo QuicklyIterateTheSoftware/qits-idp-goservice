@@ -227,12 +227,22 @@ func TestAPersonSeesAndRevokesTheirOwnDeviceTokens(t *testing.T) {
 	admExpect(t, "the list of all", e.do(http.MethodGet, registerTokensDoor, "", aliceBy), http.StatusForbidden)
 }
 
-func TestTheSixthDeviceTokenIsRefused(t *testing.T) {
+func TestTheSixthDeviceTokenReplacesTheOldestUnusedOne(t *testing.T) {
 	e := admStart(t)
 	alice, _ := e.person("alice-")
 	by := admBearer(e.cliBearer(alice))
-	for range domain.MaxOpenDeviceTokens {
-		admExpect(t, "mint", e.do(http.MethodPost, deviceTokensDoor, "", by), http.StatusCreated)
+	var ids []string
+	for range domain.MaxOpenDeviceTokens + 1 {
+		r := e.do(http.MethodPost, deviceTokensDoor, "", by)
+		admExpect(t, "mint", r, http.StatusCreated)
+		ids = append(ids, r.str("id"))
+	}
+	admExpect(t, "the first is revoked already", e.do(http.MethodDelete, deviceTokensDoor+"/"+ids[0], "", by), http.StatusConflict, "conflict")
+	admExpect(t, "the second is open", e.do(http.MethodDelete, deviceTokensDoor+"/"+ids[1], "", by), http.StatusNoContent)
+	// Devices use all of them: nothing can be replaced.
+	admExpect(t, "mint", e.do(http.MethodPost, deviceTokensDoor, "", by), http.StatusCreated)
+	if _, err := e.Pool.Exec(t.Context(), "UPDATE idp_register_token SET device_key = id::text, device_name = 'd', bound_at = now() WHERE user_id = $1 AND purpose = 'DEVICE'", alice); err != nil {
+		t.Fatal(err)
 	}
 	r := e.do(http.MethodPost, deviceTokensDoor, "", by)
 	admExpect(t, "one too many", r, http.StatusConflict, "conflict")

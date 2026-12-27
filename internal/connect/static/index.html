@@ -169,7 +169,7 @@ li { margin-bottom: 6px; }
   }
 
   // ---- the token from the address: #t=<token>. It and the key come out of the address bar, so that
-  // they are not left in the history.
+  // nobody reads or copies them there. A browser's own history may still hold the address as it was opened.
   var fromHash = /(?:^#|&)t=([^&]+)/.exec(location.hash || "");
   if (fromHash) { $("token").value = decodeURIComponent(fromHash[1]); }
   if (location.hash || location.search) {

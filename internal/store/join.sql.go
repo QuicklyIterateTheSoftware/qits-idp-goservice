@@ -350,6 +350,32 @@ func (q *Queries) MarkSwept(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const replaceOldestDeviceToken = `-- name: ReplaceOldestDeviceToken :exec
+UPDATE idp_register_token
+SET revoked_at = clock_timestamp(), revoked_by = $1
+WHERE id = (SELECT o.id FROM idp_register_token o
+            WHERE o.user_id = $2::uuid AND o.purpose = 'DEVICE' AND o.device_key IS NULL
+              AND LEAST(o.expires_at, o.revoked_at) > clock_timestamp()
+            ORDER BY o.created_at, o.id LIMIT 1 FOR UPDATE)
+  AND (SELECT count(*) FROM idp_register_token t
+       WHERE t.user_id = $2::uuid AND t.purpose = 'DEVICE'
+         AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) >= $3::bigint
+`
+
+type ReplaceOldestDeviceTokenParams struct {
+	RevokedBy *string
+	UserID    pgtype.UUID
+	MaxOpen   int64
+}
+
+// ReplaceOldestDeviceToken makes room, after the lock: of a user with max_open
+// tokens it ends the oldest that no device has used. A device that asks at the
+// same time wins or is refused; then there may be no room.
+func (q *Queries) ReplaceOldestDeviceToken(ctx context.Context, arg ReplaceOldestDeviceTokenParams) error {
+	_, err := q.db.Exec(ctx, replaceOldestDeviceToken, arg.RevokedBy, arg.UserID, arg.MaxOpen)
+	return err
+}
+
 const revokeDeviceTokensOfUser = `-- name: RevokeDeviceTokensOfUser :exec
 UPDATE idp_register_token
 SET revoked_at = $1, revoked_by = $2
