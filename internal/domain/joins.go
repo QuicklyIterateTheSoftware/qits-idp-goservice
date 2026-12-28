@@ -68,7 +68,7 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 		}
 		defer tx.Rollback(ctx)
 		q = q.WithTx(tx)
-		if _, err := q.LockUserForDeviceToken(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := q.LockUser(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
 			return idpcrypto.NotFound("no such user")
 		} else if err != nil {
 			return err

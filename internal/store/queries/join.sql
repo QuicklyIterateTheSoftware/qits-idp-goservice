@@ -17,9 +17,11 @@ SELECT seed FROM idp_download_signing_key WHERE id = 1;
 INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, minted_for)
 VALUES ($1, $2, $3, $4, $5, $6, $5, $7);
 
--- LockUserForDeviceToken makes a deletion of the user wait, which then ends the
--- token, and the user's next mint, which then counts this one.
--- name: LockUserForDeviceToken :one
+-- LockUser makes a mint for the user, their deletion and the next mint wait for
+-- each other. Take it before any row that belongs to the user: domain.Users.Delete
+-- has the order. Not FOR UPDATE: that conflicts with the foreign key of a new
+-- session or refresh token, whose transaction holds a row the deletion wants.
+-- name: LockUser :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE;
 
 -- ReplaceOldestDeviceToken makes room, after the lock: of a user with max_open

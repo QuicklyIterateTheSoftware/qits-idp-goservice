@@ -308,6 +308,11 @@ func (u *Users) List(ctx context.Context) ([]Account, error) {
 // open register tokens that the user or an agent of theirs made, or they could register again with one; by
 // is who deletes, for the record. The database ends the tokens of their agents with them. The last admin
 // stays: only an admin can invite the next one.
+//
+// Every transaction that locks more than one of these rows takes them in this order, or it deadlocks with a
+// deletion (qits-5621): the admin role rows (LockAdmins), the user (LockUser), then what belongs to the user:
+// register tokens, devices, sessions, codes, refresh tokens, passkeys. One that holds a row of the user may
+// still insert another: its foreign key passes LockUser.
 func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UUID, by string) error {
 	tx, err := u.pool.Begin(ctx)
 	if err != nil {
@@ -335,8 +340,21 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	if len(admins) == 1 && admins[0] == pgUID {
 		return idpcrypto.Conflict("the last admin cannot be deleted")
 	}
+	if _, err := q.LockUser(ctx, pgUID); errors.Is(err, pgx.ErrNoRows) {
+		return idpcrypto.NotFound("no such user")
+	} else if err != nil {
+		return err
+	}
 
 	if err := q.RevokeRegisterTokensOfMaker(ctx, store.RevokeRegisterTokensOfMakerParams{
+		UserID:    pgUID,
+		RevokedBy: &by,
+		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+	}); err != nil {
+		return err
+	}
+	// A mint that came first has committed, so its token is seen here.
+	if err := q.RevokeDeviceTokensOfUser(ctx, store.RevokeDeviceTokensOfUserParams{
 		UserID:    pgUID,
 		RevokedBy: &by,
 		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
@@ -346,10 +364,10 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	if err := q.DetachRegisterTokensForUser(ctx, pgUID); err != nil {
 		return err
 	}
-	if err := q.DeleteSessionsByUser(ctx, pgUID); err != nil {
+	if err := q.DeleteDevicesByUser(ctx, pgUID); err != nil {
 		return err
 	}
-	if err := q.DeleteDevicesByUser(ctx, pgUID); err != nil {
+	if err := q.DeleteSessionsByUser(ctx, pgUID); err != nil {
 		return err
 	}
 	if err := q.DeleteAuthorizationCodesByUser(ctx, pgUID); err != nil {
@@ -365,14 +383,6 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 		return err
 	}
 	if _, err := q.DeleteUser(ctx, pgUID); err != nil {
-		return err
-	}
-	// Last: a token minted for the user meanwhile held the deletion up, and is seen now.
-	if err := q.RevokeDeviceTokensOfUser(ctx, store.RevokeDeviceTokensOfUserParams{
-		UserID:    pgUID,
-		RevokedBy: &by,
-		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
-	}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

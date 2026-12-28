@@ -373,14 +373,16 @@ func (q *Queries) ListUsersOfPeer(ctx context.Context, peerID pgtype.UUID) ([]pg
 	return items, nil
 }
 
-const lockUserForDeviceToken = `-- name: LockUserForDeviceToken :one
+const lockUser = `-- name: LockUser :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE
 `
 
-// LockUserForDeviceToken makes a deletion of the user wait, which then ends the
-// token, and the user's next mint, which then counts this one.
-func (q *Queries) LockUserForDeviceToken(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, lockUserForDeviceToken, id)
+// LockUser makes a mint for the user, their deletion and the next mint wait for
+// each other. Take it before any row that belongs to the user: domain.Users.Delete
+// has the order. Not FOR UPDATE: that conflicts with the foreign key of a new
+// session or refresh token, whose transaction holds a row the deletion wants.
+func (q *Queries) LockUser(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
 	var id_2 pgtype.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
