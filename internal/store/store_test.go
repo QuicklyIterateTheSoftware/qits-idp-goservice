@@ -604,7 +604,8 @@ func TestSessionsDevicesCodesRefresh(t *testing.T) {
 	eq(t, "family user", fams[0].UserID, uid(2))
 
 	// per-user cleanup
-	noErr(t, q.DeleteRefreshTokensByUser(ctx, uid(1)))
+	_, err = q.DeleteRefreshTokensByUser(ctx, uid(1))
+	noErr(t, err)
 	byUser, err = q.ListRefreshTokensByUser(ctx, uid(1))
 	noErr(t, err)
 	eq(t, "refresh cleaned", len(byUser), 0)

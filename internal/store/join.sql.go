@@ -350,7 +350,9 @@ func (q *Queries) ListEndedPeers(ctx context.Context, lookSeconds float64) ([]Li
 }
 
 const listUsersOfPeer = `-- name: ListUsersOfPeer :many
-SELECT DISTINCT user_id FROM idp_workstation_refresh_token WHERE peer_id = $1
+SELECT t.user_id FROM idp_workstation_refresh_token t WHERE t.peer_id = $1
+UNION
+SELECT c.user_id FROM idp_authorization_code c WHERE c.peer_id = $1
 `
 
 func (q *Queries) ListUsersOfPeer(ctx context.Context, peerID pgtype.UUID) ([]pgtype.UUID, error) {

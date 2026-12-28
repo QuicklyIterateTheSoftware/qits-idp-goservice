@@ -69,7 +69,7 @@ func (w *WorkstationCredentials) SettlePeer(ctx context.Context, peer EndedPeer)
 	return store.New(w.pool).SettleEndedPeer(ctx, store.SettleEndedPeerParams{PeerID: toPGUUID(peer.ID), Moved: peer.Moved})
 }
 
-// UsersOfPeer are all who ever signed in on the device, also those who are signed out.
+// UsersOfPeer are all who ever signed in on the device or began to, also those who are signed out.
 func (w *WorkstationCredentials) UsersOfPeer(ctx context.Context, peerID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := store.New(w.pool).ListUsersOfPeer(ctx, toPGUUID(peerID))
 	if err != nil {
@@ -95,19 +95,9 @@ func (w *WorkstationCredentials) RevokeFamilies(ctx context.Context, families []
 // RevokeByDevice ends the sign-ins of owner that are bound to a device which was removed at the nodes. Those of
 // others stay: whoever registers the id of a stranger's phone must not sign it out.
 func (w *WorkstationCredentials) RevokeByDevice(ctx context.Context, id uuid.UUID, owner string) ([]RevokedFamily, error) {
-	families, err := w.familiesOf(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	var theirs []RevokedFamily
-	for _, f := range families {
-		if f.UserID.String() == owner {
-			theirs = append(theirs, f)
-		}
-	}
 	user, err := uuid.Parse(owner)
-	if err != nil { // no user of the idp, who has made no links
+	if err != nil { // no user of the idp, so nobody is signed in
 		return nil, nil
 	}
-	return w.phoneRemoved(ctx, id, theirs, []uuid.UUID{user})
+	return w.phoneRemoved(ctx, id, []uuid.UUID{user})
 }

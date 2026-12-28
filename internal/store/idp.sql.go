@@ -122,13 +122,17 @@ func (q *Queries) DeleteDevicesByUser(ctx context.Context, userID pgtype.UUID) e
 	return err
 }
 
-const deleteRefreshTokensByUser = `-- name: DeleteRefreshTokensByUser :exec
+const deleteRefreshTokensByUser = `-- name: DeleteRefreshTokensByUser :execrows
 DELETE FROM idp_workstation_refresh_token WHERE user_id = $1
 `
 
-func (q *Queries) DeleteRefreshTokensByUser(ctx context.Context, userID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteRefreshTokensByUser, userID)
-	return err
+// DeleteRefreshTokensByUser is repeated, as RevokeRefreshTokenFamily.
+func (q *Queries) DeleteRefreshTokensByUser(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRefreshTokensByUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteServiceClient = `-- name: DeleteServiceClient :execrows
@@ -209,6 +213,24 @@ WHERE t.created_user_id = $1
 // The name stays in the record; the release before qits-5478 did not write it.
 func (q *Queries) DetachRegisterTokensForUser(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, detachRegisterTokensForUser, id)
+	return err
+}
+
+const endCodesOnPhone = `-- name: EndCodesOnPhone :exec
+UPDATE idp_authorization_code SET consumed_at = $1
+WHERE user_id = $2 AND peer_id = $3::uuid AND consumed_at IS NULL
+`
+
+type EndCodesOnPhoneParams struct {
+	Now    pgtype.Timestamptz
+	UserID pgtype.UUID
+	PeerID pgtype.UUID
+}
+
+// EndCodesOnPhone waits for a sign-in under way on the phone, whose first
+// refresh token the next statement then sees, and lets no other code make one.
+func (q *Queries) EndCodesOnPhone(ctx context.Context, arg EndCodesOnPhoneParams) error {
+	_, err := q.db.Exec(ctx, endCodesOnPhone, arg.Now, arg.UserID, arg.PeerID)
 	return err
 }
 
@@ -1725,6 +1747,9 @@ type RevokeRefreshTokenFamilyParams struct {
 	RevokedAt pgtype.Timestamptz
 }
 
+// RevokeRefreshTokenFamily waits for a refresh under way and then does not see
+// the token it made. So it is repeated until it changes no row: a refresh holds
+// the row it spends until it commits, so then none is under way.
 func (q *Queries) RevokeRefreshTokenFamily(ctx context.Context, arg RevokeRefreshTokenFamilyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeRefreshTokenFamily, arg.FamilyID, arg.RevokedAt)
 	if err != nil {
