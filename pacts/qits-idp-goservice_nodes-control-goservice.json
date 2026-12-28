@@ -86,107 +86,6 @@
         "references": {
           "qits-call": {
             "app": "nodes-control-goservice",
-            "operationId": "getDevice"
-          },
-          "qits-trigger": {
-            "app": "qits-idp-goservice",
-            "event": "PeerRevoked",
-            "kind": "event"
-          }
-        }
-      },
-      "description": "PeerRevoked: getDevice",
-      "pending": false,
-      "providerStates": [
-        {
-          "name": "a device of a person, asked by a service",
-          "params": {
-            "authorization": "Bearer contract-qits-system",
-            "device": "00000000-0000-4000-8000-000000000001",
-            "node": "laptop",
-            "other": "platform",
-            "owner": "00000000-0000-4000-8000-000000000002"
-          }
-        }
-      ],
-      "request": {
-        "generators": {
-          "path": {
-            "expression": "/nodes/api/devices/${device}",
-            "type": "ProviderState"
-          }
-        },
-        "matchingRules": {
-          "path": {
-            "combine": "AND",
-            "matchers": [
-              {
-                "match": "type"
-              }
-            ]
-          }
-        },
-        "method": "GET",
-        "path": "/nodes/api/devices/00000000-0000-4000-8000-000000000001"
-      },
-      "response": {
-        "body": {
-          "content": {
-            "id": "00000000-0000-4000-8000-000000000001",
-            "owner": "00000000-0000-4000-8000-000000000002",
-            "removedAt": null
-          },
-          "contentType": "application/json",
-          "encoded": false
-        },
-        "headers": {
-          "Content-Type": [
-            "application/json"
-          ]
-        },
-        "matchingRules": {
-          "body": {
-            "$.id": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-                }
-              ]
-            },
-            "$.owner": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-                }
-              ]
-            }
-          },
-          "header": {
-            "Content-Type": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "application/json.*"
-                }
-              ]
-            }
-          }
-        },
-        "status": 200
-      },
-      "transport": "http",
-      "type": "Synchronous/HTTP"
-    },
-    {
-      "comments": {
-        "references": {
-          "qits-call": {
-            "app": "nodes-control-goservice",
             "operationId": "createDevice"
           },
           "qits-trigger": {
@@ -416,6 +315,116 @@
               "matchers": [
                 {
                   "match": "number"
+                }
+              ]
+            },
+            "$.publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "getDevice"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "schedule",
+            "schedule": "following devices that ended in qits-network-access to the nodes, every 30 s and at each end"
+          }
+        }
+      },
+      "description": "following devices that ended in qits-network-access to the nodes, every 30 s and at each end: getDevice",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device of a person, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/nodes/api/devices/${device}",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "GET",
+        "path": "/nodes/api/devices/00000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "cGhvbmUgICAgICAgICAgICAgICAgICAgICAgICAgICA=",
+            "removedAt": null
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
                 }
               ]
             },

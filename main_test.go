@@ -429,6 +429,8 @@ func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 		}
 	}))
 	t.Cleanup(events.Close)
+	idpURL, idpSchema := bootSchemaNamed(t)
+	t.Setenv("QITS_RESOURCE_DB_URL", idpURL)
 	esURL, esSchema := bootSchemaNamed(t)
 	t.Setenv("QITS_RESOURCE_EVENTSTREAM_URL", esURL)
 	t.Setenv("QITS_EVENTS_URL", events.URL)
@@ -465,6 +467,16 @@ func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 		err := es.QueryRow(context.Background(),
 			`select count(*) from consumed_event where listener_id = 'qits-idp-goservice.PeerRevoked' and event_id = '00000000-0000-4000-8000-0000000000aa'`).Scan(&n)
 		return err == nil && n == 1
+	})
+	idp, err := pgxpool.New(context.Background(), pgtest.DSN(t)+"&search_path="+idpSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	bootWaitFor(t, "the ended device followed to the nodes, which this platform does not have", func() bool {
+		var n int
+		err := idp.QueryRow(context.Background(), `select count(*) from idp_ended_peer`).Scan(&n)
+		return err == nil && n == 0
 	})
 	if status, _, body := bootGet(t, nil, s.url("/idp/q/health/ready"), nil); status != http.StatusOK {
 		t.Errorf("ready with the eventstream on = %d %s", status, body)
