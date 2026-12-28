@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/pact-foundation/pact-go/v2/matchers"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-idp-goservice/internal/connect"
@@ -30,8 +32,10 @@ func nodesGoldenMasters(t *testing.T) *contracts.GoldenMasters {
 
 // nodesPact is what the idp asks of the service of the nodes (connect.Nodes).
 func nodesPact(t *testing.T) contracts.ConsumerPact {
-	client := func(base string) *connect.Nodes {
-		return connect.NewNodes(base+"/nodes", pactBearer("a-contract-test-bearer"), seenNodes{}, nil, slog.New(slog.DiscardHandler))
+	// The bearer is that of the state: the nodes' recordings turn it into a service's token.
+	as := map[string]string{"Authorization": "{authorization}"}
+	client := func(base string, op contracts.Operation) *connect.Nodes {
+		return connect.NewNodes(base+"/nodes", pactBearer(strings.TrimPrefix(op.Params["authorization"], "Bearer ")), seenNodes{}, nil, slog.New(slog.DiscardHandler))
 	}
 	const registered, open = "a device of a person, asked by a service", "an entrance for devices, asked by a service"
 	sweep := contracts.OnSchedule("the clean-up of devices whose register token ended, every 30 s")
@@ -39,19 +43,25 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 	redeem := contracts.OnOperation("connectDevice")
 	add := func(ctx context.Context, base string, op contracts.Operation) error {
 		// The connection is a call of its own, which has a row of its own: here it is not answered.
-		_, err := client(base).Add(ctx, connect.Device{Owner: uuid.MustParse(op.Params["owner"]), Name: "phone", PublicKey: phoneKey, Managed: true})
+		_, err := client(base, op).Add(ctx, connect.Device{Owner: uuid.MustParse(op.Params["owner"]), Name: "phone", PublicKey: phoneKey, Managed: true})
 		return err
 	}
-	body := []byte(`{"managed":true,"name":"phone","owner":"00000000-0000-4000-8000-000000000002","publicKey":"` + phoneKey + `"}`)
+	// The owner is the person of the state, whose device it already is: with another one the key is in use.
+	body, err := json.Marshal(map[string]any{
+		"managed": true, "name": "phone", "owner": matchers.FromProviderState("${owner}", "00000000-0000-4000-8000-000000000002"), "publicKey": phoneKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return nodesGoldenMasters(t).Pact(t, "qits-idp-goservice", nil,
 		contracts.GoldenRow{
-			Trigger: redeem, State: open, OperationID: "createDevice", Client: nodesClient, Consumes: []string{"id"}, Body: body, BodyType: "application/json", Call: add,
+			Trigger: redeem, State: open, OperationID: "createDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id"}, Body: body, BodyType: "application/json", Call: add,
 		},
 		contracts.GoldenRow{
-			Trigger: redeem, State: open, OperationID: "getDeviceConnection", Client: nodesClient,
+			Trigger: redeem, State: open, OperationID: "getDeviceConnection", Client: nodesClient, RequestHeaders: as,
 			Consumes: []string{"device", "address", "addressRange", "dns", "domain", "mtu", "publicKey", "endpoint", "allowedIps"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				c, err := client(base).Connection(ctx, op.Params["device"])
+				c, err := client(base, op).Connection(ctx, op.Params["device"])
 				if err == nil && (c.ID != op.Params["device"] || c.AddressRange == "" || c.Domain == "" || c.Mtu == 0) {
 					err = fmt.Errorf("no connection read: %+v", c)
 				}
@@ -59,9 +69,9 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 			},
 		},
 		contracts.GoldenRow{
-			Trigger: followed, State: registered, OperationID: "getDevice", Client: nodesClient, Consumes: []string{"id", "owner", "publicKey", "removedAt"},
+			Trigger: followed, State: registered, OperationID: "getDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id", "owner", "publicKey", "removedAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				d, err := client(base).Active(ctx, uuid.MustParse(op.Params["device"]))
+				d, err := client(base, op).Active(ctx, uuid.MustParse(op.Params["device"]))
 				if err == nil && (d == nil || d.Owner != op.Params["owner"] || d.PublicKey == "") {
 					err = fmt.Errorf("the active device is %+v", d)
 				}
@@ -69,9 +79,9 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 			},
 		},
 		contracts.GoldenRow{
-			Trigger: sweep, State: registered, OperationID: "listDevices", Client: nodesClient, Consumes: []string{"devices[].id", "devices[].publicKey", "devices[].createdAt"},
+			Trigger: sweep, State: registered, OperationID: "listDevices", Client: nodesClient, RequestHeaders: as, Consumes: []string{"devices[].id", "devices[].publicKey", "devices[].createdAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				devices, err := client(base).Devices(ctx, uuid.MustParse(op.Params["owner"]))
+				devices, err := client(base, op).Devices(ctx, uuid.MustParse(op.Params["owner"]))
 				if err == nil && (len(devices) != 1 || devices[0].ID == "" || devices[0].PublicKey == "" || devices[0].CreatedAt.IsZero()) {
 					err = fmt.Errorf("the devices read %+v", devices)
 				}
@@ -79,9 +89,9 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 			},
 		},
 		contracts.GoldenRow{
-			Trigger: sweep, State: registered, OperationID: "removeDevice", Client: nodesClient, Consumes: []string{"id"},
+			Trigger: sweep, State: registered, OperationID: "removeDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				return client(base).Remove(ctx, op.Params["device"])
+				return client(base, op).Remove(ctx, op.Params["device"])
 			},
 		},
 	)

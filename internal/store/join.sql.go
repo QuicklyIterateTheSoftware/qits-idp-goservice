@@ -395,14 +395,16 @@ func (q *Queries) LockSignInOnPhone(ctx context.Context, arg LockSignInOnPhonePa
 	return family_id, err
 }
 
-const lockUserForDeviceToken = `-- name: LockUserForDeviceToken :one
+const lockUser = `-- name: LockUser :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE
 `
 
-// LockUserForDeviceToken makes a deletion of the user wait, which then ends the
-// token, and the user's next mint, which then counts this one.
-func (q *Queries) LockUserForDeviceToken(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, lockUserForDeviceToken, id)
+// LockUser makes a mint for the user, their deletion and the next mint wait for
+// each other. Take it before any row that belongs to the user: domain.Users.Delete
+// has the order. Not FOR UPDATE: that conflicts with the foreign key of a new
+// session or refresh token, whose transaction holds a row the deletion wants.
+func (q *Queries) LockUser(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
 	var id_2 pgtype.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
@@ -567,19 +569,19 @@ func (q *Queries) RevokeDeviceTokensOfUser(ctx context.Context, arg RevokeDevice
 const revokeTokensMadeOn = `-- name: RevokeTokensMadeOn :execrows
 UPDATE idp_register_token
 SET revoked_at = clock_timestamp(), revoked_by = $1
-WHERE made_on = $2::uuid AND minted_by = COALESCE($3, minted_by)
+WHERE made_on = $2::uuid AND minted_by = $3
   AND LEAST(expires_at, revoked_at, consumed_at) > clock_timestamp()
 `
 
 type RevokeTokensMadeOnParams struct {
 	RevokedBy *string
 	MadeOn    pgtype.UUID
-	MintedBy  *string
+	MintedBy  string
 }
 
 // RevokeTokensMadeOn ends the open tokens that a user made on a phone. It comes
 // after the end of the sign-in, in one transaction, so it sees what
-// LockSignInOnPhone let through. minted_by NULL: those of everybody.
+// LockSignInOnPhone let through. The user is locked before both (LockUser).
 func (q *Queries) RevokeTokensMadeOn(ctx context.Context, arg RevokeTokensMadeOnParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeTokensMadeOn, arg.RevokedBy, arg.MadeOn, arg.MintedBy)
 	if err != nil {

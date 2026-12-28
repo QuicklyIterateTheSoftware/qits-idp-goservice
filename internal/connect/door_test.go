@@ -48,11 +48,19 @@ type ingress struct {
 	away atomic.Bool // it takes no session
 
 	mu       sync.Mutex
-	sessions map[*yamux.Session]bool // those with a claim, true once released
+	sessions map[*yamux.Session]*claimed
 	claims   int
 	prefixes []string
 	ended    map[string]int // key ids, how often told
 	keys     []string
+}
+
+// claimed is a session with a claim.
+type claimed struct {
+	// ready is set by the issuer-keys line, the last of a session's start. A key that ends before it
+	// can be told twice: with the list of all ended keys and by itself.
+	ready    bool
+	released bool
 }
 
 func newIngress(t *testing.T) *ingress {
@@ -67,7 +75,7 @@ func newIngress(t *testing.T) *ingress {
 		t.Fatal(err)
 	}
 	ca, _ := x509.ParseCertificate(der)
-	i := &ingress{t: t, pool: x509.NewCertPool(), leaf: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, sessions: map[*yamux.Session]bool{}, ended: map[string]int{}}
+	i := &ingress{t: t, pool: x509.NewCertPool(), leaf: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, sessions: map[*yamux.Session]*claimed{}, ended: map[string]int{}}
 	i.pool.AddCert(ca)
 	i.ln, err = net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -109,6 +117,7 @@ func (i *ingress) handle(c *tls.Conn) {
 		return
 	}
 	defer func() { i.mu.Lock(); delete(i.sessions, s); i.mu.Unlock() }()
+	state := &claimed{}
 	lines := bufio.NewScanner(control)
 	lines.Buffer(nil, 64<<10)
 	for lines.Scan() {
@@ -121,7 +130,7 @@ func (i *ingress) handle(c *tls.Conn) {
 		case "claim":
 			i.claims++
 			i.prefixes = m.Prefixes
-			i.sessions[s] = false
+			i.sessions[s] = state
 			raw, _ := json.Marshal(publicclaim.Message{Op: "claimed", Prefixes: m.Prefixes, Task: "t"})
 			_, _ = control.Write(append(raw, '\n'))
 		case "ended":
@@ -130,8 +139,9 @@ func (i *ingress) handle(c *tls.Conn) {
 			}
 		case "issuer-keys":
 			i.keys = m.Keys
+			state.ready = true
 		case "release":
-			i.sessions[s] = true
+			state.released = true
 		}
 		i.mu.Unlock()
 	}
@@ -150,12 +160,12 @@ func (i *ingress) stop() { _ = i.ln.Close(); i.drop() }
 // leave ends every session and takes no new one. It keeps its port, which another process could take.
 func (i *ingress) leave() { i.away.Store(true); i.drop() }
 
-// open are the sessions with a claim.
+// open are the sessions with a claim that are past their start.
 func (i *ingress) open() (n int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	for s, released := range i.sessions {
-		if !released && !s.IsClosed() {
+	for s, state := range i.sessions {
+		if state.ready && !state.released && !s.IsClosed() {
 			n++
 		}
 	}
@@ -169,8 +179,8 @@ func (i *ingress) get(method, target, body string) (int, string) {
 	i.t.Helper()
 	i.mu.Lock()
 	var via *yamux.Session
-	for s, released := range i.sessions {
-		if !released {
+	for s, state := range i.sessions {
+		if !state.released {
 			via = s
 		}
 	}

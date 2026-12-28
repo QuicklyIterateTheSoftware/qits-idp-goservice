@@ -105,6 +105,9 @@ func (w *WorkstationCredentials) RevokeByDevice(ctx context.Context, id uuid.UUI
 			theirs = append(theirs, f)
 		}
 	}
-	mintedBy := "user:" + owner
-	return w.phoneRemoved(ctx, id, theirs, &mintedBy)
+	user, err := uuid.Parse(owner)
+	if err != nil { // no user of the idp, who has made no links
+		return nil, nil
+	}
+	return w.phoneRemoved(ctx, id, theirs, []uuid.UUID{user})
 }

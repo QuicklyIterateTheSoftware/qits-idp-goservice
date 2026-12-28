@@ -17,9 +17,11 @@ SELECT seed FROM idp_download_signing_key WHERE id = 1;
 INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, minted_for)
 VALUES ($1, $2, $3, $4, $5, $6, $5, $7);
 
--- LockUserForDeviceToken makes a deletion of the user wait, which then ends the
--- token, and the user's next mint, which then counts this one.
--- name: LockUserForDeviceToken :one
+-- LockUser makes a mint for the user, their deletion and the next mint wait for
+-- each other. Take it before any row that belongs to the user: domain.Users.Delete
+-- has the order. Not FOR UPDATE: that conflicts with the foreign key of a new
+-- session or refresh token, whose transaction holds a row the deletion wants.
+-- name: LockUser :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE;
 
 -- ReplaceOldestDeviceToken makes room, after the lock: of a user with max_open
@@ -209,9 +211,9 @@ UPDATE idp_register_token SET made_on = $2 WHERE id = $1;
 
 -- RevokeTokensMadeOn ends the open tokens that a user made on a phone. It comes
 -- after the end of the sign-in, in one transaction, so it sees what
--- LockSignInOnPhone let through. minted_by NULL: those of everybody.
+-- LockSignInOnPhone let through. The user is locked before both (LockUser).
 -- name: RevokeTokensMadeOn :execrows
 UPDATE idp_register_token
 SET revoked_at = clock_timestamp(), revoked_by = sqlc.arg(revoked_by)
-WHERE made_on = sqlc.arg(made_on)::uuid AND minted_by = COALESCE(sqlc.narg(minted_by), minted_by)
+WHERE made_on = sqlc.arg(made_on)::uuid AND minted_by = sqlc.arg(minted_by)
   AND LEAST(expires_at, revoked_at, consumed_at) > clock_timestamp();

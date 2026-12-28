@@ -46,7 +46,7 @@ type ConnectingMint struct {
 
 // MintConnecting mints an invitation that also connects one device of the person it is for.
 func (r *RegisterTokens) MintConnecting(ctx context.Context, mintedBy string, ttl time.Duration) (ConnectingMint, error) {
-	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
+	return r.mintConnecting(ctx, ttl, nil, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
 		return q.InsertConnectingInvitation(ctx, store.InsertConnectingInvitationParams{
 			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, MintedFor: toOptionalPGUUID(r.mintedFor),
 			CreatedAt: pgtype.Timestamptz{Time: m.CreatedAt, Valid: true}, ExpiresAt: pgtype.Timestamptz{Time: m.ExpiresAt, Valid: true},
@@ -61,8 +61,8 @@ const MaxOpenDeviceTokens = 5
 // takes the place of the user's oldest unused one when they have too many: a page that showed a link
 // and was closed must not keep the user from the next one.
 func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl time.Duration, user uuid.UUID) (ConnectingMint, error) {
-	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
-		if _, err := q.LockUserForDeviceToken(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
+	return r.mintConnecting(ctx, ttl, []uuid.UUID{user}, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
+		if _, err := q.LockUser(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
 			return idpcrypto.NotFound("no such user")
 		} else if err != nil {
 			return err
@@ -85,7 +85,7 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 	})
 }
 
-func (r *RegisterTokens) mintConnecting(ctx context.Context, ttl time.Duration, insert func(q *store.Queries, m ConnectingMint, hash, keyID string) error) (ConnectingMint, error) {
+func (r *RegisterTokens) mintConnecting(ctx context.Context, ttl time.Duration, users []uuid.UUID, insert func(q *store.Queries, m ConnectingMint, hash, keyID string) error) (ConnectingMint, error) {
 	if ttl < MinRegisterTokenTTL || ttl > MaxRegisterTokenTTL {
 		return ConnectingMint{}, idpcrypto.InvalidRequest("ttl must be between 1m and 168h (7 days)")
 	}
@@ -103,7 +103,7 @@ func (r *RegisterTokens) mintConnecting(ctx context.Context, ttl time.Duration, 
 	m := ConnectingMint{RegisterTokenMint: RegisterTokenMint{ID: newUUID(), CreatedAt: now, ExpiresAt: now.Add(ttl).Truncate(time.Second)}}
 	m.Key = signer.Issue(id, m.ExpiresAt)
 	m.Token = ConnectingTokenPrefix + m.Key + "~" + secret
-	err = r.insert(ctx, m.ID, func(q *store.Queries) error {
+	err = r.insert(ctx, m.ID, users, func(q *store.Queries) error {
 		return insert(q, m, idpcrypto.HashSecret(m.Token), downloadkey.IDText(id))
 	})
 	if err != nil {
