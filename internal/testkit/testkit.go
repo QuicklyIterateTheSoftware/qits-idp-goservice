@@ -171,7 +171,6 @@ func Start(t testing.TB, opts Options) *Env {
 		RegisterTokenMinters:     idSet(opts.RegisterTokenMinters, "dev-qits-bootstrap"),
 		ServiceClientCollectors:  idSet(opts.ServiceClientCollectors, "dev-qits-orchestrator-goservice"),
 		Environment:              "dev",
-		OnboardingApplication:    "qits-onboarding",
 		Domain:                   dom,
 		Issuer:                   "https://idp.qits." + dom,
 		EndpointBase:             endpointBase,

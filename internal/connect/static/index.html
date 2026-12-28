@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect a device to qits</title>
 <!--
-  The page that connects a device (qits-5479), copied from qits-onboarding and cut to one flow. It is
-  served at https://<public host>/connect/ and at https://idp.qits.<domain>/idp/join/, so every address
-  in it is relative. Everything it needs is inline, and it sends one request: its own redeem. The public
+  The page that connects a device (qits-5479). It is served at https://<public host>/connect/ and at https://idp.qits.<domain>/idp/join/, so every address in it is relative. Everything it needs is inline, and it sends one request: its own redeem. The public
   ingress sandboxes it, so that request comes from the origin "null".
 
   THE PRIVATE KEY NEVER LEAVES THIS PAGE. It is made here with WebCrypto, kept in one variable, written

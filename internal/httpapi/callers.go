@@ -145,9 +145,6 @@ type callerResult struct {
 	session     *domain.LiveSession
 	opaqueToken *domain.CommissionedTokenRecord
 	jwtClaims   jwt.MapClaims
-	// onboardingClientID is qits-onboarding's service client, when that is
-	// the caller (requireRegisterTokenCaller only).
-	onboardingClientID string
 	// collectorID is the service client that collects (collector only).
 	collectorID string
 	// adminAgent is the admin agent (qits:admin-agent), as the register tokens record it.
@@ -354,18 +351,10 @@ func agentActor(subject string, claims map[string]string) string {
 }
 
 // requireRegisterTokenCaller admits who may mint a register token and read one
-// by id: a person with qits:admin, an admin agent, a service client of RegisterTokenMinters,
-// and qits-onboarding's own (qits-4230), which its callerResult carries in
-// onboardingClientID. No other service client: with a token of its own it could
+// by id: a person with qits:admin, an admin agent, and by Basic a service client of
+// RegisterTokenMinters. No other service client: with a token of its own it could
 // make itself an admin.
 func (h *Handler) requireRegisterTokenCaller(ctx context.Context, r *http.Request) callerResult {
-	clientID, ok, err := h.onboardingClient(ctx, r)
-	if err != nil {
-		return callerResult{err: err}
-	}
-	if ok {
-		return callerResult{onboardingClientID: clientID}
-	}
 	res := h.requireAdmin(ctx, r, false)
 	if res.err == nil && res.client != nil && !h.Cfg.RegisterTokenMinters[res.client.ClientID] {
 		h.warnRefused(ctx, r, res.client.ClientID, "")
@@ -437,52 +426,6 @@ func (h *Handler) isAdminAgent(ctx context.Context, tok string) (bool, error) {
 	}
 	_, exchanged := claims["act"]
 	return !exchanged && containsStr(claimStringSlice(claims["groups"]), idpcrypto.RoleAdminAgent), nil
-}
-
-// onboardingClient reports whether r carries a client_credentials JWT this idp
-// issued to qits-onboarding's own service client, and answers its client id.
-// It recognises the client the way every service client is named and issued
-// (domain.TokenService.ForClient): sub is the client id
-// <environment>-<application>, groups carries clients/<client id>, and the
-// client is a live static service client. A token with an act claim (an
-// exchanged one) or a context_kind (a commissioned client or token) is never
-// it, nor is any other client's. With an error it is not known.
-func (h *Handler) onboardingClient(ctx context.Context, r *http.Request) (string, bool, error) {
-	if h.Cfg.OnboardingApplication == "" {
-		return "", false, nil
-	}
-	tok, ok := parseBearerHeader(strings.TrimSpace(r.Header.Get("Authorization")))
-	if !ok || strings.HasPrefix(tok, idpcrypto.TokenValuePrefix) {
-		return "", false, nil
-	}
-	claims, _, err := h.Keys.VerifyJWT(ctx, tok)
-	if errors.Is(err, domain.ErrKeysUnread) {
-		return "", false, err
-	}
-	if err != nil {
-		return "", false, nil
-	}
-	if _, has := claims["act"]; has {
-		return "", false, nil
-	}
-	if _, has := claims["context_kind"]; has {
-		return "", false, nil
-	}
-	want := h.Cfg.OnboardingClientID()
-	if sub, _ := claims["sub"].(string); sub != want {
-		return "", false, nil
-	}
-	if !containsStr(claimStringSlice(claims["groups"]), idpcrypto.SelfRolePrefix+want) {
-		return "", false, nil
-	}
-	if h.ServiceClients == nil {
-		return "", false, nil
-	}
-	exists, err := h.ServiceClients.Exists(ctx, want)
-	if err != nil || !exists {
-		return "", false, err
-	}
-	return want, true, nil
 }
 
 // requireServiceClientReader implements IdpServiceClientsController.requireReader.

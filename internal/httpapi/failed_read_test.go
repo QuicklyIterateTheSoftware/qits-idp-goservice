@@ -161,21 +161,17 @@ func TestAFailedReadIsNotAnUnknownToken(t *testing.T) {
 func TestAFailedReadIsNoRefusalAtTheOtherGates(t *testing.T) {
 	e, log := failedReadStart(t)
 	system := []string{idpcrypto.RoleSystem}
-	onboarding := e.Cfg.OnboardingClientID()
 	collectorToken := e.signed("svc-cold", system, nil)
-	onboardingToken := e.signed(onboarding, []string{idpcrypto.SelfRolePrefix + onboarding}, nil)
 	dynID, _ := e.mustCommissionClient("workspace", "w")
 	e.DynamicClients.ClearCache()
 	const claims = `{"claims":[{"clientId":"svc-claimed"}]}`
 
 	// With a database, a client that does not exist is refused.
 	admExpect(t, "collector", e.do(http.MethodPost, "/idp/api/gc/service-clients", claims, admBearer(collectorToken)), http.StatusForbidden, "access_denied")
-	admExpect(t, "onboarding", e.do(http.MethodPost, "/idp/api/register-tokens", "", admBearer(onboardingToken)), http.StatusForbidden, "access_denied")
 	log.take()
 
 	e.Pool.Close()
 	failedReadExpect(t, log, "collector", e.do(http.MethodPost, "/idp/api/gc/service-clients", claims, admBearer(collectorToken)), collectorToken)
-	failedReadExpect(t, log, "onboarding", e.do(http.MethodPost, "/idp/api/register-tokens", "", admBearer(onboardingToken)), onboardingToken)
 	failedReadExpect(t, log, "decommission", e.do(http.MethodDelete, "/idp/api/clients/"+dynID, "", admAuth(e.sysBasic())))
 
 	// A JWT whose signing key is not held: whether there is such a key is not known.

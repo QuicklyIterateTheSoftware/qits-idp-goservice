@@ -1,7 +1,6 @@
 // Package downloadkeys holds the Ed25519 key that signs the download keys of
 // the idp's register tokens (qits-5479): the key a request to the public host
-// carries, which the public ingress checks before the idp is asked. It is
-// qits-onboarding's package of the same name with the idp's table.
+// carries, which the public ingress checks before the idp is asked.
 //
 // The private key never goes into a log line or an answer: Key prints as a
 // placeholder and holds it unexported.

@@ -12,7 +12,7 @@
  * DENSO WAVE INCORPORATED
  *   http://www.denso-wave.com/qrcode/faqpatent-e.html
  *
- * Vendored for qits-onboarding's redeem page from the copy qrcode-terminal 0.12.0 carries
+ * Vendored for the connect page from the copy qrcode-terminal 0.12.0 carries
  * (vendor/QRCode, "Modified to work in node for this project (and some refactoring)"): its ten
  * modules joined into this one script, their require() and module.exports taken out, tabs made
  * spaces and nothing else changed. It exposes QRCode and QRErrorCorrectLevel on window.

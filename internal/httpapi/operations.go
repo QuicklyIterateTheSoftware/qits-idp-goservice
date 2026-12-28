@@ -193,8 +193,6 @@ func (h *Handler) RevokeWorkstation(ctx context.Context, call apigen.RevokeWorks
 // registerTokenActor is who mints or revokes, as the register token records it.
 func registerTokenActor(caller callerResult) string {
 	switch {
-	case caller.onboardingClientID != "":
-		return caller.onboardingClientID
 	case caller.client != nil:
 		return caller.client.ClientID
 	case caller.account != nil:
@@ -212,7 +210,7 @@ func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegiste
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
-	// The bootstrap, qits-onboarding and older CLIs send no body.
+	// The bootstrap and older CLIs send no body.
 	if req == nil {
 		req = &apigen.MintRequest{}
 	}
