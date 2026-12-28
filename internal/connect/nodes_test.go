@@ -33,10 +33,24 @@ func (m *memory) SetHaveDevices(context.Context) error {
 	return m.err
 }
 
+// oldEntry is the one entry of qits-network-access, by default none.
+type oldEntry struct {
+	joined time.Time
+	err    error
+}
+
+func (e *oldEntry) JoinedAt(context.Context, string, string) (time.Time, error) {
+	return e.joined, e.err
+}
+
 func nodesAt(t *testing.T, m *memory, h http.HandlerFunc) *connect.Nodes {
+	return nodesBeside(t, &oldEntry{}, m, h)
+}
+
+func nodesBeside(t *testing.T, old connect.OldEntries, m *memory, h http.HandlerFunc) *connect.Nodes {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return connect.NewNodes(srv.URL+"/nodes", bearer("self"), m, quiet())
+	return connect.NewNodes(srv.URL+"/nodes", bearer("self"), m, old, quiet())
 }
 
 func TestADeviceIsRegisteredAtTheNodes(t *testing.T) {
@@ -100,7 +114,8 @@ func TestADeviceIsRemovedAtTheNodes(t *testing.T) {
 	owner, since := uuid.New(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var calls []string
 	created, status := `"2026-12-01T00:00:01Z"`, http.StatusOK
-	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
+	old := &oldEntry{}
+	n := nodesBeside(t, old, &memory{}, func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.RequestURI())
 		if r.Method == http.MethodGet {
 			_, _ = io.WriteString(w, `{"devices":[{"id":"d1","publicKey":"other","createdAt":"2026-12-02T00:00:00Z"},{"id":"d2","publicKey":"K","createdAt":`+created+`}]}`)
@@ -115,6 +130,20 @@ func TestADeviceIsRemovedAtTheNodes(t *testing.T) {
 	if got := strings.Join(calls, "|"); got != "GET /nodes/api/devices?owner="+owner.String()+"|DELETE /nodes/api/devices/d2" {
 		t.Error(got)
 	}
+	// A phone that moved was made at the nodes when it moved: its old entry says how old it is.
+	calls, old.joined = nil, since.Add(-time.Second)
+	if err := n.Disconnect(t.Context(), owner, "K", since); err != nil || len(calls) != 1 {
+		t.Errorf("a phone from before the token that moved since is removed: %v %v", calls, err)
+	}
+	calls, old.joined = nil, since
+	if err := n.Disconnect(t.Context(), owner, "K", since); err != nil || len(calls) != 2 {
+		t.Errorf("a phone of the token that moved since stays: %v %v", calls, err)
+	}
+	calls, old.err = nil, errors.New("away")
+	if n.Disconnect(t.Context(), owner, "K", since) == nil || len(calls) != 1 {
+		t.Errorf("a phone whose age nobody knows is settled: %v", calls)
+	}
+	old.err = nil
 	if status = 500; n.Disconnect(t.Context(), owner, "K", since) == nil {
 		t.Error("a failed removal is a success")
 	}
@@ -188,5 +217,26 @@ func TestBothNetworks(t *testing.T) {
 	}
 	if !old.Devices()[0].Gone || !nodes.Devices()[0].Gone {
 		t.Error("the device is still there")
+	}
+}
+
+// What shows that the nodes know devices, and what every proxy, sign-in or older service says as well.
+func TestWhatCountsAsAnAnswerForDevices(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		body   string
+		counts bool
+	}{
+		{200, `{"node":null}`, true}, {404, `{"code":"unknown-device"}`, true},
+		{404, `{"code":"not-found"}`, false}, {400, `{"code":"invalid-request"}`, false}, {403, `{"code":"people-only"}`, false},
+		{409, `{"code":"name-taken"}`, false}, {404, "404 page not found\n", false}, {200, "<html>", false}, {502, `{"code":"unknown-device"}`, false},
+	} {
+		m := &memory{}
+		if got := nodesAt(t, m, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(c.status)
+			_, _ = io.WriteString(w, c.body)
+		}).Look(t.Context()); got != c.counts || m.have != c.counts {
+			t.Errorf("%d %s counts: %v", c.status, c.body, got)
+		}
 	}
 }

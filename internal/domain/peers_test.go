@@ -65,7 +65,7 @@ func TestPeerRevokedRevokesTheBoundFamilyOnly(t *testing.T) {
 	other := signIn(t, env, android, "phone-b", config.AndroidRedirectURI, &otherPeer)
 	cli := signIn(t, env, env.Cfg.CLIClient, "laptop", "http://127.0.0.1:9999/cb", nil)
 
-	listener := domain.PeerRevokedListener(env.Workstations.RevokeByPeer, nil)
+	listener := domain.PeerRevokedListener(env.Workstations.PeerEnded, nil)
 	if listener.ConsumerID != domain.PeerRevokedListenerID || len(listener.Names) != 1 || listener.Names[0] != "PeerRevoked" {
 		t.Fatalf("listener = %+v", listener)
 	}

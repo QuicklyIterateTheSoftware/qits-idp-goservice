@@ -25,10 +25,60 @@ func (m *NodesMemory) SetHaveDevices(ctx context.Context) error {
 // ActiveAtNodes says whose active device has the id at the nodes, "" for none. An error is no answer.
 type ActiveAtNodes func(ctx context.Context, id uuid.UUID) (owner string, err error)
 
-// RevokeByRevokedPeer is RevokeByPeer for a peer that ended at qits-network-access, which the phone may have left
-// before (qits-5348): it registers at the nodes with the same id, and stays signed in there. Only its own person's
-// device counts, since anybody can register an id. While the nodes give no answer nothing is revoked.
-func (w *WorkstationCredentials) RevokeByRevokedPeer(ctx context.Context, peerID uuid.UUID, active ActiveAtNodes) (revoked, kept []RevokedFamily, err error) {
+// PeerEnded is what the end of a peer at qits-network-access means here. One that was removed is signed out at once,
+// whatever the nodes say. What is left for them is recorded first, so that a crash in between loses nothing.
+func (w *WorkstationCredentials) PeerEnded(ctx context.Context, peer EndedPeer) ([]RevokedFamily, error) {
+	if !peer.Node {
+		if err := store.New(w.pool).RecordEndedPeer(ctx, store.RecordEndedPeerParams{PeerID: toPGUUID(peer.ID), PublicKey: peer.PublicKey, Moved: peer.Moved}); err != nil {
+			return nil, err
+		}
+	}
+	if peer.Moved {
+		return nil, nil
+	}
+	return w.RevokeByPeer(ctx, peer.ID)
+}
+
+// OwedPeer is an EndedPeer whose work at the nodes is not done, Overdue after an hour.
+type OwedPeer struct {
+	EndedPeer
+	Overdue bool
+}
+
+// OwedPeers are those of PeerEnded that are not settled, the oldest first.
+func (w *WorkstationCredentials) OwedPeers(ctx context.Context) ([]OwedPeer, error) {
+	rows, err := store.New(w.pool).ListEndedPeers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owed := make([]OwedPeer, 0, len(rows))
+	for _, r := range rows {
+		owed = append(owed, OwedPeer{EndedPeer{ID: fromPGUUID(r.PeerID), PublicKey: r.PublicKey, Moved: r.Moved}, r.Overdue})
+	}
+	return owed, nil
+}
+
+// SettlePeer forgets peer, unless it was recorded as removed since it was read as moved.
+func (w *WorkstationCredentials) SettlePeer(ctx context.Context, peer EndedPeer) error {
+	return store.New(w.pool).SettleEndedPeer(ctx, store.SettleEndedPeerParams{PeerID: toPGUUID(peer.ID), Moved: peer.Moved})
+}
+
+// UsersOfPeer are all who ever signed in on the device, also those who are signed out.
+func (w *WorkstationCredentials) UsersOfPeer(ctx context.Context, peerID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := store.New(w.pool).ListUsersOfPeer(ctx, toPGUUID(peerID))
+	if err != nil {
+		return nil, err
+	}
+	users := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		users = append(users, fromPGUUID(r))
+	}
+	return users, nil
+}
+
+// RevokeUnlessAtNodes is RevokeByPeer for a peer that moved to the nodes with its id: it stays signed in there. Only
+// its own person's device counts, since anybody can register an id. While the nodes give no answer nothing is revoked.
+func (w *WorkstationCredentials) RevokeUnlessAtNodes(ctx context.Context, peerID uuid.UUID, active ActiveAtNodes) (revoked, kept []RevokedFamily, err error) {
 	families, err := w.familiesOf(ctx, peerID)
 	if err != nil || len(families) == 0 { // of a peer that nobody signed in with, the nodes need not be asked
 		return nil, nil, err

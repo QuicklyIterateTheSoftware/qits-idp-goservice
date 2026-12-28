@@ -175,3 +175,18 @@ SELECT EXISTS (SELECT 1 FROM idp_nodes_have_devices);
 
 -- name: SetNodesHaveDevices :exec
 INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFLICT DO NOTHING;
+
+-- name: RecordEndedPeer :exec
+INSERT INTO idp_ended_peer (peer_id, public_key, moved, recorded_at) VALUES ($1, $2, $3, clock_timestamp())
+ON CONFLICT (peer_id) DO UPDATE SET moved = idp_ended_peer.moved AND excluded.moved;
+
+-- name: ListEndedPeers :many
+SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue
+FROM idp_ended_peer
+ORDER BY recorded_at;
+
+-- name: SettleEndedPeer :exec
+DELETE FROM idp_ended_peer WHERE peer_id = $1 AND moved = $2;
+
+-- name: ListUsersOfPeer :many
+SELECT DISTINCT user_id FROM idp_workstation_refresh_token WHERE peer_id = $1;

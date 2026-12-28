@@ -497,7 +497,7 @@ func ruleMetric(t *testing.T) string {
 		t.Fatal(err)
 	}
 	var file struct{ Rules []struct{ Metric string } }
-	if err := yaml.Unmarshal(raw, &file); err != nil || len(file.Rules) != 1 {
+	if err := yaml.Unmarshal(raw, &file); err != nil || len(file.Rules) != 2 || file.Rules[1].Metric != connect.MetricUnsettled {
 		t.Fatal(file, err)
 	}
 	return file.Rules[0].Metric

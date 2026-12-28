@@ -61,6 +61,13 @@ type IdpDownloadSigningKey struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type IdpEndedPeer struct {
+	PeerID     pgtype.UUID
+	PublicKey  string
+	Moved      bool
+	RecordedAt pgtype.Timestamptz
+}
+
 type IdpNodesHaveDevice struct {
 	One    bool
 	SeenAt pgtype.Timestamptz

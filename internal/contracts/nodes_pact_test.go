@@ -31,10 +31,11 @@ func nodesGoldenMasters(t *testing.T) *contracts.GoldenMasters {
 // nodesPact is what the idp asks of the service of the nodes (connect.Nodes).
 func nodesPact(t *testing.T) contracts.ConsumerPact {
 	client := func(base string) *connect.Nodes {
-		return connect.NewNodes(base+"/nodes", pactBearer("a-contract-test-bearer"), seenNodes{}, slog.New(slog.DiscardHandler))
+		return connect.NewNodes(base+"/nodes", pactBearer("a-contract-test-bearer"), seenNodes{}, nil, slog.New(slog.DiscardHandler))
 	}
 	const registered, open = "a device of a person, asked by a service", "an entrance for devices, asked by a service"
 	sweep := contracts.OnSchedule("the clean-up of devices whose register token ended, every 30 s")
+	followed := contracts.OnSchedule("following devices that ended in qits-network-access to the nodes, every 30 s and at each end")
 	redeem := contracts.OnOperation("connectDevice")
 	add := func(ctx context.Context, base string, op contracts.Operation) error {
 		// The connection is a call of its own, which has a row of its own: here it is not answered.
@@ -58,7 +59,7 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 			},
 		},
 		contracts.GoldenRow{
-			Trigger: contracts.OnEvent(domain.PeerRevokedName), State: registered, OperationID: "getDevice", Client: nodesClient, Consumes: []string{"id", "owner", "removedAt"},
+			Trigger: followed, State: registered, OperationID: "getDevice", Client: nodesClient, Consumes: []string{"id", "owner", "publicKey", "removedAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				owner, err := client(base).Active(ctx, uuid.MustParse(op.Params["device"]))
 				if err == nil && owner != op.Params["owner"] {

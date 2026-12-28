@@ -24,12 +24,18 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 
 `qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
-**While phones move to the nodes (qits-5348)** a phone registers at the service of the nodes with the same id, and its old entry is revoked later.
+**While phones move to the nodes (qits-5348)** a phone registers at the service of the nodes with the same id and key, by itself, and its old entry ends 14 days later. The reason in `PeerRevoked` says which end it is:
 
-- A `PeerRevoked` ends no sign-in while the nodes have an active device with that id that belongs to the same person. Somebody else's device with the id counts for nothing.
-- `DeviceRemoved` of the nodes (durable listener `qits-idp-goservice.DeviceRemoved`) ends the owner's sign-ins on that device, whatever the old network says. It does not touch the old network: to remove a lost phone that is in both, remove it in both.
-- **When the nodes give no answer**, no sign-in is ended on a guess. The event stays owed and is offered again by every catch-up until they answer, so a lost phone can stay signed in that long; later ones can wait behind it, and the listener logs the reason. `DELETE /idp/api/devices/{familyId}` ends a sign-in at once, without the nodes.
-- A platform can have no nodes, or ones from before the devices. Until the nodes have answered for devices once, a missing answer means that they have none, and everything is as before. The idp asks every 5 minutes until then and remembers it for good (`idp_nodes_have_devices`).
+| `reason` | What it means | The sign-in | The device at the nodes |
+| --- | --- | --- | --- |
+| `MOVED`, which only the clean-up after a move sets | the phone is at the nodes | stays, if the nodes have an active device with that id that belongs to the same person; else it ends | stays |
+| anything else, or none | somebody removed the phone, and may not know that it moved | ends at once, whatever the nodes say | is removed: the one with that id, if its key is the same or it belongs to somebody who signed in on that phone |
+
+- The listener asks nobody. What is left to do at the nodes goes into `idp_ended_peer`, and `connect.Follower` does it, at once and then every 30 s until it worked. So nodes that are away hold up no other event and no other phone.
+- **While the nodes give no answer**, a removed phone is signed out but can still be connected there, and a moved one stays signed in. The log has a warning for each every 30 s, and after an hour an error, the gauge `qits.idp.nodes.unsettled.overdue` and the rule `ended-device-unsettled`.
+- `DeviceRemoved` of the nodes (durable listener `qits-idp-goservice.DeviceRemoved`) ends the owner's sign-ins on that device, whatever the old network says. It does not touch the old entry: to get a lost phone off both, remove the old entry, or both.
+- A platform can have no nodes, or ones from before the devices. Until they have answered for devices once, every failure means that they have none: no answer, any refusal, a page of a proxy. Only a 2xx that can be read or the refusal `unknown-device` counts as such an answer. The idp asks every 5 minutes until then and remembers it for good (`idp_nodes_have_devices`).
+- A removal for an ended register token takes the age of a moved device from its old entry, for the nodes know only when it moved.
 
 ## When the database cannot be read
 

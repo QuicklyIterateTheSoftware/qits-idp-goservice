@@ -308,6 +308,68 @@ func (q *Queries) JoinedDevice(ctx context.Context, tokenHash string) (JoinedDev
 	return i, err
 }
 
+const listEndedPeers = `-- name: ListEndedPeers :many
+SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue
+FROM idp_ended_peer
+ORDER BY recorded_at
+`
+
+type ListEndedPeersRow struct {
+	PeerID    pgtype.UUID
+	PublicKey string
+	Moved     bool
+	Overdue   bool
+}
+
+func (q *Queries) ListEndedPeers(ctx context.Context) ([]ListEndedPeersRow, error) {
+	rows, err := q.db.Query(ctx, listEndedPeers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEndedPeersRow
+	for rows.Next() {
+		var i ListEndedPeersRow
+		if err := rows.Scan(
+			&i.PeerID,
+			&i.PublicKey,
+			&i.Moved,
+			&i.Overdue,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsersOfPeer = `-- name: ListUsersOfPeer :many
+SELECT DISTINCT user_id FROM idp_workstation_refresh_token WHERE peer_id = $1
+`
+
+func (q *Queries) ListUsersOfPeer(ctx context.Context, peerID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUsersOfPeer, peerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockUserForDeviceToken = `-- name: LockUserForDeviceToken :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE
 `
@@ -415,6 +477,22 @@ func (q *Queries) NodesHaveDevices(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const recordEndedPeer = `-- name: RecordEndedPeer :exec
+INSERT INTO idp_ended_peer (peer_id, public_key, moved, recorded_at) VALUES ($1, $2, $3, clock_timestamp())
+ON CONFLICT (peer_id) DO UPDATE SET moved = idp_ended_peer.moved AND excluded.moved
+`
+
+type RecordEndedPeerParams struct {
+	PeerID    pgtype.UUID
+	PublicKey string
+	Moved     bool
+}
+
+func (q *Queries) RecordEndedPeer(ctx context.Context, arg RecordEndedPeerParams) error {
+	_, err := q.db.Exec(ctx, recordEndedPeer, arg.PeerID, arg.PublicKey, arg.Moved)
+	return err
+}
+
 const replaceOldestDeviceToken = `-- name: ReplaceOldestDeviceToken :exec
 UPDATE idp_register_token
 SET revoked_at = clock_timestamp(), revoked_by = $1
@@ -464,6 +542,20 @@ INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFL
 
 func (q *Queries) SetNodesHaveDevices(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setNodesHaveDevices)
+	return err
+}
+
+const settleEndedPeer = `-- name: SettleEndedPeer :exec
+DELETE FROM idp_ended_peer WHERE peer_id = $1 AND moved = $2
+`
+
+type SettleEndedPeerParams struct {
+	PeerID pgtype.UUID
+	Moved  bool
+}
+
+func (q *Queries) SettleEndedPeer(ctx context.Context, arg SettleEndedPeerParams) error {
+	_, err := q.db.Exec(ctx, settleEndedPeer, arg.PeerID, arg.Moved)
 	return err
 }
 

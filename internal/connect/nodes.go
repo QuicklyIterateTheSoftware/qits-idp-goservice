@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,12 @@ type NodesMemory interface {
 	SetHaveDevices(ctx context.Context) error
 }
 
+// OldEntries says when the device with an id and a key joined qits-network-access, zero if it never did
+// (NetworkAccess).
+type OldEntries interface {
+	JoinedAt(ctx context.Context, id, publicKey string) (time.Time, error)
+}
+
 // Nodes is the Network of the service of the nodes, called as the idp itself (qits-5348).
 //
 // A platform can be without that service, or have one that knows no devices yet. Then it has none, and nothing here
@@ -38,18 +45,19 @@ type Nodes struct {
 	base   string
 	http   *http.Client
 	memory NodesMemory
+	old    OldEntries
 	log    *slog.Logger
 	seen   atomic.Bool // what memory says, once that is yes
 }
 
 // NewNodes is a client of base, https://nodes.<domain>/nodes.
-func NewNodes(base string, tokens httpx.TokenSource, memory NodesMemory, log *slog.Logger) *Nodes {
+func NewNodes(base string, tokens httpx.TokenSource, memory NodesMemory, old OldEntries, log *slog.Logger) *Nodes {
 	base = strings.TrimRight(base, "/")
 	t := &httpx.Transport{Tokens: tokens}
 	if u, err := url.Parse(base); err == nil && u.Scheme != "" && u.Host != "" {
 		t.AllowedHosts = []string{u.Scheme + "://" + u.Host}
 	}
-	return &Nodes{base: base, http: &http.Client{Transport: t, Timeout: nodesTimeout}, memory: memory, log: log}
+	return &Nodes{base: base, http: &http.Client{Transport: t, Timeout: nodesTimeout}, memory: memory, old: old, log: log}
 }
 
 // nodesTimeout is short: a clean-up asks both networks, and a listener waits meanwhile.
@@ -138,6 +146,15 @@ func (n *Nodes) Disconnect(ctx context.Context, owner uuid.UUID, publicKey strin
 		if d.CreatedAt.Before(since) {
 			continue
 		}
+		if !since.IsZero() { // a phone that moved is as old as its old entry, not as its move
+			joined, err := n.old.JoinedAt(ctx, d.ID, d.PublicKey)
+			if err != nil {
+				return err
+			}
+			if !joined.IsZero() && joined.Before(since) {
+				continue
+			}
+		}
 		if err := n.Remove(ctx, d.ID); err != nil {
 			return err
 		}
@@ -162,19 +179,41 @@ func (n *Nodes) Remove(ctx context.Context, id string) error {
 
 // Active is domain.ActiveAtNodes.
 func (n *Nodes) Active(ctx context.Context, id uuid.UUID) (owner string, err error) {
+	d, err := n.active(ctx, id)
+	if err != nil || d == nil {
+		return "", err
+	}
+	return d.Owner, nil
+}
+
+// active is the device with the id, nil when there is none or it was removed.
+func (n *Nodes) active(ctx context.Context, id uuid.UUID) (*NodeDevice, error) {
 	var d NodeDevice
 	code, err := n.call(ctx, http.MethodGet, "/api/devices/"+id.String(), nil, &d)
 	switch {
-	case code == "unknown-device", errors.Is(err, errNoDevices):
-		return "", nil
+	case code == unknownDevice, errors.Is(err, errNoDevices):
+		return nil, nil
 	case err != nil:
-		return "", err
+		return nil, err
 	case d.ID != id.String() || d.Owner == "":
-		return "", fmt.Errorf("the nodes' answer is not the device %s", id)
+		return nil, fmt.Errorf("the nodes' answer is not the device %s", id)
 	case d.RemovedAt != nil:
-		return "", nil
+		return nil, nil
 	}
-	return d.Owner, nil
+	return &d, nil
+}
+
+// RemoveMoved removes what the device with the id and key became at the nodes. Anybody can register the id there: a
+// device with another key goes only if it belongs to one of users.
+func (n *Nodes) RemoveMoved(ctx context.Context, id uuid.UUID, publicKey string, users []uuid.UUID) (removed bool, _ error) {
+	d, err := n.active(ctx, id)
+	if err != nil || d == nil {
+		return false, err
+	}
+	if d.PublicKey != publicKey && !slices.ContainsFunc(users, func(u uuid.UUID) bool { return u.String() == d.Owner }) {
+		return false, nil
+	}
+	return true, n.Remove(ctx, d.ID)
 }
 
 // watchEvery is how often a platform is asked whether its nodes know devices, until they do.
@@ -231,7 +270,7 @@ func (n *Nodes) answered(ctx context.Context) error {
 		return err
 	}
 	n.seen.Store(true)
-	n.log.Info("the nodes know devices; from now on no app session ends without their answer")
+	n.log.Info("the nodes know devices; from now on their silence is no answer")
 	return nil
 }
 
@@ -250,7 +289,11 @@ func (n *Nodes) silent(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", errNoDevices, err)
 }
 
-// call reads a 2xx answer into out. A refusal is an error with its code.
+// unknownDevice is the one refusal that only nodes with devices give.
+const unknownDevice = "unknown-device"
+
+// call reads a 2xx answer into out. A refusal is an error with its code. Only a 2xx that can be read, or
+// unknownDevice, shows that the nodes know devices: a proxy, a sign-in or an older service refuses too.
 func (n *Nodes) call(ctx context.Context, method, path string, body []byte, out any) (code string, err error) {
 	status, raw, err := n.send(ctx, method, path, body)
 	if err != nil {
@@ -258,7 +301,7 @@ func (n *Nodes) call(ctx context.Context, method, path string, body []byte, out 
 	}
 	if status == http.StatusOK || status == http.StatusCreated {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return "", fmt.Errorf("the nodes' answer to %s %s could not be read: %w", method, path, err)
+			return "", n.silent(ctx, fmt.Errorf("the nodes' answer to %s %s could not be read: %w", method, path, err))
 		}
 		return "", n.answered(ctx)
 	}
@@ -268,15 +311,13 @@ func (n *Nodes) call(ctx context.Context, method, path string, body []byte, out 
 	}
 	_ = json.Unmarshal(raw, &refusal)
 	err = fmt.Errorf("the nodes answered %d %q to %s %s: %s", status, refusal.Code, method, path, refusal.Message)
-	if status == http.StatusNotFound && refusal.Code == "" { // a service from before the devices has no such path
-		return "", n.silent(ctx, err)
-	}
-	if refusal.Code != "" && status < http.StatusInternalServerError {
+	if status == http.StatusNotFound && refusal.Code == unknownDevice {
 		if unwritten := n.answered(ctx); unwritten != nil {
 			return "", unwritten
 		}
+		return refusal.Code, err
 	}
-	return refusal.Code, err
+	return refusal.Code, n.silent(ctx, err)
 }
 
 func (n *Nodes) send(ctx context.Context, method, path string, body []byte) (int, []byte, error) {

@@ -92,6 +92,17 @@ func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 			},
 		},
 		contracts.GoldenRow{
+			Trigger: sweep, State: "a device peer behind an announced private edge", OperationID: "getPeer", Client: networkAccessClient,
+			Consumes: []string{"id", "publicKey", "createdAt"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				joined, err := client(base).JoinedAt(ctx, op.Params["peerId"], "AAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=")
+				if err == nil && joined.IsZero() {
+					err = errors.New("no age read")
+				}
+				return err
+			},
+		},
+		contracts.GoldenRow{
 			Trigger: sweep, State: enrolled, OperationID: "revokePeer", Client: networkAccessClient,
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				return client(base).Revoke(ctx, op.Params["peerId"])
