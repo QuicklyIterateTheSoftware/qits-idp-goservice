@@ -23,8 +23,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/apigen"
 )
 
-// Network connects devices. Today qits-network-access is behind it, later the
-// service of the nodes (qits-5348).
+// Network connects devices. Behind it are qits-network-access and, since qits-5348, the service of the nodes.
 type Network interface {
 	// Connect connects d. The same owner and key again get the same connection.
 	Connect(ctx context.Context, d Device) (apigen.Connection, error)
@@ -46,4 +45,33 @@ var (
 	ErrNameTaken = errors.New("the owner has a device of that name")
 	ErrRevoked   = errors.New("the device was removed")
 	ErrRefused   = errors.New("the network does not take the device")
+	ErrTooMany   = errors.New("the owner has as many devices as one person can have")
 )
+
+// newDevicesAtNodes says where a new device goes. false: to qits-network-access, until the qits app that people have
+// knows the nodes. It is here and no setting of the deployment, so that a change is reviewed and released.
+const newDevicesAtNodes = false
+
+// Networks are both networks as one, while devices move from the old one to the nodes.
+type Networks struct {
+	Old, Nodes Network
+	// NewAtNodes is newDevicesAtNodes but in tests.
+	NewAtNodes bool
+}
+
+// Both are the two networks as the platform uses them.
+func Both(old, nodes Network) *Networks {
+	return &Networks{Old: old, Nodes: nodes, NewAtNodes: newDevicesAtNodes}
+}
+
+func (n *Networks) Connect(ctx context.Context, d Device) (apigen.Connection, error) {
+	if n.NewAtNodes {
+		return n.Nodes.Connect(ctx, d)
+	}
+	return n.Old.Connect(ctx, d)
+}
+
+// Disconnect asks both, also when one of them fails: a device can be in both.
+func (n *Networks) Disconnect(ctx context.Context, owner uuid.UUID, publicKey string, since time.Time) error {
+	return errors.Join(n.Old.Disconnect(ctx, owner, publicKey, since), n.Nodes.Disconnect(ctx, owner, publicKey, since))
+}

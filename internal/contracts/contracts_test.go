@@ -100,12 +100,15 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			PageSize: eventstream.PactPageSize,
 			Listeners: []contracts.CatchUpListener{
 				{ConsumerID: domain.PeerRevokedListenerID, Names: []string{domain.PeerRevokedName}},
+				{ConsumerID: domain.DeviceRemovedListenerID, Names: []string{domain.DeviceRemovedName}},
 				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
 			},
 		}),
 		certificateEventsPact(t),
 		peerRevokedPact(t),
 		networkAccessPact(t),
+		nodesPact(t),
+		deviceRemovedPact(t),
 	)
 }
 

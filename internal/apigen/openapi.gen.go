@@ -345,8 +345,8 @@ type NextStep struct {
 
 // JoinRefusal is the document's schema.
 type JoinRefusal struct {
-	// bad-request, token-refused, used-by-another-device, name-taken, revoked, too-large or
-	// try-again
+	// bad-request, token-refused, used-by-another-device, name-taken, revoked, too-many-devices,
+	// too-large or try-again
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }

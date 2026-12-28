@@ -41,7 +41,7 @@ func TestAnAccountWithoutRolesHasAnEmptyList(t *testing.T) {
 }
 
 func TestPeerRevokedListenerSurfacesAFailedRevocation(t *testing.T) {
-	failing := func(context.Context, uuid.UUID) ([]domain.RevokedFamily, error) {
+	failing := func(context.Context, domain.EndedPeer) ([]domain.RevokedFamily, error) {
 		return nil, errors.New("store down")
 	}
 	l := domain.PeerRevokedListener(failing, domLog())

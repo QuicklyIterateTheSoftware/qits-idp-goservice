@@ -117,3 +117,31 @@ func TestADeviceIsRevokedAtNetworkAccess(t *testing.T) {
 		t.Error("no address is a success")
 	}
 }
+
+func TestWhenADeviceJoinedNetworkAccess(t *testing.T) {
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	for what, c := range map[string]struct {
+		status int
+		body   string
+		want   time.Time
+		fails  bool
+	}{
+		"an entry that ended":   {200, `{"id":"p1","publicKey":"K","createdAt":"2026-11-01T00:00:00Z","status":"REVOKED"}`, at, false},
+		"never there":           {404, `{"message":"no peer p1"}`, time.Time{}, false},
+		"another key":           {200, `{"id":"p1","publicKey":"other","createdAt":"2026-11-01T00:00:00Z"}`, time.Time{}, false},
+		"no such path":          {404, "404 page not found\n", time.Time{}, true},
+		"away":                  {503, `{"message":"m"}`, time.Time{}, true},
+		"an entry without time": {200, `{"id":"p1","publicKey":"K"}`, time.Time{}, true},
+	} {
+		n := networkAccess(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method+" "+r.URL.Path != "GET /network-access/api/peers/p1" {
+				t.Errorf("%s %s", r.Method, r.URL)
+			}
+			w.WriteHeader(c.status)
+			_, _ = io.WriteString(w, c.body)
+		})
+		if got, err := n.JoinedAt(t.Context(), "p1", "K"); !got.Equal(c.want) || (err != nil) != c.fails {
+			t.Errorf("%s: %v %v", what, got, err)
+		}
+	}
+}

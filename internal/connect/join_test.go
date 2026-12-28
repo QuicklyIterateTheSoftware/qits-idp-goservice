@@ -271,7 +271,7 @@ func TestTheNamesADeviceMayHave(t *testing.T) {
 func TestWhatTheNetworkRefuses(t *testing.T) {
 	b := newBench(t)
 	m, key := b.invitation(), wgKey()
-	for want, err := range map[string]error{"name-taken": connect.ErrNameTaken, "revoked": connect.ErrRevoked, "token-refused": connect.ErrRefused, "try-again": context.DeadlineExceeded} {
+	for want, err := range map[string]error{"name-taken": connect.ErrNameTaken, "revoked": connect.ErrRevoked, "too-many-devices": connect.ErrTooMany, "token-refused": connect.ErrRefused, "try-again": context.DeadlineExceeded} {
 		b.Network.Fail(func(connect.Device) error { return err })
 		b.joins(m.Token, key, want)
 	}

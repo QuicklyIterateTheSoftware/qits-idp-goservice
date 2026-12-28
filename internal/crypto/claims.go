@@ -89,6 +89,11 @@ var GrantableClaimNames = []string{
 // token has it.
 const ServiceProjectClaim = "service_project"
 
+// PeerIDClaim names the phone, by its id in qits-network-access and at the nodes, in an access token of the qits app
+// (qits-5348). The token outlives the removal of the phone by minutes, so the services that take devices refuse any other
+// one with it. A token exchange keeps it: who acts for the phone is held to the same. Nobody can commission it.
+const PeerIDClaim = "peer_id"
+
 // ExchangedClaimNames are the only claims copied during RFC 8693 token exchange.
 var ExchangedClaimNames = []string{
 	"sub",
@@ -103,6 +108,7 @@ var ExchangedClaimNames = []string{
 	"context_kind",
 	"context_id",
 	"credential_type",
+	PeerIDClaim,
 	"git_refs",
 }
 

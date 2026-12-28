@@ -542,12 +542,17 @@ func NewWorkstationCredentials(pool *db.Pool, cfg config.Config, users *Users, t
 // spends the code or refresh token, before anything is written: a failure rolls back and leaves
 // that credential usable. It must take no connection but q's, which the caller holds with a row
 // lock. found is false when the user is gone.
-func (w *WorkstationCredentials) mint(ctx context.Context, q *store.Queries, pc config.PublicClient, userID uuid.UUID) (issued IssuedToken, found bool, err error) {
+func (w *WorkstationCredentials) mint(ctx context.Context, q *store.Queries, pc config.PublicClient, userID uuid.UUID, peer pgtype.UUID) (issued IssuedToken, found bool, err error) {
 	acct, found, err := w.users.byID(ctx, q, userID)
 	if err != nil || !found {
 		return IssuedToken{}, false, err
 	}
-	issued, err = w.tokens.ForPublicClient(pc, acct.UserID, acct.Roles)
+	var peerID *uuid.UUID
+	if peer.Valid {
+		id := fromPGUUID(peer)
+		peerID = &id
+	}
+	issued, err = w.tokens.forPublicClient(pc, acct.UserID, acct.Roles, peerID)
 	return issued, true, err
 }
 
@@ -649,7 +654,7 @@ func (w *WorkstationCredentials) ExchangeCode(ctx context.Context, pc config.Pub
 		return RefreshGrant{}, true, idpcrypto.InvalidGrant("invalid authorization code")
 	}
 
-	issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID))
+	issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID), row.PeerID)
 	if err != nil {
 		return RefreshGrant{}, true, err
 	}
@@ -734,7 +739,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 			return RefreshGrant{}, true, nil
 		}
 
-		issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID))
+		issued, found, err := w.mint(ctx, q, pc, fromPGUUID(row.UserID), row.PeerID)
 		if err != nil {
 			return RefreshGrant{}, true, err
 		}
@@ -867,13 +872,30 @@ type RevokedFamily struct {
 // qits-network-access' PeerRevoked means to the idp: the phone that peer was
 // is no longer trusted, so its session ends. Repeating it is harmless.
 func (w *WorkstationCredentials) RevokeByPeer(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
+	families, err := w.familiesOf(ctx, peerID)
+	if err != nil {
+		return nil, err
+	}
+	return w.revokeAll(ctx, families)
+}
+
+// familiesOf are the live refresh families bound to a device.
+func (w *WorkstationCredentials) familiesOf(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
 	rows, err := store.New(w.pool).ListRefreshFamiliesByPeer(ctx, toPGUUID(peerID))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]RevokedFamily, 0, len(rows))
 	for _, r := range rows {
-		fam := RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)}
+		out = append(out, RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)})
+	}
+	return out, nil
+}
+
+// revokeAll answers those it ended.
+func (w *WorkstationCredentials) revokeAll(ctx context.Context, families []RevokedFamily) ([]RevokedFamily, error) {
+	out := make([]RevokedFamily, 0, len(families))
+	for _, fam := range families {
 		found, err := w.Revoke(ctx, fam.UserID, fam.FamilyID)
 		if err != nil {
 			return out, err

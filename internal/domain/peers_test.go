@@ -65,7 +65,7 @@ func TestPeerRevokedRevokesTheBoundFamilyOnly(t *testing.T) {
 	other := signIn(t, env, android, "phone-b", config.AndroidRedirectURI, &otherPeer)
 	cli := signIn(t, env, env.Cfg.CLIClient, "laptop", "http://127.0.0.1:9999/cb", nil)
 
-	listener := domain.PeerRevokedListener(env.Workstations.RevokeByPeer, nil)
+	listener := domain.PeerRevokedListener(env.Workstations.PeerEnded, nil)
 	if listener.ConsumerID != domain.PeerRevokedListenerID || len(listener.Names) != 1 || listener.Names[0] != "PeerRevoked" {
 		t.Fatalf("listener = %+v", listener)
 	}
@@ -95,5 +95,41 @@ func TestPeerRevokedRevokesTheBoundFamilyOnly(t *testing.T) {
 		if err := listener.Handle(ctx, nil, f); err != nil {
 			t.Fatalf("handle %s: %v", f.Payload, err)
 		}
+	}
+}
+
+// The services that take devices refuse one that is not the phone of the token (qits-5348).
+func TestTheTokenOfThePhoneNamesIt(t *testing.T) {
+	env := domTokEnv(t)
+	phone := uuid.New()
+	android, cli := env.Cfg.AndroidClient, env.Cfg.CLIClient
+	claim := func(raw string) any { t.Helper(); return domClaims(t, env, raw)["peer_id"] }
+
+	first := signIn(t, env, android, "alice", config.AndroidRedirectURI, &phone)
+	next, _, err := env.Workstations.Refresh(t.Context(), android, first)
+	if err != nil || claim(next.Access.AccessToken) != phone.String() {
+		t.Errorf("after a refresh: %v %v", claim(next.Access.AccessToken), err)
+	}
+	alice, _, err := env.Users.ByUsername(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := env.Workstations.Authorize(t.Context(), android, alice.UserID, config.AndroidRedirectURI, challenge(), &phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedIn, _, err := env.Workstations.ExchangeCode(t.Context(), android, code, config.AndroidRedirectURI, verifier)
+	if err != nil || claim(signedIn.Access.AccessToken) != phone.String() {
+		t.Errorf("after the sign-in: %v %v", claim(signedIn.Access.AccessToken), err)
+	}
+	// A service that acts for the phone acts for that phone.
+	exchanged, _, err := env.Tokens.Exchanged(t.Context(), domain.Client{ClientID: "dev-qits-egress"}, signedIn.Access.AccessToken, env.CommissionedTokens)
+	if err != nil || claim(exchanged.AccessToken) != phone.String() {
+		t.Errorf("after an exchange: %v", err)
+	}
+
+	laptop, _, err := env.Workstations.Refresh(t.Context(), cli, signIn(t, env, cli, "bob", "http://127.0.0.1:9999/cb", nil))
+	if err != nil || claim(laptop.Access.AccessToken) != nil {
+		t.Errorf("a computer is no phone: %v %v", claim(laptop.Access.AccessToken), err)
 	}
 }

@@ -140,6 +140,28 @@ func (n *NetworkAccess) Peers(ctx context.Context, owner uuid.UUID) ([]Peer, err
 	return peers, nil
 }
 
+// JoinedAt is OldEntries. An entry that ended counts too.
+func (n *NetworkAccess) JoinedAt(ctx context.Context, id, publicKey string) (time.Time, error) {
+	status, raw, err := n.send(ctx, http.MethodGet, "/api/peers/"+url.PathEscape(id), nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var p struct {
+		Peer
+		Message string `json:"message"` // of its own 404; a proxy's has none
+	}
+	unread := json.Unmarshal(raw, &p)
+	switch {
+	case unread == nil && status == http.StatusNotFound && p.Message != "":
+		return time.Time{}, nil
+	case unread != nil || status != http.StatusOK || p.ID != id || p.CreatedAt.IsZero():
+		return time.Time{}, fmt.Errorf("network-access answered %d and no device when asked for %s", status, id)
+	case p.PublicKey != publicKey: // somebody registered a stranger's id at the nodes
+		return time.Time{}, nil
+	}
+	return p.CreatedAt, nil
+}
+
 // Revoke disconnects a device for good.
 func (n *NetworkAccess) Revoke(ctx context.Context, peerID string) error {
 	status, _, err := n.send(ctx, http.MethodPost, "/api/peers/"+url.PathEscape(peerID)+"/revoke", nil)

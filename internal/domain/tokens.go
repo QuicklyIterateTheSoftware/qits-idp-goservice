@@ -588,6 +588,11 @@ func (t *TokenService) Exchanged(ctx context.Context, actor Client, subjectToken
 
 // ForPublicClient mints a workstation or CLI/SPA/DEV_SPA access token for a person.
 func (t *TokenService) ForPublicClient(pc config.PublicClient, userID uuid.UUID, roles []string) (IssuedToken, error) {
+	return t.forPublicClient(pc, userID, roles, nil)
+}
+
+// forPublicClient names the phone in a token of the qits app; peerID is nil for every other client.
+func (t *TokenService) forPublicClient(pc config.PublicClient, userID uuid.UUID, roles []string, peerID *uuid.UUID) (IssuedToken, error) {
 	now := time.Now().UTC()
 	ttl := int64(pc.AccessTokenTTL.Seconds())
 	claims := jwt.MapClaims{
@@ -614,6 +619,9 @@ func (t *TokenService) ForPublicClient(pc config.PublicClient, userID uuid.UUID,
 		claims["groups"] = filtered
 		claims["credential_type"] = "cli"
 		claims["git_refs"] = []string{idpcrypto.PersonGitRefPattern}
+	}
+	if peerID != nil {
+		claims[idpcrypto.PeerIDClaim] = peerID.String()
 	}
 	signed, err := t.sign(claims)
 	if err != nil {

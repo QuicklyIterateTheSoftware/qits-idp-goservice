@@ -187,6 +187,26 @@
       "operations": []
     },
     {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpEndedPeer",
+      "table": "idp_ended_peer",
+      "marking": "technical",
+      "reason": "What the end of a device in qits-network-access still has to do at the nodes; a row goes when it is done",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpNodesHaveDevice",
+      "table": "idp_nodes_have_devices",
+      "marking": "technical",
+      "reason": "One-row marker that the service of the nodes has answered for devices once",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
       "entity": "qits.wohlben.eu/qits-idp-goservice/internal/store.IdpRegisterToken",
       "table": "idp_register_token",
       "marking": "domain",
