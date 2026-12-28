@@ -120,10 +120,49 @@
           "contentType": "application/json",
           "encoded": false
         },
+        "generators": {
+          "body": {
+            "$.owner": {
+              "expression": "${owner}",
+              "type": "ProviderState"
+            }
+          },
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          }
+        },
         "headers": {
+          "Authorization": [
+            "Bearer contract-qits-system"
+          ],
           "Content-Type": [
             "application/json"
           ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
         },
         "method": "POST",
         "path": "/nodes/api/devices"
@@ -200,12 +239,33 @@
       ],
       "request": {
         "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          },
           "path": {
             "expression": "/nodes/api/devices/${device}/connection",
             "type": "ProviderState"
           }
         },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-qits-system"
+          ]
+        },
         "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
           "path": {
             "combine": "AND",
             "matchers": [
@@ -374,12 +434,33 @@
       ],
       "request": {
         "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          },
           "path": {
             "expression": "/nodes/api/devices/${device}",
             "type": "ProviderState"
           }
         },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-qits-system"
+          ]
+        },
         "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
           "path": {
             "combine": "AND",
             "matchers": [
@@ -484,6 +565,12 @@
       ],
       "request": {
         "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          },
           "query": {
             "owner": {
               "expression": "${owner}",
@@ -491,7 +578,22 @@
             }
           }
         },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-qits-system"
+          ]
+        },
         "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
           "query": {
             "owner": {
               "combine": "AND",
@@ -616,12 +718,33 @@
       ],
       "request": {
         "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          },
           "path": {
             "expression": "/nodes/api/devices/${device}",
             "type": "ProviderState"
           }
         },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-qits-system"
+          ]
+        },
         "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
           "path": {
             "combine": "AND",
             "matchers": [
