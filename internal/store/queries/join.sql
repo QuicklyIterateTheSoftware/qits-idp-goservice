@@ -185,7 +185,7 @@ ON CONFLICT (peer_id) DO UPDATE SET
 
 -- name: ListEndedPeers :many
 SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue,
-    (moved OR recorded_at < clock_timestamp() - interval '20 minutes')::boolean AS last_look
+    (moved OR recorded_at < clock_timestamp() - make_interval(secs => sqlc.arg(look_seconds)::float8))::boolean AS last_look
 FROM idp_ended_peer
 ORDER BY recorded_at;
 

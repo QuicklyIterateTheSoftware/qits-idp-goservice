@@ -562,3 +562,29 @@ func TestANewRemovalDoesNotWaitForOldOnes(t *testing.T) {
 		}
 	}
 }
+
+// The life of an access token is a setting, and a removed phone is looked for longer than that.
+func TestARemovedPhoneIsLookedForAsLongAsItsTokenLives(t *testing.T) {
+	for _, c := range []struct {
+		life, after time.Duration
+		still       bool
+	}{
+		{time.Minute, 19 * time.Minute, true}, {time.Minute, 21 * time.Minute, false},
+		{time.Hour, 64 * time.Minute, true}, {time.Hour, 66 * time.Minute, false},
+	} {
+		t.Run(fmt.Sprint(c.life, c.after), func(t *testing.T) {
+			m := newMoving(t)
+			cfg := m.Cfg
+			cfg.AndroidClient.AccessTokenTTL = c.life
+			m.Workstations = domain.NewWorkstationCredentials(m.Pool, cfg, m.Users, m.Tokens)
+			m.restart(m.url)
+			m.oldEntryEnds("REVOKED")
+			if _, err := m.Pool.Exec(t.Context(), `update idp_ended_peer set recorded_at = recorded_at - make_interval(secs => $1)`, c.after.Seconds()); err != nil {
+				t.Fatal(err)
+			}
+			if m.follow(); (m.owed() == 1) != c.still {
+				t.Errorf("%d entries", m.owed())
+			}
+		})
+	}
+}

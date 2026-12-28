@@ -310,7 +310,7 @@ func (q *Queries) JoinedDevice(ctx context.Context, tokenHash string) (JoinedDev
 
 const listEndedPeers = `-- name: ListEndedPeers :many
 SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue,
-    (moved OR recorded_at < clock_timestamp() - interval '20 minutes')::boolean AS last_look
+    (moved OR recorded_at < clock_timestamp() - make_interval(secs => $1::float8))::boolean AS last_look
 FROM idp_ended_peer
 ORDER BY recorded_at
 `
@@ -323,8 +323,8 @@ type ListEndedPeersRow struct {
 	LastLook  bool
 }
 
-func (q *Queries) ListEndedPeers(ctx context.Context) ([]ListEndedPeersRow, error) {
-	rows, err := q.db.Query(ctx, listEndedPeers)
+func (q *Queries) ListEndedPeers(ctx context.Context, lookSeconds float64) ([]ListEndedPeersRow, error) {
+	rows, err := q.db.Query(ctx, listEndedPeers, lookSeconds)
 	if err != nil {
 		return nil, err
 	}

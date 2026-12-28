@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -39,15 +40,20 @@ func (w *WorkstationCredentials) PeerEnded(ctx context.Context, peer EndedPeer) 
 // OwedPeer is an EndedPeer whose work at the nodes is not done, Overdue after an hour.
 //
 // LastLook: it is done once this look at the nodes succeeds. A removed phone can still register there until its access
-// token ends, 15 minutes after its sign-in did, so for 20 minutes one look is not enough.
+// token ends, so until then one look is not enough (lookFor).
 type OwedPeer struct {
 	EndedPeer
 	Overdue, LastLook bool
 }
 
+// lookFor is how long a removed phone is looked for at the nodes: the life of its access token and 5 minutes, at least 20.
+func (w *WorkstationCredentials) lookFor() time.Duration {
+	return max(w.cfg.AndroidClient.AccessTokenTTL+5*time.Minute, 20*time.Minute)
+}
+
 // OwedPeers are those of PeerEnded that are not settled, the oldest first.
 func (w *WorkstationCredentials) OwedPeers(ctx context.Context) ([]OwedPeer, error) {
-	rows, err := store.New(w.pool).ListEndedPeers(ctx)
+	rows, err := store.New(w.pool).ListEndedPeers(ctx, w.lookFor().Seconds())
 	if err != nil {
 		return nil, err
 	}
