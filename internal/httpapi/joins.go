@@ -35,6 +35,18 @@ func (h *Handler) links(ctx context.Context, m domain.ConnectingMint) (private, 
 	return h.Cfg.CanonicalOrigin() + connect.PrivatePage + "#t=" + m.Token, h.Door.PublicLink(m.Key, m.Token), open
 }
 
+// registerTokens mint for the caller: for the person of an agent, and for the phone whose app asks.
+func (h *Handler) registerTokens(caller callerResult) *domain.RegisterTokens {
+	tokens := h.RegisterTokens.For(caller.agentsPerson)
+	claim, onPhone := caller.jwtClaims[idpcrypto.PeerIDClaim].(string)
+	if !onPhone || caller.account == nil {
+		return tokens
+	}
+	// One that is no UUID stays the zero one, on which nobody is signed in.
+	id, _ := uuid.Parse(claim)
+	return tokens.On(&id, caller.account.UserID)
+}
+
 // noKey is a signing key that is not there as the 503 it is; the cause is logged.
 func (h *Handler) noKey(ctx context.Context, err error) error {
 	if errors.Is(err, domain.ErrNoDownloadKey) {
@@ -50,7 +62,7 @@ func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused
 	if caller.onboardingClientID != "" { // it connects its devices itself
 		return refuse(h, ctx, idpcrypto.InvalidRequest("qits-onboarding may not ask for connect"), refused)
 	}
-	mint, err := h.RegisterTokens.For(caller.agentsPerson).MintConnecting(ctx, registerTokenActor(caller), ttl)
+	mint, err := h.registerTokens(caller).MintConnecting(ctx, registerTokenActor(caller), ttl)
 	if err != nil {
 		return refuse(h, ctx, h.noKey(ctx, err), refused)
 	}
@@ -100,7 +112,7 @@ func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTok
 	if err != nil {
 		return refuse(h, ctx, err, refused)
 	}
-	mint, err := h.RegisterTokens.For(callerOf(ctx).agentsPerson).MintDevice(ctx, registerTokenActor(callerOf(ctx)), ttl, user)
+	mint, err := h.registerTokens(callerOf(ctx)).MintDevice(ctx, registerTokenActor(callerOf(ctx)), ttl, user)
 	if err != nil {
 		return refuse(h, ctx, h.noKey(ctx, err), refused)
 	}

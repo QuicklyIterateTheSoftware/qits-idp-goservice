@@ -85,6 +85,7 @@ erDiagram
     timestamptz joined_at
     varchar key_id UK "length 22"
     timestamptz key_until
+    uuid made_on
     varchar minted_by "not null, length 128"
     uuid minted_for
     varchar purpose "not null, length 16"

@@ -109,7 +109,8 @@ type Invitation struct {
 	RegisterTokenRecord
 	State     apigen.RegisterTokenState
 	ExpiresAt time.Time
-	// MintedBy and RevokedBy are a client's id, user:<uuid> or agent:<id>. The names are the same, but
+	// MintedBy and RevokedBy are a client's id, user:<uuid> or agent:<id>; RevokedBy also device:<uuid>, the
+	// removed phone that the token was made on. The names are the same, but
 	// for a user who is not deleted the username.
 	MintedBy        string
 	MintedByName    string
@@ -512,7 +513,12 @@ type RegisterTokens struct {
 	keys *downloadkeys.Store // signs the keys of the tokens that connect a device
 	// mintedFor is the person whose agent mints (For).
 	mintedFor *uuid.UUID
+	// madeOn is the phone whose sign-in mints (On).
+	madeOn *phone
 }
+
+// phone is a device of the qits app and who is signed in on it.
+type phone struct{ id, user uuid.UUID }
 
 func NewRegisterTokens(pool *db.Pool) *RegisterTokens {
 	return &RegisterTokens{pool: pool, keys: downloadkeys.NewStore(pool)}
@@ -526,6 +532,45 @@ func (r *RegisterTokens) For(person *uuid.UUID) *RegisterTokens {
 	return &c
 }
 
+// On mints for user, who asks from the phone with id (idpcrypto.PeerIDClaim): only while they are signed in on
+// it, and what it makes ends when the phone is removed. nil: whoever mints uses no phone.
+func (r *RegisterTokens) On(id *uuid.UUID, user uuid.UUID) *RegisterTokens {
+	c := *r
+	c.madeOn = nil
+	if id != nil {
+		c.madeOn = &phone{*id, user}
+	}
+	return &c
+}
+
+// insert runs write in a transaction, and notes the phone at the token with id that write inserts.
+func (r *RegisterTokens) insert(ctx context.Context, id uuid.UUID, write func(q *store.Queries) error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	if r.madeOn != nil {
+		_, err := q.LockSignInOnPhone(ctx, store.LockSignInOnPhoneParams{PeerID: toPGUUID(r.madeOn.id), UserID: toPGUUID(r.madeOn.user)})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return idpcrypto.AccessDenied("this phone was removed or signed out")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if err := write(q); err != nil {
+		return err
+	}
+	if r.madeOn != nil {
+		if err := q.SetTokenMadeOn(ctx, store.SetTokenMadeOnParams{ID: toPGUUID(id), MadeOn: toPGUUID(r.madeOn.id)}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // Mint mints a token that ends after ttl.
 func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string, ttl time.Duration) (RegisterTokenMint, error) {
 	if ttl < MinRegisterTokenTTL || ttl > MaxRegisterTokenTTL {
@@ -536,13 +581,18 @@ func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string, ttl time.Dur
 		return RegisterTokenMint{}, err
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	row, err := store.New(r.pool).InsertRegisterToken(ctx, store.InsertRegisterTokenParams{
-		ID:        toPGUUID(newUUID()),
-		TokenHash: idpcrypto.HashSecret(raw),
-		MintedBy:  mintedBy,
-		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt: pgtype.Timestamptz{Time: now.Add(ttl), Valid: true},
-		MintedFor: toOptionalPGUUID(r.mintedFor),
+	id := newUUID()
+	var row store.InsertRegisterTokenRow
+	err = r.insert(ctx, id, func(q *store.Queries) (err error) {
+		row, err = q.InsertRegisterToken(ctx, store.InsertRegisterTokenParams{
+			ID:        toPGUUID(id),
+			TokenHash: idpcrypto.HashSecret(raw),
+			MintedBy:  mintedBy,
+			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt: pgtype.Timestamptz{Time: now.Add(ttl), Valid: true},
+			MintedFor: toOptionalPGUUID(r.mintedFor),
+		})
+		return err
 	})
 	if err != nil {
 		return RegisterTokenMint{}, err

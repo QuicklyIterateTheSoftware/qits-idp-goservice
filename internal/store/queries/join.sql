@@ -194,3 +194,24 @@ DELETE FROM idp_ended_peer WHERE peer_id = $1 AND moved = $2;
 
 -- name: ListUsersOfPeer :many
 SELECT DISTINCT user_id FROM idp_workstation_refresh_token WHERE peer_id = $1;
+
+-- LockSignInOnPhone finds the caller's sign-in on the phone that asks, and makes
+-- its end wait for this transaction. None: it ended, and the access token of the
+-- phone only lives on for some minutes.
+-- name: LockSignInOnPhone :one
+SELECT family_id FROM idp_workstation_refresh_token
+WHERE peer_id = $1 AND user_id = $2 AND revoked_at IS NULL
+LIMIT 1
+FOR SHARE;
+
+-- name: SetTokenMadeOn :exec
+UPDATE idp_register_token SET made_on = $2 WHERE id = $1;
+
+-- RevokeTokensMadeOn ends the open tokens that a user made on a phone. It comes
+-- after the end of the sign-in, in one transaction, so it sees what
+-- LockSignInOnPhone let through.
+-- name: RevokeTokensMadeOn :execrows
+UPDATE idp_register_token
+SET revoked_at = clock_timestamp(), revoked_by = sqlc.arg(revoked_by)
+WHERE made_on = sqlc.arg(made_on)::uuid AND minted_by = sqlc.arg(minted_by)
+  AND LEAST(expires_at, revoked_at, consumed_at) > clock_timestamp();

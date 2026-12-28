@@ -62,12 +62,6 @@ const MaxOpenDeviceTokens = 5
 // and was closed must not keep the user from the next one.
 func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl time.Duration, user uuid.UUID) (ConnectingMint, error) {
 	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
-		tx, err := r.pool.Begin(ctx)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback(ctx)
-		q = q.WithTx(tx)
 		if _, err := q.LockUserForDeviceToken(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
 			return idpcrypto.NotFound("no such user")
 		} else if err != nil {
@@ -87,7 +81,7 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 		if n == 0 {
 			return idpcrypto.Conflict(fmt.Sprintf("devices use all of this user's %d open device tokens: revoke one, or wait until one ends", MaxOpenDeviceTokens))
 		}
-		return tx.Commit(ctx)
+		return nil
 	})
 }
 
@@ -109,7 +103,10 @@ func (r *RegisterTokens) mintConnecting(ctx context.Context, ttl time.Duration, 
 	m := ConnectingMint{RegisterTokenMint: RegisterTokenMint{ID: newUUID(), CreatedAt: now, ExpiresAt: now.Add(ttl).Truncate(time.Second)}}
 	m.Key = signer.Issue(id, m.ExpiresAt)
 	m.Token = ConnectingTokenPrefix + m.Key + "~" + secret
-	if err := insert(store.New(r.pool), m, idpcrypto.HashSecret(m.Token), downloadkey.IDText(id)); err != nil {
+	err = r.insert(ctx, m.ID, func(q *store.Queries) error {
+		return insert(q, m, idpcrypto.HashSecret(m.Token), downloadkey.IDText(id))
+	})
+	if err != nil {
 		return ConnectingMint{}, err
 	}
 	return m, nil

@@ -206,7 +206,8 @@ func registerTokenActor(caller callerResult) string {
 }
 
 func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegisterTokenCall) (apigen.MintRegisterTokenAnswer, error) {
-	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400, 500: apigen.MintRegisterToken500, 503: apigen.MintRegisterToken503}
+	refused := refusals[apigen.MintRegisterTokenAnswer]{400: apigen.MintRegisterToken400,
+		403: func(apigen.OAuthError) apigen.MintRegisterTokenAnswer { return apigen.MintRegisterToken403() }, 500: apigen.MintRegisterToken500, 503: apigen.MintRegisterToken503}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
@@ -222,7 +223,7 @@ func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegiste
 	if req.Connect != nil && *req.Connect {
 		return h.mintConnecting(ctx, ttl, refused)
 	}
-	mint, err := h.RegisterTokens.For(callerOf(ctx).agentsPerson).Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
+	mint, err := h.registerTokens(callerOf(ctx)).Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
 	}

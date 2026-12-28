@@ -293,7 +293,7 @@ components:
           type: [string, "null"]
         revokedBy:
           type: [string, "null"]
-          description: "Who revoked it, as mintedBy."
+          description: "Who revoked it, as mintedBy, or device:<id>: the phone it was made on was removed."
         revokedByName:
           type: [string, "null"]
           description: "Who revoked it, as mintedByName."
@@ -1403,7 +1403,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a commissioned token that is no admin agent's"
+          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, a commissioned token that is no admin agent's, or the app on a phone that was removed or signed out"
           content:
             application/json:
               schema:
@@ -1550,7 +1550,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token. Also the app on a phone that was removed or signed out."
         "500":
           description: "The idp could not answer"
           content:

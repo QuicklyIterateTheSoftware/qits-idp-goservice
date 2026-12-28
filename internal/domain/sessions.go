@@ -865,6 +865,7 @@ func (w *WorkstationCredentials) Revoke(ctx context.Context, userID, familyID uu
 type RevokedFamily struct {
 	FamilyID uuid.UUID
 	UserID   uuid.UUID
+	Phone    uuid.UUID // the device it is bound to
 }
 
 // RevokeByPeer revokes every live refresh family bound to peerID, each by the
@@ -887,22 +888,43 @@ func (w *WorkstationCredentials) familiesOf(ctx context.Context, peerID uuid.UUI
 	}
 	out := make([]RevokedFamily, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)})
+		out = append(out, RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID), Phone: peerID})
 	}
 	return out, nil
 }
 
-// revokeAll answers those it ended.
+// revokeAll ends sign-ins on phones that are gone, with the open tokens that were made on them: a link from a lost
+// phone must let nobody in. It answers those it ended.
 func (w *WorkstationCredentials) revokeAll(ctx context.Context, families []RevokedFamily) ([]RevokedFamily, error) {
 	out := make([]RevokedFamily, 0, len(families))
 	for _, fam := range families {
-		found, err := w.Revoke(ctx, fam.UserID, fam.FamilyID)
-		if err != nil {
+		if err := w.revokeOnPhone(ctx, fam); err != nil {
 			return out, err
 		}
-		if found {
-			out = append(out, fam)
-		}
+		out = append(out, fam)
 	}
 	return out, nil
+}
+
+// revokeOnPhone is one transaction, so that a repeated event finds either both to do or none.
+func (w *WorkstationCredentials) revokeOnPhone(ctx context.Context, fam RevokedFamily) error {
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if _, err := q.RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
+		FamilyID: toPGUUID(fam.FamilyID), RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
+	}); err != nil {
+		return err
+	}
+	by := "device:" + fam.Phone.String()
+	if _, err := q.RevokeTokensMadeOn(ctx, store.RevokeTokensMadeOnParams{
+		RevokedBy: &by, MadeOn: toPGUUID(fam.Phone), MintedBy: "user:" + fam.UserID.String(),
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
