@@ -74,12 +74,6 @@ type Config struct {
 	SelfClientID     string
 	SelfClientSecret string
 
-	// OnboardingApplication names qits-onboarding's application (qits-4230,
-	// QITS_IDP_ONBOARDING_APPLICATION, default qits-onboarding). Its own
-	// service client, <environment>-<application>, may mint register tokens
-	// and read them back by id; no other client gains anything from it.
-	OnboardingApplication string
-
 	// PublicEndpointRegistrars are the service clients that may write what a
 	// service client publishes at the public ingress (qits-5263,
 	// QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS, default the deployer's client,
@@ -103,8 +97,7 @@ type Config struct {
 	// RegisterTokenMinters are the service clients that may mint register tokens
 	// and read one by id with Basic (qits-5478, QITS_IDP_REGISTER_TOKEN_MINTERS,
 	// default the bootstrap's client, <environment>-qits-bootstrap). Whoever
-	// mints one can register with it, and is then an admin. qits-onboarding is
-	// not here: OnboardingApplication lets it in by its bearer.
+	// mints one can register with it, and is then an admin.
 	RegisterTokenMinters map[string]bool
 
 	// ServiceClientCollectors are the service clients that may run the clean-up
@@ -316,7 +309,6 @@ func Load() (Config, error) {
 		AdoptSecrets:             adoptSecrets,
 		SelfClientID:             strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
 		SelfClientSecret:         os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET"),
-		OnboardingApplication:    envOr("QITS_IDP_ONBOARDING_APPLICATION", "qits-onboarding"),
 		PublicEndpointRegistrars: envSet("QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", env+"-qits-deployments-goservice"),
 		ServiceProjectRegistrars: envSet("QITS_IDP_SERVICE_PROJECT_REGISTRARS", env+"-qits-deployments-goservice"),
 		ServiceClientManagers:    envNames("QITS_IDP_SERVICE_CLIENT_MANAGERS", env+"-qits-deployments-goservice,"+env+"-qits-bootstrap"),
@@ -368,12 +360,6 @@ func (c Config) CanonicalAuthority() string {
 // here would make that one an admin.
 func (c Config) AgentCommissionerClientID() string {
 	return c.Environment + "-qits-workspaces-goservice"
-}
-
-// OnboardingClientID is the client id of qits-onboarding's own service client:
-// <environment>-<application>, the way every service client is named.
-func (c Config) OnboardingClientID() string {
-	return c.Environment + "-" + c.OnboardingApplication
 }
 
 // PublicClientByID looks up one of the five configured public clients.

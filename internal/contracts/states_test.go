@@ -630,20 +630,16 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				uniqueTokens: []string{mint.Token, h},
 			}
 		},
-		"qits-onboarding's service client": func(_ map[string]any) stateResult {
-			return s.onboardingCalling(nil)
+		"an open register token, read by an admin signed in to the CLI": func(_ map[string]any) stateResult {
+			return s.adminReading(s.registerTokenID(false))
 		},
-		"a register token qits-onboarding minted": func(_ map[string]any) stateResult {
-			return s.onboardingCalling(s.registerTokenID(false))
+		"a register token a person registered with, read by an admin signed in to the CLI": func(_ map[string]any) stateResult {
+			return s.adminReading(s.registerTokenID(true))
 		},
-		"a register token a person registered with": func(_ map[string]any) stateResult {
-			return s.onboardingCalling(s.registerTokenID(true))
+		"no register token with the given id, read by an admin signed in to the CLI": func(_ map[string]any) stateResult {
+			return s.adminReading(uuid.New())
 		},
-		"no register token with the given id": func(_ map[string]any) stateResult {
-			id := uuid.New()
-			return s.onboardingCalling(&id)
-		},
-		"a service client that is not qits-onboarding, calling with its bearer": func(_ map[string]any) stateResult {
+		"a service client that may not use register tokens, calling with its bearer": func(_ map[string]any) stateResult {
 			s.installContractKey()
 			c, _, ok, _ := s.env.ServiceClients.Authenticate(s.ctx(), stateCaller, stateCallerSecret)
 			if !ok {
@@ -855,47 +851,17 @@ func (s *states) pactHandlers() map[string]func(map[string]any) map[string]strin
 	return out
 }
 
-// onboardingCalling is qits-onboarding's own service client (dev-qits-onboarding
-// in the testkit's dev environment) calling with a client_credentials bearer,
-// and, when id is given, a register token id for it to read.
-func (s *states) onboardingCalling(id *uuid.UUID) stateResult {
-	ctx := s.ctx()
-	s.installContractKey()
-	clientID := s.env.Cfg.OnboardingClientID()
-	exists, err := s.env.ServiceClients.Exists(ctx, clientID)
-	if err != nil {
-		s.t.Fatalf("read onboarding client: %v", err)
-	}
-	if !exists {
-		if _, err := s.env.ServiceClients.Create(ctx, clientID, stateCaller); err != nil {
-			s.t.Fatalf("create onboarding client: %v", err)
-		}
-	}
-	tok, err := s.env.Tokens.ForClient(s.ctx(), domain.Client{
-		ClientID: clientID,
-		Roles:    []string{idpcrypto.RoleSystem},
-		Claims:   map[string]string{"project": "*"},
-	})
-	if err != nil {
-		s.t.Fatalf("mint onboarding bearer: %v", err)
-	}
-	params := map[string]string{
-		"authorization":  "Bearer " + tok.AccessToken,
-		"callerClientId": clientID,
-	}
-	unique := []string{tok.AccessToken}
-	if id != nil {
-		params["id"] = id.String()
-		unique = append(unique, id.String())
-	}
-	return stateResult{params: params, uniqueTokens: unique}
+// adminReading is an admin signed in to the CLI, with a register token id to read.
+func (s *states) adminReading(id uuid.UUID) stateResult {
+	adm := s.adminBearer()
+	return stateResult{params: cloneWith(adm.params, "id", id.String()), uniqueTokens: append(adm.uniqueTokens, id.String())}
 }
 
-// registerTokenID mints a register token as qits-onboarding and, when spent,
+// registerTokenID mints a register token and, when spent,
 // spends it on a freshly seeded person; it answers the token's id.
-func (s *states) registerTokenID(spent bool) *uuid.UUID {
+func (s *states) registerTokenID(spent bool) uuid.UUID {
 	ctx := s.ctx()
-	mint, err := s.env.RegisterTokens.Mint(ctx, s.env.Cfg.OnboardingClientID(), domain.RegisterTokenTTL)
+	mint, err := s.env.RegisterTokens.Mint(ctx, stateCaller, domain.RegisterTokenTTL)
 	if err != nil {
 		s.t.Fatalf("mint register token: %v", err)
 	}
@@ -911,7 +877,7 @@ func (s *states) registerTokenID(spent bool) *uuid.UUID {
 			s.t.Fatalf("spend register token: %v", err)
 		}
 	}
-	return &mint.ID
+	return mint.ID
 }
 
 func (s *states) unclaimedServiceClients(withBearer bool) stateResult {

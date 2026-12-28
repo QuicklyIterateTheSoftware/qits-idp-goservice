@@ -224,7 +224,7 @@ type MintRequest struct {
 	// 24h.
 	TTL string `json:"ttl,omitempty"`
 	// true: the token also connects one device of the new person to the private network. The
-	// answer then has the links, and may take 15 seconds. qits-onboarding may not ask for it.
+	// answer then has the links, and may take 15 seconds.
 	Connect *bool `json:"connect,omitempty"`
 }
 
@@ -338,7 +338,7 @@ func (e *NextStepStep) UnmarshalText(text []byte) (err error) {
 // NextStep is the document's schema.
 type NextStep struct {
 	Step NextStepStep `json:"step"`
-	// The page to open over the tunnel. For register the client adds ?token= with the token it
+	// The page to open over the tunnel. For register the client adds #token= with the token it
 	// holds.
 	URL string `json:"url"`
 }
@@ -1195,9 +1195,8 @@ func MintDeviceToken400(body OAuthError) MintDeviceTokenAnswer {
 func MintDeviceToken401() MintDeviceTokenAnswer { return MintDeviceTokenAnswer{apicall.Empty(401)} }
 
 // MintDeviceToken403 answers 403. A person without qits:admin who names somebody else, a
-// service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, a
-// commissioned token that is no admin agent's, or the app on a phone that was removed or
-// signed out
+// service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, a commissioned token
+// that is no admin agent's, or the app on a phone that was removed or signed out
 func MintDeviceToken403(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(403, body)}
 }
@@ -1334,8 +1333,8 @@ func MintRegisterToken201(body MintResponse) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(201, body)}
 }
 
-// MintRegisterToken400 answers 400. The ttl is no duration from 1m to 168h, qits-onboarding
-// asks for connect, or the body is no JSON
+// MintRegisterToken400 answers 400. The ttl is no duration from 1m to 168h, or the body is no
+// JSON
 func MintRegisterToken400(body OAuthError) MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.JSON(400, body)}
 }
@@ -1346,11 +1345,10 @@ func MintRegisterToken401() MintRegisterTokenAnswer {
 }
 
 // MintRegisterToken403 answers 403. Neither a person who holds qits:admin now (by session or
-// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of
+// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, nor one of
 // QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the
-// bootstrap's by default), and not qits-onboarding's own service client by bearer. Every
-// other service client is refused, and so is every other commissioned token. Also the app on
-// a phone that was removed or signed out.
+// bootstrap's by default). Every other service client is refused, and so is every other
+// commissioned token. Also the app on a phone that was removed or signed out.
 func MintRegisterToken403() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(403)}
 }
@@ -1391,10 +1389,10 @@ func GetRegisterToken200(body RegisterTokenView) GetRegisterTokenAnswer {
 func GetRegisterToken401() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(401)} }
 
 // GetRegisterToken403 answers 403. Neither a person who holds qits:admin now (by session or
-// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of
+// bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, nor one of
 // QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the
-// bootstrap's by default), and not qits-onboarding's own service client by bearer. Every
-// other service client is refused, and so is every other commissioned token.
+// bootstrap's by default). Every other service client is refused, and so is every other
+// commissioned token.
 func GetRegisterToken403() GetRegisterTokenAnswer { return GetRegisterTokenAnswer{apicall.Empty(403)} }
 
 // GetRegisterToken404 answers 404. No register token with this id

@@ -25,7 +25,7 @@ var cfgEnvKeys = []string{
 	"QITS_IDP_WORKSTATION_CLIENT_ID", "QITS_IDP_CLI_CLIENT_ID", "QITS_IDP_DEV_SPA_CLIENT_ID",
 	"QITS_IDP_SPA_CLIENT_ID", "QITS_IDP_ANDROID_CLIENT_ID", "QITS_IDP_WEBAUTHN_RP_NAME",
 	"QITS_IDP_WEBAUTHN_CHALLENGE_COOKIE_NAME", "QITS_IDP_SEED_CLIENT_ID", "QITS_IDP_SEED_CLIENT_SECRET",
-	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_RESOURCE_IDP_CLIENT_SECRET", "QITS_IDP_ONBOARDING_APPLICATION",
+	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_RESOURCE_IDP_CLIENT_SECRET",
 	"QITS_IDP_PUBLIC_ENDPOINT_REGISTRARS", "QITS_IDP_SERVICE_CLIENT_MANAGERS", "QITS_IDP_SERVICE_CLIENT_COLLECTORS",
 	"QITS_IDP_REGISTER_TOKEN_MINTERS",
 	"QITS_HTTP_ADDR", "QITS_TLS_ADDR", "QITS_IDP_WEBUI_DIR",
@@ -87,7 +87,6 @@ func TestLoadDefaults(t *testing.T) {
 		{"ChallengeCookieName", c.ChallengeCookieName, "_quarkus_webauthn_challenge"},
 		{"SeedClientID", c.SeedClientID, ""},
 		{"SelfClientID", c.SelfClientID, ""},
-		{"OnboardingApplication", c.OnboardingApplication, "qits-onboarding"},
 		{"PlainAddr", c.PlainAddr, ":8080"},
 		{"TLSAddr", c.TLSAddr, ":443"},
 		{"TLSEnabled", c.TLSEnabled, false},
@@ -140,7 +139,6 @@ func TestLoadOverrides(t *testing.T) {
 		"QITS_IDP_SEED_CLIENT_SECRET":                   " sec ",
 		"QITS_RESOURCE_IDP_CLIENT_ID":                   " self ",
 		"QITS_RESOURCE_IDP_CLIENT_SECRET":               "selfsec",
-		"QITS_IDP_ONBOARDING_APPLICATION":               "ob",
 		"QITS_HTTP_ADDR":                                ":9090",
 		"QITS_TLS_ADDR":                                 ":9443",
 		"QITS_SERVED_HOSTS":                             " h1 ,, h2 ",
@@ -176,9 +174,6 @@ func TestLoadOverrides(t *testing.T) {
 	// ids are trimmed, secrets are kept verbatim
 	if c.SeedClientID != "seed" || c.SeedClientSecret != " sec " || c.SelfClientID != "self" || c.SelfClientSecret != "selfsec" {
 		t.Errorf("seed/self: %q %q %q %q", c.SeedClientID, c.SeedClientSecret, c.SelfClientID, c.SelfClientSecret)
-	}
-	if c.OnboardingApplication != "ob" || c.OnboardingClientID() != "prod-ob" {
-		t.Errorf("onboarding: %q %q", c.OnboardingApplication, c.OnboardingClientID())
 	}
 	if c.PlainAddr != ":9090" || c.TLSAddr != ":9443" || c.WebUIDir != "/ui" || !reflect.DeepEqual(c.ServedHosts, []string{"h1", "h2"}) {
 		t.Errorf("ingress: %q %q %q %v", c.PlainAddr, c.TLSAddr, c.WebUIDir, c.ServedHosts)

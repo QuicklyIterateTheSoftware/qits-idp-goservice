@@ -118,10 +118,10 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /idp/api/register-tokens` | an admin, an admin agent, the bootstrap's service client by Basic, qits-onboarding | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours. `"connect":true` makes one that also connects a device, see below |
+| `POST /idp/api/register-tokens` | an admin, an admin agent, the bootstrap's service client by Basic | mints one: `{id, token, createdAt, expiresAt}`. The body may state `{"ttl":"90m"}`, from 1m to 168h; without it the token lasts 24 hours. `"connect":true` makes one that also connects a device, see below |
 | `GET /idp/api/register-tokens` | an admin, an admin agent, no service client | every token ever minted, newest first |
 | `DELETE /idp/api/register-tokens/{id}` | as the list | takes back an open one; 409 when it is not open any more |
-| `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}`, for qits-onboarding |
+| `GET /idp/api/register-tokens/{id}` | as the mint | `{id, createdAt, consumedAt, createdUserId}` |
 
 - No answer but the mint's has the token, and none has its hash.
 - The state is derived: `USED`, `REVOKED`, `EXPIRED`, else `OPEN`. A registration locks the row and spends it in one transaction, so of several requests at once only one succeeds.
@@ -134,9 +134,7 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
 
-qits-onboarding mints with its own service client: a `client_credentials` bearer whose `sub` is `<QITS_ENVIRONMENT>-<QITS_IDP_ONBOARDING_APPLICATION>` (default `qits-onboarding`, so `dev-qits-onboarding`), carrying `clients/<that id>`, for a live service client, with no `act` or `context_kind`. Any other client's bearer answers 403.
-
-The register page (`/idp/register#token=…`) prefills the token and drops it from the address bar. What follows `#` never reaches a server. qits-onboarding still sends `?token=…`, which the page takes too.
+The register page (`/idp/register#token=…`) prefills the token and drops it from the address bar. What follows `#` never reaches a server.
 
 ## The first device, and the way back
 

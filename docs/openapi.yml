@@ -384,7 +384,7 @@ components:
           description: "How long the token lasts, as a duration such as 90m or 24h, from 1m to 168h. Without it: 24h."
         connect:
           type: boolean
-          description: "true: the token also connects one device of the new person to the private network. The answer then has the links, and may take 15 seconds. qits-onboarding may not ask for it."
+          description: "true: the token also connects one device of the new person to the private network. The answer then has the links, and may take 15 seconds."
     MintDeviceRequest:
       type: object
       properties:
@@ -486,7 +486,7 @@ components:
           enum: [register, sign-in]
         url:
           type: string
-          description: "The page to open over the tunnel. For register the client adds ?token= with the token it holds."
+          description: "The page to open over the tunnel. For register the client adds #token= with the token it holds."
     JoinRefusal:
       type: object
       required: [code, message]
@@ -1406,7 +1406,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, a commissioned token that is no admin agent's, or the app on a phone that was removed or signed out"
+          description: "A person without qits:admin who names somebody else, a service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, a commissioned token that is no admin agent's, or the app on a phone that was removed or signed out"
           content:
             application/json:
               schema:
@@ -1545,7 +1545,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MintResponse"
         "400":
-          description: "The ttl is no duration from 1m to 168h, qits-onboarding asks for connect, or the body is no JSON"
+          description: "The ttl is no duration from 1m to 168h, or the body is no JSON"
           content:
             application/json:
               schema:
@@ -1553,7 +1553,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token. Also the app on a phone that was removed or signed out."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, nor one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default). Every other service client is refused, and so is every other commissioned token. Also the app on a phone that was removed or signed out."
         "500":
           description: "The idp could not answer"
           content:
@@ -1568,8 +1568,7 @@ paths:
                 $ref: "#/components/schemas/OAuthError"
       summary: Mint
       description: "Mints one register token, which registers one user until it ends. Callers: a person with qits:admin, an admin agent (qits:admin-agent),\
-        \ a service client of QITS_IDP_REGISTER_TOKEN_MINTERS, and qits-onboarding's own\
-        \ service client (a client_credentials bearer), which becomes minted_by.\
+        \ and by Basic a service client of QITS_IDP_REGISTER_TOKEN_MINTERS. minted_by says who.\
         \ id names the token for GET /idp/api/register-tokens/{id}."
       tags:
       - Idp Register Tokens Controller
@@ -1596,7 +1595,7 @@ paths:
         "401":
           description: "No credentials, or invalid ones."
         "403":
-          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default), and not qits-onboarding's own service client by bearer. Every other service client is refused, and so is every other commissioned token."
+          description: "Neither a person who holds qits:admin now (by session or bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, nor one of QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the bootstrap's by default). Every other service client is refused, and so is every other commissioned token."
         "404":
           description: No register token with this id
           content:

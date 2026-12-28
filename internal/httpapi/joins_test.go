@@ -173,7 +173,7 @@ func TestWhoMayMakeDeviceTokens(t *testing.T) {
 		t.Errorf("a user can be told from none: %s, %s", other.raw, unknown.raw)
 	}
 
-	// Only named clients: not another service, not its bearer, not qits-onboarding, not an exchanged token.
+	// Only named clients: not another service, not its bearer, not an exchanged token.
 	secret := e.createServiceClient("dev-qits-landing")
 	exchanged := e.signed(alice.String(), []string{}, jwt.MapClaims{"credential_type": "cli", "act": map[string]string{"sub": "dev-qits-egress"}})
 	refused := map[string]struct {
@@ -183,7 +183,6 @@ func TestWhoMayMakeDeviceTokens(t *testing.T) {
 		"another service client":  {admAuth(admBasic("dev-qits-landing", secret)), http.StatusForbidden},
 		"its bearer":              {admBearer(e.mustClientToken("dev-qits-landing", secret)), http.StatusForbidden},
 		"the named one's bearer":  {admBearer(e.mustClientToken(e.sysID, e.sysSecret)), http.StatusForbidden},
-		"qits-onboarding":         {admAuth(serviceBearer(t, e.Env, e.Cfg.OnboardingClientID())), http.StatusForbidden},
 		"an exchanged token":      {admBearer(exchanged), http.StatusForbidden},
 		"nobody":                  {admHeader("X-None", "1"), http.StatusUnauthorized},
 		"a client's wrong secret": {admAuth(admBasic(e.sysID, "wrong")), http.StatusUnauthorized},
@@ -248,17 +247,6 @@ func TestTheSixthDeviceTokenReplacesTheOldestUnusedOne(t *testing.T) {
 	admExpect(t, "one too many", r, http.StatusConflict, "conflict")
 	if !strings.Contains(string(r.raw), "5 open device tokens") {
 		t.Errorf("%s", r.raw)
-	}
-}
-
-func TestOnboardingMakesNoTokenThatConnects(t *testing.T) {
-	e := admStart(t)
-	by := admAuth(serviceBearer(t, e.Env, e.Cfg.OnboardingClientID()))
-	admExpect(t, "connect", e.do(http.MethodPost, registerTokensDoor, `{"connect":true}`, by), http.StatusBadRequest, "invalid_request")
-	plain := e.do(http.MethodPost, registerTokensDoor, "", by)
-	admExpect(t, "as before", plain, http.StatusCreated)
-	if n := len(plain.obj()); n != 4 || strings.HasPrefix(plain.str("token"), domain.ConnectingTokenPrefix) {
-		t.Errorf("the answer changed: %s", plain.raw)
 	}
 }
 

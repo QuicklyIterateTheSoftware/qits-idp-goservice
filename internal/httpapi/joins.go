@@ -59,9 +59,6 @@ func (h *Handler) noKey(ctx context.Context, err error) error {
 // mintConnecting mints an invitation that also connects a device.
 func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused refusals[apigen.MintRegisterTokenAnswer]) (apigen.MintRegisterTokenAnswer, error) {
 	caller := callerOf(ctx)
-	if caller.onboardingClientID != "" { // it connects its devices itself
-		return refuse(h, ctx, idpcrypto.InvalidRequest("qits-onboarding may not ask for connect"), refused)
-	}
 	mint, err := h.registerTokens(caller).MintConnecting(ctx, registerTokenActor(caller), ttl)
 	if err != nil {
 		return refuse(h, ctx, h.noKey(ctx, err), refused)

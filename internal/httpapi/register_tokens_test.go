@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
@@ -60,149 +59,60 @@ func call(t *testing.T, env *testkit.Env, method, path, authorization string) (i
 	return resp.StatusCode, body
 }
 
-func TestOnboardingClientMintsAndReadsRegisterTokens(t *testing.T) {
-	env := testkit.Start(t, testkit.Options{})
-	ctx := context.Background()
-	onboarding := env.Cfg.OnboardingClientID()
-	if onboarding != "dev-qits-onboarding" {
-		t.Fatalf("OnboardingClientID = %q, want dev-qits-onboarding", onboarding)
-	}
-	bearer := serviceBearer(t, env, onboarding)
+func TestTheBootstrapMintsAndReadsRegisterTokens(t *testing.T) {
+	e := admStart(t)
+	by := admAuth(e.sysBasic())
+	const door = "/idp/api/register-tokens"
 
-	status, minted := call(t, env, http.MethodPost, "/idp/api/register-tokens", bearer)
-	if status != http.StatusCreated {
-		t.Fatalf("mint as qits-onboarding: status = %d, body = %v", status, minted)
+	minted := e.do(http.MethodPost, door, "", by)
+	admExpect(t, "mint", minted, http.StatusCreated)
+	path, token := door+"/"+minted.str("id"), minted.str("token")
+	if token == "" {
+		t.Fatalf("the mint's answer lacks the token: %s", minted.raw)
 	}
-	id, _ := minted["id"].(string)
-	token, _ := minted["token"].(string)
-	if _, err := uuid.Parse(id); err != nil || token == "" {
-		t.Fatalf("mint answer lacks id or token: %v", minted)
-	}
-	var mintedBy string
-	if err := env.Pool.QueryRow(ctx, "SELECT minted_by FROM idp_register_token WHERE id = $1", id).Scan(&mintedBy); err != nil {
-		t.Fatalf("read minted_by: %v", err)
-	}
-	if mintedBy != onboarding {
-		t.Fatalf("minted_by = %q, want %q", mintedBy, onboarding)
+	if n := e.count("SELECT count(*) FROM idp_register_token WHERE id = $1 AND minted_by = $2", minted.str("id"), e.sysID); n != 1 {
+		t.Error("minted_by is not the client's id")
 	}
 
-	status, read := call(t, env, http.MethodGet, "/idp/api/register-tokens/"+id, bearer)
-	if status != http.StatusOK {
-		t.Fatalf("read as qits-onboarding: status = %d, body = %v", status, read)
-	}
-	if read["id"] != id || read["consumedAt"] != nil || read["createdUserId"] != nil {
-		t.Fatalf("unspent token read = %v", read)
-	}
-	if _, ok := read["createdAt"].(string); !ok {
-		t.Fatalf("createdAt missing: %v", read)
-	}
-	for _, leaked := range []string{"token", "tokenHash", "token_hash"} {
-		if _, ok := read[leaked]; ok {
-			t.Fatalf("read answers %q: %v", leaked, read)
-		}
+	open := e.do(http.MethodGet, path, "", by)
+	admExpect(t, "read an open one", open, http.StatusOK)
+	if o := open.obj(); o["id"] != minted.str("id") || o["consumedAt"] != nil || o["createdUserId"] != nil || open.str("createdAt") == "" || len(o) != 4 {
+		t.Errorf("an open token reads %s", open.raw)
 	}
 
-	reg, _, err := env.Registrations.WithToken(ctx, token, "erin", nil, false)
+	reg, _, err := e.Registrations.WithToken(t.Context(), token, "erin", nil, false)
 	if err != nil {
 		t.Fatalf("register with the minted token: %v", err)
 	}
-	status, read = call(t, env, http.MethodGet, "/idp/api/register-tokens/"+id, bearer)
-	if status != http.StatusOK {
-		t.Fatalf("read spent: status = %d, body = %v", status, read)
+	spent := e.do(http.MethodGet, path, "", by)
+	admExpect(t, "read a spent one", spent, http.StatusOK)
+	if spent.str("createdUserId") != reg.Account.UserID.String() || spent.str("consumedAt") == "" {
+		t.Errorf("a spent token reads %s", spent.raw)
 	}
-	if read["createdUserId"] != reg.Account.UserID.String() {
-		t.Fatalf("createdUserId = %v, want %s", read["createdUserId"], reg.Account.UserID)
-	}
-	if _, ok := read["consumedAt"].(string); !ok {
-		t.Fatalf("consumedAt not set on a spent token: %v", read)
-	}
-
-	// The person who registered is the first and holds qits:admin: a
-	// person's admin bearer reads too.
-	if !reg.Account.HasRole(idpcrypto.RoleAdmin) {
-		t.Fatalf("the person who registered is no admin: %v", reg.Account.Roles)
-	}
-	adminTok, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, reg.Account.UserID, reg.Account.Roles)
-	if err != nil {
-		t.Fatalf("admin bearer: %v", err)
-	}
-	if status, body := call(t, env, http.MethodGet, "/idp/api/register-tokens/"+id, "Bearer "+adminTok.AccessToken); status != http.StatusOK {
-		t.Fatalf("read as admin: status = %d, body = %v", status, body)
-	}
-}
-
-func TestRegisterTokenReadAnswers404ForAnUnknownID(t *testing.T) {
-	env := testkit.Start(t, testkit.Options{})
-	bearer := serviceBearer(t, env, env.Cfg.OnboardingClientID())
+	admin, _ := e.person("admin-", idpcrypto.RoleAdmin)
+	admExpect(t, "read as an admin", e.do(http.MethodGet, path, "", admBearer(e.cliBearer(admin))), http.StatusOK)
 	for _, id := range []string{uuid.NewString(), "not-a-uuid"} {
-		if status, body := call(t, env, http.MethodGet, "/idp/api/register-tokens/"+id, bearer); status != http.StatusNotFound {
-			t.Errorf("GET %s: status = %d, want 404; body = %v", id, status, body)
-		}
+		admExpect(t, "read "+id, e.do(http.MethodGet, door+"/"+id, "", by), http.StatusNotFound, "not_found")
 	}
 }
 
-func TestRegisterTokensRefuseEveryOtherClient(t *testing.T) {
+func TestRegisterTokensRefuseTheBearerOfEveryService(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
-	ctx := context.Background()
-	mint, err := env.RegisterTokens.Mint(ctx, "test", domain.RegisterTokenTTL)
+	mint, err := env.RegisterTokens.Mint(t.Context(), "test", domain.RegisterTokenTTL)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
-	readPath := "/idp/api/register-tokens/" + mint.ID.String()
-
 	expect := func(name, authorization string, want int) {
 		t.Helper()
-		if status, body := call(t, env, http.MethodPost, "/idp/api/register-tokens", authorization); status != want {
-			t.Errorf("%s mint: status = %d, want %d; body = %v", name, status, want, body)
-		}
-		if status, body := call(t, env, http.MethodGet, readPath, authorization); status != want {
-			t.Errorf("%s read: status = %d, want %d; body = %v", name, status, want, body)
+		for method, path := range map[string]string{http.MethodPost: "/idp/api/register-tokens", http.MethodGet: "/idp/api/register-tokens/" + mint.ID.String()} {
+			if status, body := call(t, env, method, path, authorization); status != want {
+				t.Errorf("%s, %s: status = %d, want %d; body = %v", name, method, status, want, body)
+			}
 		}
 	}
-
-	expect("another service client", serviceBearer(t, env, "dev-qits-ci"), http.StatusForbidden)
-	// qits-onboarding of another environment is not this one's.
-	expect("qits-onboarding of another environment", serviceBearer(t, env, "prod-qits-onboarding"), http.StatusForbidden)
-
-	// The right name, but the client is gone.
-	gone := serviceBearer(t, env, env.Cfg.OnboardingClientID())
-	if err := env.ServiceClients.Delete(ctx, env.Cfg.OnboardingClientID(), ""); err != nil {
-		t.Fatalf("delete onboarding client: %v", err)
-	}
-	expect("a deleted qits-onboarding client", gone, http.StatusForbidden)
-	_ = serviceBearer(t, env, env.Cfg.OnboardingClientID())
-
-	// The right sub, but an exchanged token (act) or a commissioned one
-	// (context_kind): never qits-onboarding itself.
-	active := env.Keys.Active()
-	sign := func(extra jwt.MapClaims) string {
-		now := time.Now().Unix()
-		claims := jwt.MapClaims{
-			"iss":    env.Cfg.Issuer,
-			"sub":    env.Cfg.OnboardingClientID(),
-			"aud":    []string{idpcrypto.PlatformAudience},
-			"groups": []string{idpcrypto.RoleSystem, idpcrypto.SelfRolePrefix + env.Cfg.OnboardingClientID()},
-			"iat":    now,
-			"exp":    now + 300,
-			"jti":    uuid.NewString(),
-		}
-		for k, v := range extra {
-			claims[k] = v
-		}
-		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-		tok.Header["kid"] = active.Kid
-		signed, err := tok.SignedString(active.Private)
-		if err != nil {
-			t.Fatalf("sign: %v", err)
-		}
-		return "Bearer " + signed
-	}
-	if status, _ := call(t, env, http.MethodGet, readPath, sign(nil)); status != http.StatusOK {
-		t.Fatalf("control: a well-formed onboarding bearer reads, got %d", status)
-	}
-	expect("an exchanged token", sign(jwt.MapClaims{"act": map[string]string{"sub": "dev-qits-egress"}}), http.StatusForbidden)
-	expect("a commissioned token", sign(jwt.MapClaims{"context_kind": "contract", "context_id": "run-1"}), http.StatusForbidden)
-
+	expect("a service client", serviceBearer(t, env, "dev-qits-ci"), http.StatusForbidden)
+	// It could until it was retired (qits-5483). A client of that name must get nothing from it.
+	expect("qits-onboarding", serviceBearer(t, env, "dev-qits-onboarding"), http.StatusForbidden)
 	expect("nobody", "", http.StatusUnauthorized)
 }
 
@@ -261,21 +171,8 @@ func TestAnAdminListsAndRevokesInvitations(t *testing.T) {
 	}
 }
 
-// qits-onboarding mints and reads as before, and may do no more.
-func TestOnboardingNeitherListsNorRevokes(t *testing.T) {
-	env := testkit.Start(t, testkit.Options{})
-	bearer := serviceBearer(t, env, env.Cfg.OnboardingClientID())
-	_, minted := call(t, env, http.MethodPost, "/idp/api/register-tokens", bearer)
-	id, _ := minted["id"].(string)
-	for method, path := range map[string]string{http.MethodGet: "/idp/api/register-tokens", http.MethodDelete: "/idp/api/register-tokens/" + id} {
-		if status, body := call(t, env, method, path, bearer); status != http.StatusForbidden {
-			t.Errorf("%s: %d %v, want 403", method, status, body)
-		}
-	}
-}
-
 // A service that somebody controls must not make itself an admin.
-func TestOnlyTheBootstrapAndOnboardingUseRegisterTokens(t *testing.T) {
+func TestOnlyTheBootstrapUsesRegisterTokens(t *testing.T) {
 	e, log := failedReadStart(t)
 	const door = "/idp/api/register-tokens"
 	admin, _ := e.person("admin-", idpcrypto.RoleAdmin)
