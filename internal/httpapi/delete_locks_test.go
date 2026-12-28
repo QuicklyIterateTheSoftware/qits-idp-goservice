@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -502,4 +503,66 @@ func TestADeletionBesideAResume(t *testing.T) {
 			t.Errorf("rows are left: %v", left)
 		}
 	})
+}
+
+// A sign-in whose tokens lie in the table in the reverse order of created_at (qits-5646). A deletion takes them by
+// created_at, the end of the sign-in as they lie, so without the user first each holds what the other one wants.
+func TestADeletionBesideTheEndOfASignIn(t *testing.T) {
+	ctx := context.Background()
+	for how, end := range map[string]func(r refreshing) error{
+		"a sign-out": func(r refreshing) error {
+			_, err := r.Workstations.Revoke(ctx, r.alice, r.family)
+			return err
+		},
+		"a spent token comes again": func(r refreshing) error {
+			// The deletion has not come to this token yet: it starts with the oldest.
+			if _, _, err := r.Workstations.Refresh(ctx, r.Cfg.AndroidClient, "newest"); domainCode(err) != "invalid_grant" {
+				return fmt.Errorf("the spent token is answered with %v", err)
+			}
+			return nil
+		},
+	} {
+		for _, first := range []string{"deletion", "end"} {
+			t.Run(how+", the "+first+" first", func(t *testing.T) {
+				e := admStart(t)
+				e.person("keeper-", idpcrypto.RoleAdmin)
+				r := refreshing{admEnv: e, phone: uuid.New(), family: uuid.New()}
+				r.alice, r.name = e.person("alice-")
+				for age, token := range []string{"newest", "middle", "oldest"} {
+					e.exec(`INSERT INTO idp_workstation_refresh_token
+						(id, family_id, client_id, token_hash, user_id, created_at, expires_at, absolute_expires_at, peer_id, used_at)
+						VALUES (gen_random_uuid(), $1, 'qits-android', $2, $3, now() - make_interval(mins => $5), now() + interval '1 day', now() + interval '1 day', $4, now())`,
+						r.family, idpcrypto.HashSecret(token), r.alice, r.phone, age)
+				}
+
+				held := e.holding("SELECT 1 FROM idp_workstation_refresh_token WHERE token_hash = $1 FOR UPDATE", idpcrypto.HashSecret("middle"))
+				ended := make(chan error, 1)
+				var deleted <-chan admResp
+				if first == "end" {
+					go func() { ended <- end(r) }()
+					e.waiting(1)
+					deleted = e.deleting(r.name, admAuth(e.sysBasic()))
+				} else {
+					deleted = e.deleting(r.name, admAuth(e.sysBasic()))
+					e.waiting(1)
+					go func() { ended <- end(r) }()
+				}
+				e.waiting(2)
+				// The one behind waits for the user, and holds no token.
+				if n := e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()
+					AND query LIKE '%name: LockUser :%'`); n != 1 {
+					t.Errorf("%d wait at LockUser, want 1", n)
+				}
+				e.letGo(held)
+
+				if err := <-ended; err != nil {
+					t.Errorf("the end: %v", err)
+				}
+				admExpect(t, "the deletion", <-deleted, http.StatusNoContent)
+				if n := e.signIns(r.phone); n != 0 {
+					t.Errorf("%d refresh tokens live on", n)
+				}
+			})
+		}
+	}
 }
