@@ -180,3 +180,62 @@ func TestNoOtherTokenHasTheRoleToCommissionAdminAgents(t *testing.T) {
 		}
 	}
 }
+
+// The start names who has admin agents from the time when every service client could commission them.
+func TestTheStartCountsTheAdminAgentsOfOthers(t *testing.T) {
+	env := domEnv(t)
+	ctx := context.Background()
+	for _, id := range []string{workspacesClient, "dev-qits-landing", "dev-qits-stt", "dev-qits-gone"} {
+		if _, err := env.ServiceClients.Create(ctx, id, "deployer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() string {
+		var out bytes.Buffer
+		env.ServiceClients.LogAdminAgentsOfOthers(ctx, slog.New(slog.NewTextHandler(&out, nil)))
+		return out.String()
+	}
+	var secrets []string
+	token := func(owner, kind string) string {
+		t.Helper()
+		tok, err := env.CommissionedTokens.Commission(ctx, owner, kind, "a", nil, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secrets = append(secrets, tok.Token, tok.Subject, tok.TokenID.String())
+		return tok.TokenID.String()
+	}
+	token(workspacesClient, "workspace-admin")
+	token("dev-qits-landing", "workspace")
+	ended := token("dev-qits-stt", "workspace-admin")
+	domExec(t, env.Pool, "UPDATE idp_token SET expires_at = now() - interval '1 minute' WHERE id = '"+ended+"'")
+	token("dev-qits-gone", "workspace-admin")
+	domExec(t, env.Pool, "DELETE FROM idp_service_client WHERE client_id = 'dev-qits-gone'")
+	if got := count(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "level=INFO") || !strings.Contains(got, "no service client other than") {
+		t.Errorf("with none of others: %s", got)
+	}
+
+	token("dev-qits-landing", "workspace-admin")
+	token("dev-qits-landing", "workspace-admin")
+	client, err := env.DynamicClients.Commission(ctx, "dev-qits-stt", "workspace-admin", "a", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets = append(secrets, client.ClientID, client.Secret)
+	// A client outlives its owner.
+	domExec(t, env.Pool, "DELETE FROM idp_service_client WHERE client_id = 'dev-qits-stt'")
+	got := count()
+	for _, want := range []string{"owner=dev-qits-landing tokens=2 clients=0", "owner=dev-qits-stt tokens=0 clients=1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the log lacks %q: %s", want, got)
+		}
+	}
+	if strings.Count(got, "level=WARN") != 2 || strings.Count(got, "\n") != 2 {
+		t.Errorf("not one line for each of two owners: %s", got)
+	}
+	for _, s := range secrets {
+		if strings.Contains(got, s) {
+			t.Errorf("the log has an id or a secret: %s", got)
+		}
+	}
+}

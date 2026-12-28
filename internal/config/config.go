@@ -363,9 +363,9 @@ func (c Config) CanonicalAuthority() string {
 // AgentCommissionerClientID is the client id of qits-workspaces, which alone commissions admin agents.
 // Its token alone has the role qits:admin-agent-commissioner (qits-5597), which the service sets by this name:
 // whoever renames the application of qits-workspaces changes it here first.
-// Every service client can commission a token of their kind, so whoever is asked what only an admin may do
-// has to look at its owner (qits-5558). It is no setting: a deployment setting that named another service
-// here would make that one an admin.
+// Before that every service client could commission a token of their kind, and an old one may still live, so
+// whoever is asked what only an admin may do has to look at its owner (qits-5558). It is no setting: a
+// deployment setting that named another service here would make that one an admin.
 func (c Config) AgentCommissionerClientID() string {
 	return c.Environment + "-qits-workspaces-goservice"
 }

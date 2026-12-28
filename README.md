@@ -86,7 +86,8 @@ The service client of qits-workspaces, `<QITS_ENVIRONMENT>-qits-workspaces-goser
 - No route and no setting writes the field. The idp sets it when that client is created, and at each start, where it also takes it from every other client. So it is there on a new platform, and stays over a new secret and a client that was deleted and created again.
 - The view of a service client shows it, left out when it is false. The log line `service client authenticated` has the roles of the client.
 - No commissioned credential has the role, and a token exchange drops it.
-- A service client without the role that commissions the kind `workspace-admin`, as a token or as a client, is logged as a WARN with its name. It is still allowed; the next release of qits-5597 refuses it.
+- A service client without the role that commissions the kind `workspace-admin`, as a token or as a client, answers 403, and the log has a WARN with its name.
+- What other service clients commissioned before that lives on. At its start the idp logs how many such tokens and clients there are, a WARN for each owner, or one line that there are none.
 - The name is in `Config.AgentCommissionerClientID`. Whoever renames the application of qits-workspaces releases the idp with the new name first.
 
 ## Who may manage service clients
@@ -105,7 +106,7 @@ Whoever may rotate a service client's secret gets the new one, and with it all r
 
 An admin agent (`qits:admin-agent`) may do what a person with `qits:admin` may (the owner, 2026-12-27; qits-5558): the invitations, device tokens for any user, the users and their subjects. Take no right from it without asking the owner.
 
-- Only one whose credential qits-workspaces commissioned, and still has, counts. Every service client can commission a token of the kind `workspace-admin`, and would else be an admin by it. Such a token answers 403 here, and the log has a WARN with its owner.
+- Only one whose credential qits-workspaces commissioned, and still has, counts. A token of the kind `workspace-admin` that another service client commissioned, before only qits-workspaces could, answers 403 here, and the log has a WARN with its owner.
 - A JWT is checked against that credential for each request, so one that was made for an ended agent opens nothing.
 - What it makes or revokes has `agent:<id>` as its maker, the id being the claim `agent_id`, or the subject of a token without one. The agent's end does not end its invitations and links: they end by themselves, or when an admin revokes them, or with the person it worked for.
 - The token of an agent can name the person it works for: `userId` of `POST /idp/api/tokens` (qits-5568). It is no claim, is in no JWT, and gives no right. When that person is deleted, the agent's token ends in the same transaction, and its open invitations and links are revoked, also those of an agent that was removed before. A person who does not exist answers 409 `conflict`. A token without `userId` names nobody, and outlives everybody.

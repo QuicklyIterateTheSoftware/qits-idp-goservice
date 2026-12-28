@@ -217,12 +217,18 @@ func TestTheDeskServicesAndOtherAgentsStayOut(t *testing.T) {
 	// A person has no Basic either.
 	id, secret := e.workspacesClient("workspace-admin", "by-basic")
 	refused["an admin agent's client by Basic"] = admAuth(admBasic(id, secret))
-	// Another service client makes itself no admin by commissioning an admin agent.
-	own := e.mustCommissionToken(`{"contextKind":"workspace-admin","contextId":"self"}`).str("token")
-	id, secret = e.mustCommissionClient("workspace-admin", "self")
-	refused["an admin agent of another service"] = admBearer(own)
-	refused["its JWT"] = admBearer(e.introspected(own))
-	refused["the JWT of such a client"] = admBearer(e.mustClientToken(id, secret))
+	// Another service client is no admin by an admin agent that it commissioned before qits-5597.
+	own, err := e.CommissionedTokens.Commission(t.Context(), e.sysID, "workspace-admin", "self", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := e.DynamicClients.Commission(t.Context(), e.sysID, "workspace-admin", "self", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused["an admin agent of another service"] = admBearer(own.Token)
+	refused["its JWT"] = admBearer(e.introspected(own.Token))
+	refused["the JWT of such a client"] = admBearer(e.mustClientToken(client.ClientID, client.Secret))
 	for name, by := range refused {
 		for _, d := range adminAgentDoors() {
 			admExpect(t, name+" on "+d.name, e.do(d.method, d.path, d.body, by), http.StatusForbidden, "access_denied")

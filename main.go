@@ -118,6 +118,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 			log.Error("qits-idp-goservice stopped", "error", err)
 		}
 	}()
+	serviceClients.LogAdminAgentsOfOthers(ctx, log)
 
 	networkAccess := connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens)
 	nodes := connect.NewNodes(cfg.NodesURL, selfTokens, domain.NewNodesMemory(pool), networkAccess, log)

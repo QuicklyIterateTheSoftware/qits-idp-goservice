@@ -383,7 +383,7 @@ func TestAdmCommissionedTokenKindsAndExpiry(t *testing.T) {
 		t.Errorf("project-agent roles = %v", roles)
 	}
 
-	wa := e.mustCommissionToken(`{"contextKind":"workspace-admin","contextId":"wa"}`)
+	wa := e.workspacesToken(`{"contextKind":"workspace-admin","contextId":"wa"}`)
 	if roles := admStrings(introspect(wa.str("token")).obj()["roles"]); len(roles) != 3 || roles[1] != idpcrypto.RoleAdminAgent {
 		t.Errorf("workspace-admin roles = %v", roles)
 	}

@@ -815,9 +815,12 @@ func CommissionClient400(body OAuthError) CommissionClientAnswer {
 // session is not taken here.
 func CommissionClient401() CommissionClientAnswer { return CommissionClientAnswer{apicall.Empty(401)} }
 
-// CommissionClient403 answers 403. Not a service client with qits:system. A commissioned
-// client is refused.
-func CommissionClient403() CommissionClientAnswer { return CommissionClientAnswer{apicall.Empty(403)} }
+// CommissionClient403 answers 403. Not a service client with qits:system: a commissioned
+// client is refused. Also one without qits:admin-agent-commissioner that asks for the
+// contextKind workspace-admin (qits-5597).
+func CommissionClient403(body OAuthError) CommissionClientAnswer {
+	return CommissionClientAnswer{apicall.JSON(403, body)}
+}
 
 // CommissionClient500 answers 500. The idp could not answer
 func CommissionClient500(body OAuthError) CommissionClientAnswer {
@@ -2017,9 +2020,12 @@ func CommissionToken400(body OAuthError) CommissionTokenAnswer {
 // session is not taken here.
 func CommissionToken401() CommissionTokenAnswer { return CommissionTokenAnswer{apicall.Empty(401)} }
 
-// CommissionToken403 answers 403. Not a service client with qits:system. A commissioned
-// client is refused.
-func CommissionToken403() CommissionTokenAnswer { return CommissionTokenAnswer{apicall.Empty(403)} }
+// CommissionToken403 answers 403. Not a service client with qits:system: a commissioned
+// client is refused. Also one without qits:admin-agent-commissioner that asks for the
+// contextKind workspace-admin (qits-5597).
+func CommissionToken403(body OAuthError) CommissionTokenAnswer {
+	return CommissionTokenAnswer{apicall.JSON(403, body)}
+}
 
 // CommissionToken409 answers 409. The token's subject belongs to another service client, or
 // there is no user with the given userId; error_description says which

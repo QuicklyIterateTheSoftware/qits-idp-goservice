@@ -60,6 +60,52 @@ func (q *Queries) ConsumeRegisterToken(ctx context.Context, arg ConsumeRegisterT
 	return result.RowsAffected(), nil
 }
 
+const countAdminAgentsOfOthers = `-- name: CountAdminAgentsOfOthers :many
+SELECT a.owner, count(*) FILTER (WHERE a.token) AS tokens, count(*) FILTER (WHERE NOT a.token) AS clients
+FROM (SELECT t.owner, true AS token
+      FROM idp_token t
+      WHERE t.context_kind = 'workspace-admin'
+        AND (t.expires_at IS NULL OR t.expires_at > $1::timestamptz)
+        AND EXISTS (SELECT 1 FROM idp_service_client s WHERE s.client_id = t.owner)
+      UNION ALL
+      SELECT c.owner, false FROM idp_client c WHERE c.context_kind = 'workspace-admin') a
+WHERE a.owner <> $2::text
+GROUP BY a.owner
+ORDER BY a.owner
+`
+
+type CountAdminAgentsOfOthersParams struct {
+	Now          pgtype.Timestamptz
+	Commissioner string
+}
+
+type CountAdminAgentsOfOthersRow struct {
+	Owner   string
+	Tokens  int64
+	Clients int64
+}
+
+// A token whose owner is gone opens nothing; a client still does.
+func (q *Queries) CountAdminAgentsOfOthers(ctx context.Context, arg CountAdminAgentsOfOthersParams) ([]CountAdminAgentsOfOthersRow, error) {
+	rows, err := q.db.Query(ctx, countAdminAgentsOfOthers, arg.Now, arg.Commissioner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountAdminAgentsOfOthersRow
+	for rows.Next() {
+		var i CountAdminAgentsOfOthersRow
+		if err := rows.Scan(&i.Owner, &i.Tokens, &i.Clients); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countWebAuthnCredentialsByUser = `-- name: CountWebAuthnCredentialsByUser :one
 SELECT count(*) FROM idp_webauthn_credential WHERE user_id = $1
 `

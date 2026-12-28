@@ -169,6 +169,20 @@ RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_
 -- name: DeleteCommissionedToken :execrows
 DELETE FROM idp_token WHERE id = $1;
 
+-- A token whose owner is gone opens nothing; a client still does.
+-- name: CountAdminAgentsOfOthers :many
+SELECT a.owner, count(*) FILTER (WHERE a.token) AS tokens, count(*) FILTER (WHERE NOT a.token) AS clients
+FROM (SELECT t.owner, true AS token
+      FROM idp_token t
+      WHERE t.context_kind = 'workspace-admin'
+        AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now)::timestamptz)
+        AND EXISTS (SELECT 1 FROM idp_service_client s WHERE s.client_id = t.owner)
+      UNION ALL
+      SELECT c.owner, false FROM idp_client c WHERE c.context_kind = 'workspace-admin') a
+WHERE a.owner <> sqlc.arg(commissioner)::text
+GROUP BY a.owner
+ORDER BY a.owner;
+
 -- Users & roles
 -- name: GetUserByID :one
 SELECT id, username, password_hash, created_at

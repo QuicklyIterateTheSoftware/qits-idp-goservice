@@ -41,6 +41,14 @@ func start(t *testing.T) (*testkit.Env, *states) {
 		RegisterTokenMinters:     []string{stateCaller},
 		ServiceClientCollectors:  []string{stateCaller},
 	})
+	// The caller of the states stands for qits-workspaces too, which commissions admin agents (qits-5597).
+	_, err := env.Pool.Exec(t.Context(), "UPDATE idp_service_client SET commissions_admin_agents = true WHERE client_id = $1", stateCaller)
+	if err == nil {
+		err = env.ServiceClients.Reload(t.Context())
+	}
+	if err != nil {
+		t.Fatalf("let %s commission admin agents: %v", stateCaller, err)
+	}
 	return env, newStates(t, env)
 }
 

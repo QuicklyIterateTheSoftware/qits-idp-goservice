@@ -355,25 +355,30 @@ func (h *Handler) IntrospectSession(ctx context.Context, call apigen.IntrospectS
 	})), nil
 }
 
-// checkAdminAgentCommission logs a service client that commissions an admin agent, as a token or as a
-// client, without the role for it (qits-5597). It is still allowed: the next release refuses it.
-func (h *Handler) checkAdminAgentCommission(ctx context.Context, contextKind string) {
+// checkAdminAgentCommission refuses a service client that commissions an admin agent, as a token or as a
+// client, without the role for it (qits-5597), and logs its name.
+func (h *Handler) checkAdminAgentCommission(ctx context.Context, contextKind string) error {
 	client := callerOf(ctx).client
 	if !containsStr(idpcrypto.CommissionRoles(strings.TrimSpace(contextKind)), idpcrypto.RoleAdminAgent) ||
-		client.HasRole(idpcrypto.RoleAdminAgentCommissioner) || h.Log == nil {
-		return
+		client.HasRole(idpcrypto.RoleAdminAgentCommissioner) {
+		return nil
 	}
-	h.Log.WarnContext(ctx, "a service client without the role for it commissions an admin agent; a later release refuses it",
-		"caller", client.ClientID)
+	if h.Log != nil {
+		h.Log.WarnContext(ctx, "a service client without the role for it asked to commission an admin agent; it was refused",
+			"caller", client.ClientID)
+	}
+	return idpcrypto.AccessDenied(idpcrypto.RoleAdminAgentCommissioner + " is required to commission an admin agent")
 }
 
 func (h *Handler) CommissionClient(ctx context.Context, call apigen.CommissionClientCall) (apigen.CommissionClientAnswer, error) {
-	refused := refusals[apigen.CommissionClientAnswer]{400: apigen.CommissionClient400, 500: apigen.CommissionClient500}
+	refused := refusals[apigen.CommissionClientAnswer]{400: apigen.CommissionClient400, 403: apigen.CommissionClient403, 500: apigen.CommissionClient500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
-	h.checkAdminAgentCommission(ctx, req.ContextKind)
+	if err := h.checkAdminAgentCommission(ctx, req.ContextKind); err != nil {
+		return refuse(h, ctx, err, refused)
+	}
 	rec, err := h.DynamicClients.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
@@ -435,7 +440,7 @@ func (h *Handler) DecommissionClient(ctx context.Context, call apigen.Decommissi
 }
 
 func (h *Handler) CommissionToken(ctx context.Context, call apigen.CommissionTokenCall) (apigen.CommissionTokenAnswer, error) {
-	refused := refusals[apigen.CommissionTokenAnswer]{400: apigen.CommissionToken400, 409: apigen.CommissionToken409, 500: apigen.CommissionToken500}
+	refused := refusals[apigen.CommissionTokenAnswer]{400: apigen.CommissionToken400, 403: apigen.CommissionToken403, 409: apigen.CommissionToken409, 500: apigen.CommissionToken500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
@@ -448,7 +453,9 @@ func (h *Handler) CommissionToken(ctx context.Context, call apigen.CommissionTok
 		}
 		person = &id
 	}
-	h.checkAdminAgentCommission(ctx, req.ContextKind)
+	if err := h.checkAdminAgentCommission(ctx, req.ContextKind); err != nil {
+		return refuse(h, ctx, err, refused)
+	}
 	rec, err := h.CommissionedTokens.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs, req.ExpiresIn, person)
 	if err != nil {
 		return refuse(h, ctx, err, refused)

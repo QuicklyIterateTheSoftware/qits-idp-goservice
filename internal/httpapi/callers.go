@@ -327,8 +327,8 @@ func (h *Handler) requireAdminAgent(ctx context.Context, r *http.Request, claims
 }
 
 // liveAdminAgent admits an admin agent whose credential was found. qits-workspaces has to have commissioned
-// it, and still exist: every other service client could else commission itself an admin agent, and be here
-// what requireRegisterTokenCaller refuses it.
+// it, and still exist: before qits-5597 every other service client could commission itself an admin agent, and
+// would be here what requireRegisterTokenCaller refuses it.
 func (h *Handler) liveAdminAgent(ctx context.Context, r *http.Request, owner, subject string, claims map[string]string, person *uuid.UUID) callerResult {
 	refused := callerResult{err: idpcrypto.AccessDenied("live qits:admin-agent required")}
 	if owner != h.Cfg.AgentCommissionerClientID() {

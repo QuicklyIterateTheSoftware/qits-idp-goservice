@@ -65,8 +65,8 @@ func TestTheClientOfQitsWorkspacesShowsThatItCommissionsAdminAgents(t *testing.T
 	}
 }
 
-// Until the door asks for the role, a client without it is let in and named in the log.
-func TestAnAdminAgentCommissionedWithoutTheRoleIsLogged(t *testing.T) {
+// Criteria 3 and 6 of qits-5597, for a token and for a client.
+func TestOnlyWhoHasTheRoleCommissionsAdminAgents(t *testing.T) {
 	e := admStart(t)
 	workspaces := e.workspaces()
 	var log bytes.Buffer
@@ -74,7 +74,7 @@ func TestAnAdminAgentCommissionedWithoutTheRoleIsLogged(t *testing.T) {
 	for _, path := range []string{"/idp/api/tokens", "/idp/api/clients"} {
 		for name, c := range map[string]struct {
 			auth, kind string
-			logged     bool
+			refused    bool
 		}{
 			"qits-workspaces":           {workspaces, "workspace-admin", false},
 			"another service":           {e.sysBasic(), "workspace-admin", true},
@@ -84,9 +84,20 @@ func TestAnAdminAgentCommissionedWithoutTheRoleIsLogged(t *testing.T) {
 		} {
 			log.Reset()
 			r := e.do(http.MethodPost, path, `{"contextKind":"`+c.kind+`","contextId":"x"}`, admAuth(c.auth))
-			admExpect(t, name+" at "+path, r, http.StatusCreated)
-			if got := strings.Contains(log.String(), "level=WARN") && strings.Contains(log.String(), "caller="+e.sysID); got != c.logged {
-				t.Errorf("%s at %s: logged %v, want %v: %s", name, path, got, c.logged, log.String())
+			if c.refused {
+				admExpect(t, name+" at "+path, r, http.StatusForbidden, "access_denied")
+			} else {
+				admExpect(t, name+" at "+path, r, http.StatusCreated)
+			}
+			if got := strings.Contains(log.String(), "level=WARN") && strings.Contains(log.String(), "caller="+e.sysID); got != c.refused {
+				t.Errorf("%s at %s: logged %v, want %v: %s", name, path, got, c.refused, log.String())
+			}
+		}
+		list := e.do(http.MethodGet, path, "", admAuth(e.sysBasic()))
+		admExpect(t, "list "+path, list, http.StatusOK)
+		for _, c := range list.list() {
+			if c["contextKind"] == "workspace-admin" {
+				t.Errorf("%s: a refused one was made: %v", path, c)
 			}
 		}
 	}

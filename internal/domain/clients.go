@@ -234,6 +234,28 @@ func (s *ServiceClients) setAdminAgentCommissioner(ctx context.Context) error {
 	return nil
 }
 
+// LogAdminAgentsOfOthers logs, by owner, how many live credentials of admin agents service clients other than
+// qits-workspaces have: they could commission them before qits-5597. It counts only, and decides nothing.
+func (s *ServiceClients) LogAdminAgentsOfOthers(ctx context.Context, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, statementPatience)
+	defer cancel()
+	owners, err := store.New(s.pool).CountAdminAgentsOfOthers(ctx, store.CountAdminAgentsOfOthersParams{
+		Now:          pgtype.Timestamptz{Time: s.now(), Valid: true},
+		Commissioner: s.cfg.AgentCommissionerClientID(),
+	})
+	if err != nil {
+		log.WarnContext(ctx, "the admin agents that qits-workspaces did not commission could not be counted", "error", err)
+		return
+	}
+	for _, o := range owners {
+		log.WarnContext(ctx, "a service client other than qits-workspaces has live credentials of admin agents",
+			"owner", o.Owner, "tokens", o.Tokens, "clients", o.Clients)
+	}
+	if len(owners) == 0 {
+		log.InfoContext(ctx, "no service client other than qits-workspaces has live credentials of admin agents")
+	}
+}
+
 // Reload loads all service clients from Postgres into the in-memory map.
 func (s *ServiceClients) Reload(ctx context.Context) error {
 	rows, err := store.New(s.pool).ListServiceClients(ctx)

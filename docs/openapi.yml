@@ -1085,7 +1085,11 @@ paths:
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
-          description: "Not a service client with qits:system. A commissioned client is refused."
+          description: "Not a service client with qits:system: a commissioned client is refused. Also one without qits:admin-agent-commissioner that asks for the contextKind workspace-admin (qits-5597)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "500":
           description: "The idp could not answer"
           content:
@@ -2154,7 +2158,11 @@ paths:
         "401":
           description: "No Basic client credentials, or wrong ones. A bearer or a session is not taken here."
         "403":
-          description: "Not a service client with qits:system. A commissioned client is refused."
+          description: "Not a service client with qits:system: a commissioned client is refused. Also one without qits:admin-agent-commissioner that asks for the contextKind workspace-admin (qits-5597)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "409":
           description: "The token's subject belongs to another service client, or there is no user with the given userId; error_description says which"
           content:

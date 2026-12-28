@@ -113,7 +113,7 @@ func TestAdmServiceClientReads(t *testing.T) {
 	e.createServiceClient("svc-read")
 	admin, _ := e.person("admin-", idpcrypto.RoleAdmin)
 	plain, _ := e.person("plain-")
-	waID, waSecret := e.mustCommissionClient("workspace-admin", "wa")
+	waID, waSecret := e.workspacesClient("workspace-admin", "wa")
 	deskID, deskSecret := e.mustCommissionClient("desk-delivery", "desk")
 
 	readers := map[string]admOpt{
