@@ -404,6 +404,17 @@ func (q *Queries) MarkSwept(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const nodesHaveDevices = `-- name: NodesHaveDevices :one
+SELECT EXISTS (SELECT 1 FROM idp_nodes_have_devices)
+`
+
+func (q *Queries) NodesHaveDevices(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, nodesHaveDevices)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const replaceOldestDeviceToken = `-- name: ReplaceOldestDeviceToken :exec
 UPDATE idp_register_token
 SET revoked_at = clock_timestamp(), revoked_by = $1
@@ -444,6 +455,15 @@ type RevokeDeviceTokensOfUserParams struct {
 
 func (q *Queries) RevokeDeviceTokensOfUser(ctx context.Context, arg RevokeDeviceTokensOfUserParams) error {
 	_, err := q.db.Exec(ctx, revokeDeviceTokensOfUser, arg.Now, arg.RevokedBy, arg.UserID)
+	return err
+}
+
+const setNodesHaveDevices = `-- name: SetNodesHaveDevices :exec
+INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) SetNodesHaveDevices(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setNodesHaveDevices)
 	return err
 }
 

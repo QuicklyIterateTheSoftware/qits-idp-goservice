@@ -1,0 +1,679 @@
+{
+  "consumer": {
+    "name": "qits-idp-goservice"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "references": {
+          "qits-event": {
+            "app": "nodes-control-goservice",
+            "event": "DeviceRemoved",
+            "listener": "qits-idp-goservice.DeviceRemoved",
+            "operationId": "removeDevice"
+          }
+        }
+      },
+      "contents": {
+        "content": {
+          "deviceId": "00000000-0000-4000-8000-000000000001",
+          "name": "phone",
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "reason": "removed"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "DeviceRemoved published by removeDevice to qits-idp-goservice.DeviceRemoved",
+      "matchingRules": {
+        "body": {
+          "$.deviceId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          },
+          "$.name": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.owner": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          },
+          "$.reason": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device of a person, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "getDevice"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "event": "PeerRevoked",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "PeerRevoked: getDevice",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device of a person, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/nodes/api/devices/${device}",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "GET",
+        "path": "/nodes/api/devices/00000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "removedAt": null
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "createDevice"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: createDevice",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an entrance for devices, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "managed": true,
+            "name": "phone",
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "cGhvbmUgICAgICAgICAgICAgICAgICAgICAgICAgICA="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/nodes/api/devices"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "getDeviceConnection"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: getDeviceConnection",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an entrance for devices, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/nodes/api/devices/${device}/connection",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "GET",
+        "path": "/nodes/api/devices/00000000-0000-4000-8000-000000000001/connection"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "address": "100.99.0.1",
+            "addressRange": "100.99.0.0/24",
+            "allowedIps": [
+              "10.231.0.0/16"
+            ],
+            "device": "00000000-0000-4000-8000-000000000001",
+            "dns": "10.231.64.1",
+            "domain": "example.org",
+            "endpoint": "public.laptop.nodes.example.org:27812",
+            "mtu": 1280,
+            "publicKey": "bGFwdG9wICAgICAgICAgICAgICAgICAgICAgICAgICA="
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.address": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.addressRange": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.allowedIps": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 1,
+                  "min": 1
+                }
+              ]
+            },
+            "$.allowedIps[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.device": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.dns": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.domain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.endpoint": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.mtu": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "listDevices"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "schedule",
+            "schedule": "the clean-up of devices whose register token ended, every 30 s"
+          }
+        }
+      },
+      "description": "the clean-up of devices whose register token ended, every 30 s: listDevices",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device of a person, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "query": {
+            "owner": {
+              "expression": "${owner}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "matchingRules": {
+          "query": {
+            "owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/nodes/api/devices",
+        "query": {
+          "owner": [
+            "00000000-0000-4000-8000-000000000002"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "devices": [
+              {
+                "createdAt": "2026-01-01T00:00:00Z",
+                "id": "00000000-0000-4000-8000-000000000001",
+                "publicKey": "cGhvbmUgICAgICAgICAgICAgICAgICAgICAgICAgICA="
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.devices": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 1,
+                  "min": 1
+                }
+              ]
+            },
+            "$.devices[*].createdAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})$"
+                }
+              ]
+            },
+            "$.devices[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.devices[*].publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
+            "operationId": "removeDevice"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "schedule",
+            "schedule": "the clean-up of devices whose register token ended, every 30 s"
+          }
+        }
+      },
+      "description": "the clean-up of devices whose register token ended, every 30 s: removeDevice",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device of a person, asked by a service",
+          "params": {
+            "authorization": "Bearer contract-qits-system",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/nodes/api/devices/${device}",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "DELETE",
+        "path": "/nodes/api/devices/00000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "nodes-control-goservice"
+  }
+}

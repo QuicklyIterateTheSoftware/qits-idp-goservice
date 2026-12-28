@@ -867,13 +867,30 @@ type RevokedFamily struct {
 // qits-network-access' PeerRevoked means to the idp: the phone that peer was
 // is no longer trusted, so its session ends. Repeating it is harmless.
 func (w *WorkstationCredentials) RevokeByPeer(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
+	families, err := w.familiesOf(ctx, peerID)
+	if err != nil {
+		return nil, err
+	}
+	return w.revokeAll(ctx, families)
+}
+
+// familiesOf are the live refresh families bound to a device.
+func (w *WorkstationCredentials) familiesOf(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
 	rows, err := store.New(w.pool).ListRefreshFamiliesByPeer(ctx, toPGUUID(peerID))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]RevokedFamily, 0, len(rows))
 	for _, r := range rows {
-		fam := RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)}
+		out = append(out, RevokedFamily{FamilyID: fromPGUUID(r.FamilyID), UserID: fromPGUUID(r.UserID)})
+	}
+	return out, nil
+}
+
+// revokeAll answers those it ended.
+func (w *WorkstationCredentials) revokeAll(ctx context.Context, families []RevokedFamily) ([]RevokedFamily, error) {
+	out := make([]RevokedFamily, 0, len(families))
+	for _, fam := range families {
 		found, err := w.Revoke(ctx, fam.UserID, fam.FamilyID)
 		if err != nil {
 			return out, err

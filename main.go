@@ -119,6 +119,9 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		}
 	}()
 
+	// The nodes are asked by the listener of PeerRevoked too.
+	nodes := connect.NewNodes(cfg.NodesURL, selfTokens, domain.NewNodesMemory(pool), log)
+
 	// The holder exists before the bus so its durable listener can be on it.
 	certificate, err := certificateFromEnv(cfg, selfTokens)
 	if err != nil {
@@ -126,8 +129,9 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	}
 
 	// Optional eventstream: the outbox for UserDeleted, the durable listener
-	// for qits-network-access' PeerRevoked, which ends the qits-android
-	// sessions bound to the revoked peer, and, with a certificate holder, the
+	// for qits-network-access' PeerRevoked and the one for the nodes'
+	// DeviceRemoved, which end the qits-android sessions bound to the
+	// device, and, with a certificate holder, the
 	// durable listener for qits-certificates' CertificateIssued and
 	// CertificateExpiring, which fetches a new certificate without a restart.
 	var (
@@ -158,7 +162,14 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		}
 		listeners := []eventstream.Listener{
 			domain.PeerRevokedListener(func(ctx context.Context, peerID uuid.UUID) ([]domain.RevokedFamily, error) {
-				return workstations.RevokeByPeer(ctx, peerID)
+				revoked, kept, err := workstations.RevokeByRevokedPeer(ctx, peerID, nodes.Active)
+				for _, fam := range kept {
+					log.Info("network-access peer revoked; its app session stays, for the phone moved to the nodes", "peerId", peerID, "familyId", fam.FamilyID, "userId", fam.UserID)
+				}
+				return revoked, err
+			}, log),
+			domain.DeviceRemovedListener(func(ctx context.Context, id uuid.UUID, owner string) ([]domain.RevokedFamily, error) {
+				return workstations.RevokeByDevice(ctx, id, owner)
 			}, log),
 		}
 		if certificate != nil {
@@ -211,7 +222,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 
 	// Connecting devices (qits-5479). Nothing waits for it, and no fault of it stops the sign-in. The
 	// door and the sweeper start once the listeners are there.
-	network := connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens)
+	network := connect.Both(connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens), nodes)
 	public, private := connect.Sites(registerTokens, network, cfg.CanonicalOrigin(), cfg.PublicOrigin, log)
 	door := &connect.Door{
 		Tokens:       registerTokens,
@@ -302,6 +313,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	// They end with ctx, as the listeners do, so both drain at the same time.
 	bgWG.Go(func() { door.Run(bgCtx) })
 	bgWG.Go(func() { sweeper.Run(bgCtx) })
+	bgWG.Go(func() { nodes.Watch(bgCtx) })
 	bgWG.Go(func() { serverWatch.Run(bgCtx) })
 
 	log.Info("qits-idp-goservice listening",

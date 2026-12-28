@@ -130,6 +130,8 @@ type Config struct {
 	// NetworkAccessURL is qits-network-access with its path (QITS_NETWORK_ACCESS_URL),
 	// which connects the devices; "" without a domain.
 	NetworkAccessURL string
+	// NodesURL is the service of the nodes with its path (QITS_NODES_URL), https://nodes.<domain>/nodes by default.
+	NodesURL string
 
 	// Eventstream & Frontend
 	EventstreamEnabled bool
@@ -249,6 +251,11 @@ func Load() (Config, error) {
 		networkAccessURL = "https://network-access.qits." + domain + "/network-access"
 	}
 
+	nodesURL := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_NODES_URL")), "/")
+	if nodesURL == "" && rawDomain != "" {
+		nodesURL = "https://nodes." + domain + "/nodes"
+	}
+
 	challengeKey := os.Getenv("QITS_IDP_WEBAUTHN_CHALLENGE_KEY")
 	if challengeKey == "" {
 		challengeKey = os.Getenv("QUARKUS_HTTP_AUTH_SESSION_ENCRYPTION_KEY")
@@ -325,6 +332,7 @@ func Load() (Config, error) {
 		DBRetryDeadline:          15 * time.Second,
 		PublicOrigin:             publicOrigin(os.Getenv("QITS_PUBLIC_ENDPOINT_HOST"), os.Getenv("QITS_PUBLIC_ENDPOINT_PORT")),
 		NetworkAccessURL:         networkAccessURL,
+		NodesURL:                 nodesURL,
 		EventstreamEnabled:       eventstreamEnabled,
 		EventsURL:                eventsURL,
 		WebUIDir:                 envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),

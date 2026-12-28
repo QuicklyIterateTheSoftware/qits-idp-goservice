@@ -22,6 +22,7 @@ var entityDocs = entitydocs.Options{
 		"idp_user_role":                 entitydocs.Domain("register", "login", "listUsers", "introspectSession"),
 		"idp_register_token":            entitydocs.Domain("mintRegisterToken", "getRegisterToken", "listRegisterTokens", "revokeRegisterToken", "getRegisterOptions", "register", "getRegisterDevice", "listDeviceTokens", "mintDeviceToken", "revokeDeviceToken", "connectDevice"),
 		"idp_download_signing_key":      entitydocs.Technical("One-row seed of the key that signs the download keys of the register tokens"),
+		"idp_nodes_have_devices":        entitydocs.Technical("One-row marker that the service of the nodes has answered for devices once"),
 		"idp_webauthn_credential":       entitydocs.Domain("getRegisterOptions", "register", "getLoginOptions", "login", "listPasskeys", "deletePasskey"),
 		"idp_session":                   entitydocs.Domain("login", "register", "resume", "logout", "introspectSession", "authorize"),
 		"idp_device":                    entitydocs.Domain("login", "resume", "logout", "listRememberedDevices", "revokeRememberedDevice"),

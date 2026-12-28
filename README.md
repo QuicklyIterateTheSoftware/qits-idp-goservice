@@ -24,6 +24,13 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 
 `qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
+**While phones move to the nodes (qits-5348)** a phone registers at the service of the nodes with the same id, and its old entry is revoked later.
+
+- A `PeerRevoked` ends no sign-in while the nodes have an active device with that id that belongs to the same person. Somebody else's device with the id counts for nothing.
+- `DeviceRemoved` of the nodes (durable listener `qits-idp-goservice.DeviceRemoved`) ends the owner's sign-ins on that device, whatever the old network says. It does not touch the old network: to remove a lost phone that is in both, remove it in both.
+- **When the nodes give no answer**, no sign-in is ended on a guess. The event stays owed and is offered again by every catch-up until they answer, so a lost phone can stay signed in that long; later ones can wait behind it, and the listener logs the reason. `DELETE /idp/api/devices/{familyId}` ends a sign-in at once, without the nodes.
+- A platform can have no nodes, or ones from before the devices. Until the nodes have answered for devices once, a missing answer means that they have none, and everything is as before. The idp asks every 5 minutes until then and remembers it for good (`idp_nodes_have_devices`).
+
 ## When the database cannot be read
 
 A failed read is never a refusal: the answer is `500 {"error":"server_error","error_description":"internal server error"}`, and the cause is logged once (at debug when only the caller left). `401 invalid_client`, `404 not_found` and the other refusals mean that the credential was judged. A service client whose row is cached keeps signing in with its right secret without the database; any other secret is checked against a fresh read, and gets the 500 when that read fails.
@@ -151,9 +158,10 @@ A register token of its own form (qits-5479) also connects one device to the pri
 **The join** is `POST /connect/redeem` on the public host and `POST /idp/join/redeem` on the private one, with `{token, publicKey, name}`. It answers 201 with `connection` and `next`.
 
 - The token belongs to the first device that asks. The same device gets the same answer until the token ends, so it keeps its key pair over a repeat. Another device gets 409 `used-by-another-device`.
-- `name-taken` and `revoked` are 409 too. 503 and 429 `try-again`: the token is still good.
+- `name-taken`, `revoked` and `too-many-devices` are 409 too. 503 and 429 `try-again`: the token is still good.
 - Everything that is wrong with a token is one 403 `token-refused`. So is a key that is somebody else's device; the log says which.
-- Nothing of the database is held while qits-network-access is asked. The devices are behind the interface `connect.Network`, since they move to another service later (qits-5348).
+- Nothing of the database is held while qits-network-access is asked. The devices are behind the interface `connect.Network`.
+- Both networks are behind it (`connect.Networks`). A new device goes to qits-network-access; the constant `newDevicesAtNodes` in `internal/connect/network.go` changes that by a release. A removal asks both, and is tried again until both did it. The page below `/connect` knows only the old network, and has to learn the other before the constant changes.
 
 **The registration has to claim the device.** A stranger may have opened the link first, so a device that joined with an invitation becomes the person's only by their word.
 
@@ -170,12 +178,13 @@ A register token of its own form (qits-5479) also connects one device to the pri
 - `.config/qits/endpoints.yml` declares the path to the deployer, with `on_demand`. Without that file the deployer names no public host, and there is no door: devices are connected on the private network only.
 - When the database cannot be read, the door stays as it is for 5 minutes and then closes.
 - A session that is still open 7 minutes after a token was last seen open is a fault: a WARN and the gauge `qits.idp.public.door.overdue`, on which `.config/qits/observability.yml` has a rule.
-- No fault of the ingress, of qits-network-access or of the signing key touches the sign-in or the readiness.
+- No fault of the ingress, of qits-network-access, of the nodes or of the signing key touches the sign-in or the readiness.
 
 | Setting | Default | What |
 | --- | --- | --- |
 | `QITS_PUBLIC_ENDPOINT_HOST`, `QITS_PUBLIC_ENDPOINT_PORT` | set by the deployer | the public host |
 | `QITS_NETWORK_ACCESS_URL` | `https://network-access.qits.<QITS_DOMAIN>/network-access` | qits-network-access |
+| `QITS_NODES_URL` | `https://nodes.<QITS_DOMAIN>/nodes` | the service of the nodes; for tests, a deployment sets nothing |
 
 ## Development
 

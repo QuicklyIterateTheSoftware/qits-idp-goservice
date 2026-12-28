@@ -493,7 +493,7 @@ components:
       properties:
         code:
           type: string
-          description: "bad-request, token-refused, used-by-another-device, name-taken, revoked, too-large or try-again"
+          description: "bad-request, token-refused, used-by-another-device, name-taken, revoked, too-many-devices, too-large or try-again"
         message:
           type: string
     MintResponse:
@@ -2562,7 +2562,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/JoinRefusal"
         "409":
-          description: "used-by-another-device; name-taken: the person has a device of that name, the same device may ask again with another one; revoked: the device was removed"
+          description: "used-by-another-device; name-taken: the person has a device of that name, the same device may ask again with another one; revoked: the device was removed; too-many-devices: the person has as many as one can have"
           content:
             application/json:
               schema:

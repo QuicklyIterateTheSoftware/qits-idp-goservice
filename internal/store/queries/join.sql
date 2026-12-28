@@ -169,3 +169,9 @@ FROM idp_register_token t
 LEFT JOIN idp_user u ON u.id = t.user_id
 WHERE t.minted_by = $1 AND t.created_at > $2
 ORDER BY t.created_at;
+
+-- name: NodesHaveDevices :one
+SELECT EXISTS (SELECT 1 FROM idp_nodes_have_devices);
+
+-- name: SetNodesHaveDevices :exec
+INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFLICT DO NOTHING;

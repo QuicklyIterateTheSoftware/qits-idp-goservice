@@ -61,6 +61,11 @@ type IdpDownloadSigningKey struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type IdpNodesHaveDevice struct {
+	One    bool
+	SeenAt pgtype.Timestamptz
+}
+
 type IdpRegisterToken struct {
 	ID              pgtype.UUID
 	TokenHash       string
