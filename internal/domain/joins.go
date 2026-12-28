@@ -48,7 +48,7 @@ type ConnectingMint struct {
 func (r *RegisterTokens) MintConnecting(ctx context.Context, mintedBy string, ttl time.Duration) (ConnectingMint, error) {
 	return r.mintConnecting(ctx, ttl, func(q *store.Queries, m ConnectingMint, hash, keyID string) error {
 		return q.InsertConnectingInvitation(ctx, store.InsertConnectingInvitationParams{
-			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID,
+			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, MintedFor: toOptionalPGUUID(r.mintedFor),
 			CreatedAt: pgtype.Timestamptz{Time: m.CreatedAt, Valid: true}, ExpiresAt: pgtype.Timestamptz{Time: m.ExpiresAt, Valid: true},
 		})
 	})
@@ -78,6 +78,7 @@ func (r *RegisterTokens) MintDevice(ctx context.Context, mintedBy string, ttl ti
 		}
 		n, err := q.InsertDeviceToken(ctx, store.InsertDeviceTokenParams{
 			ID: toPGUUID(m.ID), TokenHash: hash, MintedBy: mintedBy, KeyID: &keyID, UserID: toPGUUID(user), MaxOpen: MaxOpenDeviceTokens,
+			MintedFor: toOptionalPGUUID(r.mintedFor),
 			CreatedAt: pgtype.Timestamptz{Time: m.CreatedAt, Valid: true}, ExpiresAt: pgtype.Timestamptz{Time: m.ExpiresAt, Valid: true},
 		})
 		if err != nil {

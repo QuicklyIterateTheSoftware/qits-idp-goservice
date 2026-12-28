@@ -247,10 +247,15 @@ func TestUserDeletePublishesUserDeletedAndClearsChildren(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 
-	mint, _ := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
-	reg, _, err := env.Registrations.WithToken(ctx, mint.Token, "dave", nil, false)
-	if err != nil {
-		t.Fatalf("register dave: %v", err)
+	var reg domain.RegistrationResult
+	for _, name := range []string{"stays", "dave"} { // the last admin cannot be deleted
+		mint, err := env.RegisterTokens.Mint(ctx, "bootstrap", domain.RegisterTokenTTL)
+		if err == nil {
+			reg, _, err = env.Registrations.WithToken(ctx, mint.Token, name, nil, false)
+		}
+		if err != nil {
+			t.Fatalf("register %s: %v", name, err)
+		}
 	}
 	_, _ = env.Devices.Remember(ctx, reg.Account, "Browser/1")
 

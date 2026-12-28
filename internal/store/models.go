@@ -83,6 +83,7 @@ type IdpRegisterToken struct {
 	DeviceKept      bool
 	SweepAt         pgtype.Timestamptz
 	SweptAt         pgtype.Timestamptz
+	MintedFor       pgtype.UUID
 }
 
 type IdpSeed struct {
@@ -134,6 +135,7 @@ type IdpToken struct {
 	GitRefs     *string
 	CreatedAt   pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
+	UserID      pgtype.UUID
 }
 
 type IdpUser struct {

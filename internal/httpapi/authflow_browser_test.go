@@ -424,6 +424,7 @@ func TestAuthflowEveryLoginFailureIsTheSame401(t *testing.T) {
 	}
 	_, deleted := authflowPasskeyLogin(t, env, a, gone)
 	authflowExpect(t, deleted, http.StatusUnauthorized, "invalid_credentials")
+	authflowRegisterPasskey(t, env, authflowNewAuthenticator(t, env, "none"), authflowUsername("stays")) // the last admin cannot be deleted
 	if err := env.Users.Delete(ctx, username, nil, "test"); err != nil {
 		t.Fatalf("delete %s: %v", username, err)
 	}

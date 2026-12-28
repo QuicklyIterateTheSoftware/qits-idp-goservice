@@ -245,7 +245,7 @@ func TestNoOtherTokenStatesPublicEndpoints(t *testing.T) {
 	stated := map[string]string{publicgrant.Claim: "x"}
 	_, err := env.DynamicClients.Commission(ctx, pubClient, "workspace", "w", stated, nil)
 	domWant(t, err, "invalid_request")
-	_, err = env.CommissionedTokens.Commission(ctx, pubClient, "workspace", "w", stated, nil, nil)
+	_, err = env.CommissionedTokens.Commission(ctx, pubClient, "workspace", "w", stated, nil, nil, nil)
 	domWant(t, err, "invalid_request")
 
 	// Commissioned by the client, and with the claim written past the check.
@@ -253,7 +253,7 @@ func TestNoOtherTokenStatesPublicEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opaque, err := env.CommissionedTokens.Commission(ctx, pubClient, "workspace", "w", nil, nil, nil)
+	opaque, err := env.CommissionedTokens.Commission(ctx, pubClient, "workspace", "w", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

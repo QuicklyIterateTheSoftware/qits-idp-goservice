@@ -136,11 +136,11 @@ func TestAFailedReadIsNotAnUnknownToken(t *testing.T) {
 	e, log := failedReadStart(t)
 	ctx := context.Background()
 	e.coldClient("svc-cold")
-	tok, err := e.CommissionedTokens.Commission(ctx, "svc-cold", "workspace", "w", nil, nil, nil)
+	tok, err := e.CommissionedTokens.Commission(ctx, "svc-cold", "workspace", "w", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	orphan, err := e.CommissionedTokens.Commission(ctx, "svc-gone", "workspace", "w", nil, nil, nil)
+	orphan, err := e.CommissionedTokens.Commission(ctx, "svc-gone", "workspace", "w", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestAFailedReadDoesNotGrantARepoReadTokenARef(t *testing.T) {
 	ctx := context.Background()
 	ttl := int64(600)
 	tok, err := e.CommissionedTokens.Commission(ctx, e.sysID, idpcrypto.ContextKindRepoRead, "r",
-		map[string]string{"project": repoReadProject, "repository": repoReadRepo}, []string{}, &ttl)
+		map[string]string{"project": repoReadProject, "repository": repoReadRepo}, []string{}, &ttl, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

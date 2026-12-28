@@ -78,7 +78,7 @@ func (s *states) adminAgent() string {
 	if err != nil {
 		s.t.Fatalf("the service client %s: %v", owner, err)
 	}
-	tok, err := s.env.CommissionedTokens.Commission(ctx, owner, "workspace-admin", "agent-1", nil, nil, nil)
+	tok, err := s.env.CommissionedTokens.Commission(ctx, owner, "workspace-admin", "agent-1", nil, nil, nil, nil)
 	if err != nil {
 		s.t.Fatalf("commission an admin agent: %v", err)
 	}

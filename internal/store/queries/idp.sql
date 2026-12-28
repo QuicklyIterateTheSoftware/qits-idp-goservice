@@ -110,36 +110,36 @@ DELETE FROM idp_client WHERE client_id = $1;
 
 -- Commissioned tokens
 -- name: GetCommissionedTokenByHash :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE token_hash = $1;
 
 -- name: GetCommissionedTokenByID :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE id = $1;
 
 -- name: GetCommissionedTokenBySubject :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE subject = $1;
 
 -- name: GetCommissionedTokenBySubjectForUpdate :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE subject = $1
 FOR UPDATE;
 
 -- name: ListCommissionedTokensByOwner :many
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE owner = $1
 ORDER BY created_at ASC, id ASC;
 
 -- name: InsertCommissionedToken :one
-INSERT INTO idp_token (id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at;
+INSERT INTO idp_token (id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id;
 
 -- name: RotateCommissionedToken :one
 UPDATE idp_token
@@ -148,15 +148,16 @@ SET owner = $2,
     claims = $4,
     git_refs = $5,
     created_at = $6,
-    expires_at = $7
+    expires_at = $7,
+    user_id = $8
 WHERE id = $1
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at;
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id;
 
 -- name: UpdateCommissionedTokenGitRefs :one
 UPDATE idp_token
 SET git_refs = $3
 WHERE id = $1 AND owner = $2
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at;
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id;
 
 -- name: DeleteCommissionedToken :execrows
 DELETE FROM idp_token WHERE id = $1;
@@ -204,13 +205,18 @@ INSERT INTO idp_user_role (user_id, role, created_at)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, role) DO NOTHING;
 
+-- LockAdmins makes two deletions of admins wait for each other: the second then
+-- no longer sees the admin whom the first deleted.
+-- name: LockAdmins :many
+SELECT user_id FROM idp_user_role WHERE role = 'qits:admin' ORDER BY user_id FOR UPDATE;
+
 -- name: DeleteUserRoles :exec
 DELETE FROM idp_user_role WHERE user_id = $1;
 
 -- Register tokens
 -- name: InsertRegisterToken :one
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, minted_for)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, created_at, expires_at;
 
 -- name: GetRegisterTokenByID :one
@@ -219,13 +225,16 @@ FROM idp_register_token
 WHERE id = $1;
 
 -- The token of a person counts only while they are an admin: else a removed
--- admin comes back with one they made before.
+-- admin comes back with one they made before. So does the token of an agent
+-- count for the person it worked for (minted_for), if it names one.
 -- name: OpenRegisterTokenExists :one
 SELECT EXISTS (
     SELECT 1 FROM idp_register_token t
     WHERE t.token_hash = $1 AND t.purpose = 'INVITATION' AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
       AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
           SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+      AND (t.minted_for IS NULL OR EXISTS (
+          SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
 );
 
 -- LockRegisterToken holds the row, open or not, so that whoever waits for it
@@ -244,17 +253,21 @@ SET consumed_at = sqlc.arg(now), created_user_id = $2, created_username = $3,
     device_kept = sqlc.arg(keep_device)::boolean AND t.joined_at IS NOT NULL
 WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > sqlc.arg(now)
   AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
-      SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'));
+      SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (
+      SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'));
 
 -- name: RevokeRegisterToken :execrows
 UPDATE idp_register_token
 SET revoked_at = sqlc.arg(now), revoked_by = sqlc.arg(revoked_by)
 WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
 
--- name: RevokeRegisterTokensMintedBy :exec
+-- RevokeRegisterTokensOfMaker revokes what a user made, and what their agents did.
+-- name: RevokeRegisterTokensOfMaker :exec
 UPDATE idp_register_token
 SET revoked_at = sqlc.arg(now), revoked_by = sqlc.arg(revoked_by)
-WHERE minted_by = sqlc.arg(minted_by) AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
+WHERE (minted_by = 'user:' || sqlc.arg(user_id)::uuid::text OR minted_for = sqlc.arg(user_id)::uuid)
+  AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now);
 
 -- ListRegisterTokens never reads the hash. minted_by and revoked_by are a
 -- client's id or user:<uuid>; the names are those of users who still exist.

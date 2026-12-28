@@ -35,6 +35,7 @@ type CommissionedTokenRecord struct {
 	GitRefs     []string // nil = omitted
 	CreatedAt   time.Time
 	ExpiresAt   *time.Time
+	UserID      *uuid.UUID // the person the agent works for; nil = the token names nobody
 }
 
 // CommissionedTokens manages opaque qits_tok_* commissioned bearer tokens.
@@ -47,12 +48,15 @@ func NewCommissionedTokens(pool *db.Pool, cfg config.Config) *CommissionedTokens
 	return &CommissionedTokens{pool: pool, cfg: cfg}
 }
 
+// Commission mints a token. userID is the person the agent works for, if any: the token ends when they
+// are deleted, and gets no right from them.
 func (c *CommissionedTokens) Commission(
 	ctx context.Context,
 	owner, contextKind, contextID string,
 	claims map[string]string,
 	gitRefs []string,
 	expiresIn *int64,
+	userID *uuid.UUID,
 ) (CommissionedTokenRecord, error) {
 	contextKind = strings.TrimSpace(contextKind)
 	contextID = strings.TrimSpace(contextID)
@@ -95,9 +99,9 @@ func (c *CommissionedTokens) Commission(
 			return CommissionedTokenRecord{}, idpcrypto.InvalidRequest("invalid contextId for project-agent")
 		}
 		subject := idpcrypto.TokenSubjectPrefix + contextKind + "-" + contextID
-		row, err := c.rotateOrInsertFixed(ctx, owner, subject, tokenHash, contextKind, contextID, validClaims, validRefs, now, expiresAt)
+		row, err := c.rotateOrInsertFixed(ctx, owner, subject, tokenHash, contextKind, contextID, validClaims, validRefs, now, expiresAt, toOptionalPGUUID(userID))
 		if err != nil {
-			return CommissionedTokenRecord{}, err
+			return CommissionedTokenRecord{}, noSuchPerson(err)
 		}
 		rec := toCommissionedTokenRecord(row)
 		rec.Token = rawToken
@@ -120,13 +124,22 @@ func (c *CommissionedTokens) Commission(
 		GitRefs:     idpcrypto.FormatGitRefs(validRefs),
 		CreatedAt:   pgtype.Timestamptz{Time: now, Valid: true},
 		ExpiresAt:   expiresAt,
+		UserID:      toOptionalPGUUID(userID),
 	})
 	if err != nil {
-		return CommissionedTokenRecord{}, err
+		return CommissionedTokenRecord{}, noSuchPerson(err)
 	}
 	rec := toCommissionedTokenRecord(row)
 	rec.Token = rawToken
 	return rec, nil
+}
+
+// noSuchPerson is the refusal of a token for a person who is gone: user_id is the table's only foreign key.
+func noSuchPerson(err error) error {
+	if isForeignKeyViolation(err) {
+		return idpcrypto.Conflict("no such user")
+	}
+	return err
 }
 
 func (c *CommissionedTokens) rotateOrInsertFixed(
@@ -136,9 +149,10 @@ func (c *CommissionedTokens) rotateOrInsertFixed(
 	gitRefs []string,
 	now time.Time,
 	expiresAt pgtype.Timestamptz,
+	userID pgtype.UUID,
 ) (store.IdpToken, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		row, err := c.tryRotateOrInsertFixed(ctx, owner, subject, tokenHash, contextKind, contextID, claims, gitRefs, now, expiresAt)
+		row, err := c.tryRotateOrInsertFixed(ctx, owner, subject, tokenHash, contextKind, contextID, claims, gitRefs, now, expiresAt, userID)
 		if err == nil {
 			return row, nil
 		}
@@ -157,6 +171,7 @@ func (c *CommissionedTokens) tryRotateOrInsertFixed(
 	gitRefs []string,
 	now time.Time,
 	expiresAt pgtype.Timestamptz,
+	userID pgtype.UUID,
 ) (store.IdpToken, error) {
 	tx, err := c.pool.Begin(ctx)
 	if err != nil {
@@ -183,6 +198,7 @@ func (c *CommissionedTokens) tryRotateOrInsertFixed(
 			GitRefs:   idpcrypto.FormatGitRefs(gitRefs),
 			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
 			ExpiresAt: expiresAt,
+			UserID:    userID,
 		})
 		if err != nil {
 			return store.IdpToken{}, err
@@ -206,6 +222,7 @@ func (c *CommissionedTokens) tryRotateOrInsertFixed(
 		GitRefs:     idpcrypto.FormatGitRefs(gitRefs),
 		CreatedAt:   pgtype.Timestamptz{Time: now, Valid: true},
 		ExpiresAt:   expiresAt,
+		UserID:      userID,
 	})
 	if err != nil {
 		return store.IdpToken{}, err
@@ -318,6 +335,11 @@ func toCommissionedTokenRecord(r store.IdpToken) CommissionedTokenRecord {
 		t := r.ExpiresAt.Time.UTC()
 		exp = &t
 	}
+	var person *uuid.UUID
+	if r.UserID.Valid {
+		id := fromPGUUID(r.UserID)
+		person = &id
+	}
 	return CommissionedTokenRecord{
 		TokenID:     fromPGUUID(r.ID),
 		Subject:     r.Subject,
@@ -328,6 +350,7 @@ func toCommissionedTokenRecord(r store.IdpToken) CommissionedTokenRecord {
 		GitRefs:     idpcrypto.ParseGitRefs(r.GitRefs),
 		CreatedAt:   r.CreatedAt.Time.UTC(),
 		ExpiresAt:   exp,
+		UserID:      person,
 	}
 }
 
@@ -650,6 +673,14 @@ func newUUID() uuid.UUID {
 
 func toPGUUID(u uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: u, Valid: true}
+}
+
+// toOptionalPGUUID is NULL for nil.
+func toOptionalPGUUID(u *uuid.UUID) pgtype.UUID {
+	if u == nil {
+		return pgtype.UUID{}
+	}
+	return toPGUUID(*u)
 }
 
 func fromPGUUID(u pgtype.UUID) uuid.UUID {

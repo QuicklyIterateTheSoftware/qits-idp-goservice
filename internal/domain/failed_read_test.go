@@ -84,7 +84,7 @@ func TestAnOwnerThatCouldNotBeReadIsNotGone(t *testing.T) {
 	if _, err := env.ServiceClients.Create(ctx, "dev-qits-ci", "test"); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := env.CommissionedTokens.Commission(ctx, "dev-qits-ci", "workspace", "w", nil, nil, nil)
+	tok, err := env.CommissionedTokens.Commission(ctx, "dev-qits-ci", "workspace", "w", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

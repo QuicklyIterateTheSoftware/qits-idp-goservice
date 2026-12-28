@@ -81,7 +81,8 @@ An admin agent (`qits:admin-agent`) may do what a person with `qits:admin` may (
 
 - Only one whose credential qits-workspaces commissioned, and still has, counts. Every service client can commission a token of the kind `workspace-admin`, and would else be an admin by it. Such a token answers 403 here, and the log has a WARN with its owner.
 - A JWT is checked against that credential for each request, so one that was made for an ended agent opens nothing.
-- What it makes or revokes has `agent:<id>` as its maker, the id being the claim `agent_id`, or the subject of a token without one. The agent's end does not end its invitations and links: they end by themselves, or an admin revokes them.
+- What it makes or revokes has `agent:<id>` as its maker, the id being the claim `agent_id`, or the subject of a token without one. The agent's end does not end its invitations and links: they end by themselves, or when an admin revokes them, or with the person it worked for.
+- The token of an agent can name the person it works for: `userId` of `POST /idp/api/tokens` (qits-5568). It is no claim, is in no JWT, and gives no right. When that person is deleted, the agent's token ends in the same transaction, and its open invitations and links are revoked, also those of an agent that was removed before. A person who does not exist answers 409 `conflict`. A token without `userId` names nobody, and outlives everybody.
 - It has no account, so what is a person's own stays closed to it: password, passkeys, sign-ins, devices, and the list of one's own device tokens. For a device token it has to name the user.
 - The delivery desk (`qits:desk-admin`) is no admin agent. It reads the subjects of the users, and nothing else of this.
 
@@ -102,7 +103,8 @@ A register token registers one user, once, and that user is an admin (qits-5478)
 - Rows are never deleted: the list is the record of who let whom in. The name of the user a token made stays in it when that user is deleted.
 - Every other service client answers 403, and the log has a WARN with the caller: with a token it could make itself an admin. The setting `QITS_IDP_REGISTER_TOKEN_MINTERS` (comma list of client ids, default `<QITS_ENVIRONMENT>-qits-bootstrap`) names those that may come by Basic; one that names nobody counts as the default.
 - `minted_by` is the client id, `user:<id>`, `agent:<id>` for an admin agent, or `the server` (below).
-- A token of a person counts only while they have `qits:admin`. Deleting a user revokes their open tokens in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
+- The last user with `qits:admin` cannot be deleted: 409 for every caller, as only an admin can invite the next one.
+- A token of a person counts only while they have `qits:admin`, and one of their agent likewise. Deleting a user revokes their open tokens and those of their agents in the same transaction, and a registration asks again, so a lost role or a user deleted by an older release counts too.
 - `user_id` is reserved at the mint, and the person who registers gets it as their id. A release before V0005 gives another one: for a spent token, `created_user_id` counts.
 - Tokens from before migration V0005 end 7 days after it ran. The release before it knows no end and no revocation. While it still runs, or after a rollback, two checks in the table refuse to spend an ended token, and that registration answers 500. A token which that release mints lasts 7 days.
 
@@ -139,7 +141,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 | `DEVICE` | `POST /idp/api/device-tokens`: a person for themself, an admin, admin agent or such a client for any user; `connect-device --user` on the server | one device of that user | no | 15 minutes after the join, or when revoked or expired |
 
 - A person lists and revokes the `DEVICE` tokens for themself at `/idp/api/device-tokens`. The admin's list has every token.
-- A `DEVICE` token ends when the user it is for is deleted, and when the person who made it is. One that somebody made for another user counts only while its maker is an admin.
+- A `DEVICE` token ends when the user it is for is deleted, and when the person who made it, or whose agent did, is. One that somebody made for another user counts only while its maker is an admin.
 - A user has at most 5 open `DEVICE` tokens, whoever made them. The next one replaces the oldest that no device has used, so a link that was only shown blocks nobody. It is a 409 `conflict` when devices use all 5. Invitations are not counted and not replaced.
 - The mint answers `privateUrl`, and with a public host `publicUrl` and `publicOpen`. It waits up to 15 s until the public page answers. If it does not, show the private link.
 - The person opens the link. The page makes a WireGuard key pair, sends the public key, shows the config and sends the person on to register or to sign in. The private key never leaves the page.

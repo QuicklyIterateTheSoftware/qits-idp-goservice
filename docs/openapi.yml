@@ -107,6 +107,13 @@ components:
             Seconds the token lives; omitted, it lives until deleted. At most
             qits.idp.token-max-expires-in-seconds, and 7200 for repo-read, which
             requires it.
+        userId:
+          type: string
+          description: >-
+            The id of the person the agent works for (qits-5568). It is no claim
+            and gives no right. The token ends when that person is deleted, and
+            so do the open register tokens an admin agent made with it. A person
+            who does not exist answers 409. Omitted, the token names nobody.
     CommissionResponse:
       type: object
       required: [clientId, secret, owner, contextKind, contextId, claims, gitRefs, createdAt]
@@ -2146,7 +2153,7 @@ paths:
         "403":
           description: "Not a service client with qits:system. A commissioned client is refused."
         "409":
-          description: "What is there does not allow it; error_description says why"
+          description: "The token's subject belongs to another service client, or there is no user with the given userId; error_description says which"
           content:
             application/json:
               schema:
@@ -2377,8 +2384,9 @@ paths:
         summary: "Delete a user: their sign-ins and sessions go with them."
         notes:
         - "Needs qits:admin or qits:admin-agent, and nobody can delete themselves."
+        - "The tokens of the user's agents end with them, and the open invitations and device links that the user or their agents made are revoked."
         - "HTTP 403: managing users needs qits:admin or qits:admin-agent."
-        - "HTTP 404: there is no such user. HTTP 409: it is the user this call is signed in as."
+        - "HTTP 404: there is no such user. HTTP 409: it is the user this call is signed in as, or the last one with qits:admin."
         examples:
         - "qits users delete jan"
         args:
@@ -2408,7 +2416,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
         "409":
-          description: "The caller is this user"
+          description: "The caller is this user, or the user is the last one with qits:admin; error_description says which"
           content:
             application/json:
               schema:

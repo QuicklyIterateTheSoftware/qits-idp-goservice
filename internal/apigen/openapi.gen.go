@@ -54,6 +54,11 @@ type CommissionRequest1 struct {
 	// Seconds the token lives; omitted, it lives until deleted. At most
 	// qits.idp.token-max-expires-in-seconds, and 7200 for repo-read, which requires it.
 	ExpiresIn *int64 `json:"expiresIn,omitempty"`
+	// The id of the person the agent works for (qits-5568). It is no claim and gives no right.
+	// The token ends when that person is deleted, and so do the open register tokens an admin
+	// agent made with it. A person who does not exist answers 409. Omitted, the token names
+	// nobody.
+	UserID string `json:"userId,omitempty"`
 }
 
 // CommissionResponse is the document's schema.
@@ -2011,7 +2016,8 @@ func CommissionToken401() CommissionTokenAnswer { return CommissionTokenAnswer{a
 // client is refused.
 func CommissionToken403() CommissionTokenAnswer { return CommissionTokenAnswer{apicall.Empty(403)} }
 
-// CommissionToken409 answers 409. What is there does not allow it; error_description says why
+// CommissionToken409 answers 409. The token's subject belongs to another service client, or
+// there is no user with the given userId; error_description says which
 func CommissionToken409(body OAuthError) CommissionTokenAnswer {
 	return CommissionTokenAnswer{apicall.JSON(409, body)}
 }
@@ -2266,7 +2272,8 @@ func DeleteUser404(body OAuthError) DeleteUserAnswer {
 	return DeleteUserAnswer{apicall.JSON(404, body)}
 }
 
-// DeleteUser409 answers 409. The caller is this user
+// DeleteUser409 answers 409. The caller is this user, or the user is the last one with
+// qits:admin; error_description says which
 func DeleteUser409(body OAuthError) DeleteUserAnswer {
 	return DeleteUserAnswer{apicall.JSON(409, body)}
 }

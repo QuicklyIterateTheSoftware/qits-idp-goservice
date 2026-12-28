@@ -222,7 +222,7 @@ func (h *Handler) MintRegisterToken(ctx context.Context, call apigen.MintRegiste
 	if req.Connect != nil && *req.Connect {
 		return h.mintConnecting(ctx, ttl, refused)
 	}
-	mint, err := h.RegisterTokens.Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
+	mint, err := h.RegisterTokens.For(callerOf(ctx).agentsPerson).Mint(ctx, registerTokenActor(callerOf(ctx)), ttl)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
 	}
@@ -426,7 +426,15 @@ func (h *Handler) CommissionToken(ctx context.Context, call apigen.CommissionTok
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
-	rec, err := h.CommissionedTokens.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs, req.ExpiresIn)
+	var person *uuid.UUID
+	if req.UserID != "" {
+		id, err := uuid.Parse(req.UserID)
+		if err != nil {
+			return refuse(h, ctx, idpcrypto.InvalidRequest("userId is no id of a user"), refused)
+		}
+		person = &id
+	}
+	rec, err := h.CommissionedTokens.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs, req.ExpiresIn, person)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
 	}

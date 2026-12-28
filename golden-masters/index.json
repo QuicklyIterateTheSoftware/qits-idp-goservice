@@ -2792,6 +2792,101 @@
       ]
     },
     {
+      "name": "an agent's token being commissioned for a person who was deleted",
+      "slug": "an-agent-s-token-being-commissioned-for-a-person-who-was-deleted",
+      "params": {
+        "agentId": "00000000-0000-4000-8000-000000000001",
+        "authorization": "Basic dGVzdC1icm9hZDp0ZXN0LWJyb2FkLXNlY3JldA==",
+        "callerClientId": "test-broad",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "userId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "commissionToken",
+          "method": "POST",
+          "path": "/idp/api/tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "contextKind": "workspace-admin",
+            "contextId": "agent-{agentId}",
+            "claims": {
+              "project": "{projectId}",
+              "agent": "{agentId}",
+              "agent_id": "{agentId}"
+            },
+            "gitRefs": [],
+            "userId": "{userId}"
+          },
+          "status": 409,
+          "file": "an-agent-s-token-being-commissioned-for-a-person-who-was-deleted/commissionToken.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an agent's token being commissioned for its person",
+      "slug": "an-agent-s-token-being-commissioned-for-its-person",
+      "params": {
+        "agentId": "00000000-0000-4000-8000-000000000001",
+        "authorization": "Basic dGVzdC1icm9hZDp0ZXN0LWJyb2FkLXNlY3JldA==",
+        "callerClientId": "test-broad",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "userId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "commissionToken",
+          "method": "POST",
+          "path": "/idp/api/tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "contextKind": "workspace-admin",
+            "contextId": "agent-{agentId}",
+            "claims": {
+              "project": "{projectId}",
+              "agent": "{agentId}",
+              "agent_id": "{agentId}"
+            },
+            "gitRefs": [],
+            "userId": "{userId}"
+          },
+          "status": 201,
+          "file": "an-agent-s-token-being-commissioned-for-its-person/commissionToken.json",
+          "frozen": {
+            "ids": [
+              "$.tokenId",
+              "$.claims.project",
+              "$.claims.agent",
+              "$.claims.agent_id"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.contextId",
+              "$.token",
+              "$.subject"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "an agent's token being commissioned to push nothing",
       "slug": "an-agent-s-token-being-commissioned-to-push-nothing",
       "params": {

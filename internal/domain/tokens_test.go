@@ -58,7 +58,7 @@ func TestCommissionedTokenRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := env.CommissionedTokens.Commission(ctx, domOwner, c.kind, c.id, c.claims, c.refs, c.expiresIn)
+			_, err := env.CommissionedTokens.Commission(ctx, domOwner, c.kind, c.id, c.claims, c.refs, c.expiresIn, nil)
 			domWant(t, err, "invalid_request")
 		})
 	}
@@ -74,7 +74,7 @@ func TestCommissionedTokenLifecycle(t *testing.T) {
 	ctx := context.Background()
 	ct := env.CommissionedTokens
 
-	rec, err := ct.Commission(ctx, domOwner, "named-agent", "Project Qits", map[string]string{"project": "qits", "agent": "a-1"}, nil, nil)
+	rec, err := ct.Commission(ctx, domOwner, "named-agent", "Project Qits", map[string]string{"project": "qits", "agent": "a-1"}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCommissionedTokenLifecycle(t *testing.T) {
 	}
 
 	// severalNamedAgentTokensShareOneProjectContextId
-	second, err := ct.Commission(ctx, domOwner, "named-agent", "Project Qits", nil, nil, nil)
+	second, err := ct.Commission(ctx, domOwner, "named-agent", "Project Qits", nil, nil, nil, nil)
 	if err != nil || second.Subject == rec.Subject {
 		t.Fatalf("second = %+v %v", second, err)
 	}
@@ -146,7 +146,7 @@ func TestCommissionedTokenLifecycle(t *testing.T) {
 	}
 
 	t.Run("a refused delete is an error", func(t *testing.T) {
-		r, _ := ct.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil)
+		r, _ := ct.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil, nil)
 		domRefuse(t, env.Pool, "idp_token", "DELETE")
 		if err := ct.Delete(ctx, domOwner, r.TokenID); domCode(err) != "other" {
 			t.Fatalf("delete: %v", err)
@@ -161,7 +161,7 @@ func TestCommissionedTokenExpiry(t *testing.T) {
 	ct := env.CommissionedTokens
 
 	rec, err := ct.Commission(ctx, domOwner, "ci-run", "rr-1", map[string]string{"project": "qits", "repository": "qits-ci"},
-		[]string{"refs/heads/automation/rr-1"}, domPtr[int64](600))
+		[]string{"refs/heads/automation/rr-1"}, domPtr[int64](600), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestCommissionedTokenExpiry(t *testing.T) {
 
 	// a repo-read token: exactly project + repository, no refs, ends
 	repo := uuid.NewString()
-	rr, err := ct.Commission(ctx, domOwner, idpcrypto.ContextKindRepoRead, "rr-1", map[string]string{"project": "qits", "repository": repo}, nil, domPtr[int64](600))
+	rr, err := ct.Commission(ctx, domOwner, idpcrypto.ContextKindRepoRead, "rr-1", map[string]string{"project": "qits", "repository": repo}, nil, domPtr[int64](600), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestCommissionedTokenProjectAgent(t *testing.T) {
 	ctx := context.Background()
 	ct := env.CommissionedTokens
 
-	first, err := ct.Commission(ctx, domOwner, "project-agent", "qits-claude", nil, nil, nil)
+	first, err := ct.Commission(ctx, domOwner, "project-agent", "qits-claude", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestCommissionedTokenProjectAgent(t *testing.T) {
 		t.Fatalf("first = %+v", first)
 	}
 	// theSameOwnerCommissioningAgainRotatesTheOneRowInPlace; rotatingAFixedSubjectTokenTakesTheNewCommissionsExpiry
-	again, err := ct.Commission(ctx, domOwner, "project-agent", "qits-claude", map[string]string{"project": "qits"}, []string{}, domPtr[int64](60))
+	again, err := ct.Commission(ctx, domOwner, "project-agent", "qits-claude", map[string]string{"project": "qits"}, []string{}, domPtr[int64](60), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,34 +225,34 @@ func TestCommissionedTokenProjectAgent(t *testing.T) {
 	}
 	// aLongProjectAgentContextIdKeepsItsWholeSubject
 	long := strings.Repeat("p", 60) + "-" + strings.Repeat("a", 30)
-	lr, err := ct.Commission(ctx, domOwner, "project-agent", long, nil, nil, nil)
+	lr, err := ct.Commission(ctx, domOwner, "project-agent", long, nil, nil, nil, nil)
 	if err != nil || lr.Subject != "tok-project-agent-"+long {
 		t.Fatalf("long = %+v %v", lr, err)
 	}
 
 	// anotherOwnerCommissioningTheSameSubjectIsA409
-	_, err = ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil)
+	_, err = ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil, nil)
 	domWant(t, err, "conflict")
 
 	// a retired owner's fixed subject is reclaimed
 	domExec(t, env.Pool, "DELETE FROM idp_service_client WHERE client_id = $1", domOwner)
-	re, err := ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil)
+	re, err := ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil, nil)
 	if err != nil || re.Owner != "dev-qits-other" || re.TokenID != first.TokenID {
 		t.Fatalf("reclaim = %+v %v", re, err)
 	}
 
 	t.Run("a refused rotation is an error", func(t *testing.T) {
 		domRefuse(t, env.Pool, "idp_token", "UPDATE")
-		if _, err := ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil); domCode(err) != "other" {
+		if _, err := ct.Commission(ctx, "dev-qits-other", "project-agent", "qits-claude", nil, nil, nil, nil); domCode(err) != "other" {
 			t.Fatalf("rotate: %v", err)
 		}
 	})
 	t.Run("a refused insert is an error", func(t *testing.T) {
 		domRefuse(t, env.Pool, "idp_token", "INSERT")
-		if _, err := ct.Commission(ctx, domOwner, "project-agent", "qits-fresh", nil, nil, nil); domCode(err) != "other" {
+		if _, err := ct.Commission(ctx, domOwner, "project-agent", "qits-fresh", nil, nil, nil, nil); domCode(err) != "other" {
 			t.Fatalf("insert fixed: %v", err)
 		}
-		if _, err := ct.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil); domCode(err) != "other" {
+		if _, err := ct.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil, nil); domCode(err) != "other" {
 			t.Fatalf("insert: %v", err)
 		}
 	})
@@ -261,7 +261,7 @@ func TestCommissionedTokenProjectAgent(t *testing.T) {
 func TestCommissionedTokensOnAClosedPool(t *testing.T) {
 	ctx := context.Background()
 	ct := domain.NewCommissionedTokens(domClosedPool(t), config.Config{TokenMaxExpiresInSeconds: 60})
-	if _, err := ct.Commission(ctx, "o", "project-agent", "p-a", nil, nil, nil); domCode(err) != "other" {
+	if _, err := ct.Commission(ctx, "o", "project-agent", "p-a", nil, nil, nil, nil); domCode(err) != "other" {
 		t.Fatalf("commission fixed: %v", err)
 	}
 	if _, _, err := ct.Introspect(ctx, idpcrypto.TokenValuePrefix+"x"); err == nil {
@@ -336,7 +336,7 @@ func TestTokenServiceForCommissionedToken(t *testing.T) {
 	ctx := context.Background()
 
 	rec, err := env.CommissionedTokens.Commission(ctx, domOwner, "agent-container", "c-1",
-		map[string]string{"agent": "a-1"}, []string{"refs/heads/a"}, nil)
+		map[string]string{"agent": "a-1"}, []string{"refs/heads/a"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestTokenServiceExchanged(t *testing.T) {
 
 	// anOpaqueSubjectIsResolvedAsIntrospectionResolvesIt
 	rec, err := env.CommissionedTokens.Commission(ctx, domOwner, "ci-run", "rr-1",
-		map[string]string{"project": "qits", "repository": "qits-ci"}, []string{"refs/heads/automation/x"}, domPtr[int64](100))
+		map[string]string{"project": "qits", "repository": "qits-ci"}, []string{"refs/heads/automation/x"}, domPtr[int64](100), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,7 @@ func TestTokenServiceExchanged(t *testing.T) {
 	domWant(t, err, "invalid_grant")
 
 	// a token without refs or expiry
-	plain, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil)
+	plain, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil, nil)
 	tok, _, err = env.Tokens.Exchanged(ctx, actor, plain.Token, env.CommissionedTokens)
 	if err != nil || tok.ExpiresIn != int64(env.Cfg.TokenExchangeTTL.Seconds()) {
 		t.Fatalf("plain opaque exchange = %+v %v", tok, err)
@@ -537,7 +537,7 @@ func TestTokenServiceWithoutASigningKey(t *testing.T) {
 	if _, err := ts.ForPublicClient(env.Cfg.CLIClient, uuid.New(), nil); err == nil {
 		t.Fatal("ForPublicClient signed")
 	}
-	rec, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil)
+	rec, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil, nil)
 	if _, _, err := ts.ForCommissionedToken(ctx, rec); err == nil {
 		t.Fatal("ForCommissionedToken signed")
 	}

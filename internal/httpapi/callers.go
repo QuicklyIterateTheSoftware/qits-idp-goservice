@@ -152,6 +152,8 @@ type callerResult struct {
 	collectorID string
 	// adminAgent is the admin agent (qits:admin-agent), as the register tokens record it.
 	adminAgent string
+	// agentsPerson is the person the admin agent works for, if its credential names one.
+	agentsPerson *uuid.UUID
 	// cookies are the request's Cookie headers.
 	cookies []string
 	err     error
@@ -251,7 +253,7 @@ func (h *Handler) requireAdmin(ctx context.Context, r *http.Request, allowConfig
 			}
 			roles := idpcrypto.CommissionRoles(rec.ContextKind)
 			if containsStr(roles, idpcrypto.RoleAdminAgent) {
-				return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims)
+				return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims, rec.UserID)
 			}
 			if !allowConfiguring {
 				return callerResult{err: idpcrypto.AccessDenied("qits:admin or qits:admin-agent required")}
@@ -310,7 +312,7 @@ func (h *Handler) requireAdminAgent(ctx context.Context, r *http.Request, claims
 			return callerResult{err: err}
 		}
 		if found && containsStr(idpcrypto.CommissionRoles(rec.ContextKind), idpcrypto.RoleAdminAgent) {
-			return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims)
+			return h.liveAdminAgent(ctx, r, rec.Owner, rec.Subject, rec.Claims, rec.UserID)
 		}
 	case strings.HasPrefix(sub, idpcrypto.DynamicClientPrefix):
 		rec, found, err := h.DynamicClients.ByID(ctx, sub)
@@ -318,7 +320,7 @@ func (h *Handler) requireAdminAgent(ctx context.Context, r *http.Request, claims
 			return callerResult{err: err}
 		}
 		if found && containsStr(idpcrypto.CommissionRoles(rec.ContextKind), idpcrypto.RoleAdminAgent) {
-			return h.liveAdminAgent(ctx, r, rec.Owner, rec.ClientID, rec.Claims)
+			return h.liveAdminAgent(ctx, r, rec.Owner, rec.ClientID, rec.Claims, nil)
 		}
 	}
 	return callerResult{err: idpcrypto.AccessDenied("live qits:admin-agent required")}
@@ -327,7 +329,7 @@ func (h *Handler) requireAdminAgent(ctx context.Context, r *http.Request, claims
 // liveAdminAgent admits an admin agent whose credential was found. qits-workspaces has to have commissioned
 // it, and still exist: every other service client could else commission itself an admin agent, and be here
 // what requireRegisterTokenCaller refuses it.
-func (h *Handler) liveAdminAgent(ctx context.Context, r *http.Request, owner, subject string, claims map[string]string) callerResult {
+func (h *Handler) liveAdminAgent(ctx context.Context, r *http.Request, owner, subject string, claims map[string]string, person *uuid.UUID) callerResult {
 	refused := callerResult{err: idpcrypto.AccessDenied("live qits:admin-agent required")}
 	if owner != h.Cfg.AgentCommissionerClientID() {
 		h.warnRefused(ctx, r, owner, subject)
@@ -340,7 +342,7 @@ func (h *Handler) liveAdminAgent(ctx context.Context, r *http.Request, owner, su
 	if !exists {
 		return refused
 	}
-	return callerResult{adminAgent: agentActor(subject, claims)}
+	return callerResult{adminAgent: agentActor(subject, claims), agentsPerson: person}
 }
 
 // agentActor names an agent in a record: agent:<its id>, or its subject when its token states no id.

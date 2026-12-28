@@ -14,8 +14,8 @@ ON CONFLICT (id) DO NOTHING;
 SELECT seed FROM idp_download_signing_key WHERE id = 1;
 
 -- name: InsertConnectingInvitation :exec
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until)
-VALUES ($1, $2, $3, $4, $5, $6, $5);
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, minted_for)
+VALUES ($1, $2, $3, $4, $5, $6, $5, $7);
 
 -- LockUserForDeviceToken makes a deletion of the user wait, which then ends the
 -- token, and the user's next mint, which then counts this one.
@@ -39,8 +39,8 @@ WHERE id = (SELECT o.id FROM idp_register_token o
 -- InsertDeviceToken comes after the lock. It inserts nothing when the user has
 -- max_open tokens: each of them keeps the public path open.
 -- name: InsertDeviceToken :execrows
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, purpose, user_id)
-SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', sqlc.arg(user_id)::uuid
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, purpose, user_id, minted_for)
+SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', sqlc.arg(user_id)::uuid, sqlc.narg(minted_for)::uuid
 WHERE (SELECT count(*) FROM idp_register_token t
        WHERE t.user_id = sqlc.arg(user_id)::uuid AND t.purpose = 'DEVICE'
          AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) < sqlc.arg(max_open)::bigint;
@@ -67,6 +67,7 @@ WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND (t.minted_by NOT LIKE 'user:%'
        OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
        OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
   AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id))
 RETURNING t.id, t.user_id, t.purpose;
 
@@ -101,9 +102,10 @@ SELECT EXISTS (
     WHERE t.key_id IS NOT NULL
       AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp() - interval '15 minutes'
       AND (t.revoked_at IS NOT NULL OR t.consumed_at IS NOT NULL
-           OR t.minted_by NOT LIKE 'user:%'
-           OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
-           OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+           OR ((t.minted_by NOT LIKE 'user:%'
+                OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
+                OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+               AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))))
 );
 
 -- EndedKeys are the download keys that ended before the end written into them:

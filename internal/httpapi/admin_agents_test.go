@@ -60,11 +60,15 @@ func (e *admEnv) introspected(token string) string {
 func (e *admEnv) adminAgentCredentials() map[string]struct{ bearer, actor string } {
 	e.t.Helper()
 	tok := e.adminAgent()
+	leader, _ := e.person("leader-", idpcrypto.RoleAdmin)
+	led := e.adminAgentOf(leader)
 	nameless := e.workspacesToken(`{"contextKind":"workspace-admin","contextId":"nameless"}`)
 	clientID, secret := e.workspacesClient("workspace-admin", "client")
 	return map[string]struct{ bearer, actor string }{
 		"its token":                {tok.str("token"), "agent:" + adminAgentID},
 		"the JWT of its token":     {e.introspected(tok.str("token")), "agent:" + adminAgentID},
+		"a token of a person's":    {led.str("token"), "agent:" + adminAgentID},
+		"the JWT of a person's":    {e.introspected(led.str("token")), "agent:" + adminAgentID},
 		"a token without agent_id": {nameless.str("token"), "agent:" + nameless.str("subject")},
 		"the JWT of its client":    {e.mustClientToken(clientID, secret), "agent:" + clientID},
 	}
@@ -124,13 +128,15 @@ func TestAdminAgentsMayWhatAdminsMay(t *testing.T) {
 // An invitation of an admin agent registers a person, also when the agent has ended meanwhile.
 func TestAnAdminAgentsInvitationRegisters(t *testing.T) {
 	e := admStart(t)
-	tok := e.adminAgent()
-	inv := e.do(http.MethodPost, registerTokensDoor, "", admBearer(tok.str("token")))
-	admExpect(t, "mint", inv, http.StatusCreated)
-	admExpect(t, "the agent ends", e.do(http.MethodDelete, "/idp/api/tokens/"+tok.str("tokenId"), "", admAuth(e.workspaces())), http.StatusNoContent)
-	reg, _, err := e.Registrations.WithToken(context.Background(), inv.str("token"), "erin", nil, false)
-	if err != nil || !reg.Account.HasRole(idpcrypto.RoleAdmin) {
-		t.Fatalf("register: %v, roles %v", err, reg.Account.Roles)
+	leader, _ := e.person("leader-", idpcrypto.RoleAdmin)
+	for name, tok := range map[string]admResp{"erin": e.adminAgent(), "frank": e.adminAgentOf(leader)} {
+		inv := e.do(http.MethodPost, registerTokensDoor, "", admBearer(tok.str("token")))
+		admExpect(t, "mint", inv, http.StatusCreated)
+		admExpect(t, "the agent ends", e.do(http.MethodDelete, "/idp/api/tokens/"+tok.str("tokenId"), "", admAuth(e.workspaces())), http.StatusNoContent)
+		reg, _, err := e.Registrations.WithToken(context.Background(), inv.str("token"), name, nil, false)
+		if err != nil || !reg.Account.HasRole(idpcrypto.RoleAdmin) {
+			t.Fatalf("register %s: %v, roles %v", name, err, reg.Account.Roles)
+		}
 	}
 }
 

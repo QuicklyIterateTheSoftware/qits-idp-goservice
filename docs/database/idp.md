@@ -74,6 +74,7 @@ erDiagram
     varchar key_id UK "length 22"
     timestamptz key_until
     varchar minted_by "not null, length 128"
+    uuid minted_for
     varchar purpose "not null, length 16"
     timestamptz revoked_at
     varchar revoked_by "length 128"
@@ -132,6 +133,7 @@ erDiagram
     varchar owner "not null, length 128"
     varchar subject UK "not null, length 128"
     varchar token_hash UK "not null, length 255"
+    uuid user_id FK
   }
   %% idp_user: qits.wohlben.eu/qits-idp-goservice/internal/store.IdpUser (service)
   idp_user {
@@ -176,6 +178,7 @@ erDiagram
   idp_register_token }o--o| idp_user : "created_user_id"
   idp_session }o--o| idp_device : "device_id"
   idp_session }o--|| idp_user : "user_id"
+  idp_token }o--o| idp_user : "user_id"
   idp_user_role }o--|| idp_user : "user_id"
   idp_webauthn_credential }o--|| idp_user : "user_id"
   idp_workstation_refresh_token }o--|| idp_user : "user_id"

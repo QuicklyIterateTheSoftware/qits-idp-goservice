@@ -22,6 +22,7 @@ WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND (t.minted_by NOT LIKE 'user:%'
        OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
        OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
   AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id))
 RETURNING t.id, t.user_id, t.purpose
 `
@@ -138,9 +139,10 @@ SELECT EXISTS (
     WHERE t.key_id IS NOT NULL
       AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp() - interval '15 minutes'
       AND (t.revoked_at IS NOT NULL OR t.consumed_at IS NOT NULL
-           OR t.minted_by NOT LIKE 'user:%'
-           OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
-           OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+           OR ((t.minted_by NOT LIKE 'user:%'
+                OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
+                OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+               AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))))
 )
 `
 
@@ -202,8 +204,8 @@ func (q *Queries) GetDownloadSigningKey(ctx context.Context) ([]byte, error) {
 }
 
 const insertConnectingInvitation = `-- name: InsertConnectingInvitation :exec
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until)
-VALUES ($1, $2, $3, $4, $5, $6, $5)
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, minted_for)
+VALUES ($1, $2, $3, $4, $5, $6, $5, $7)
 `
 
 type InsertConnectingInvitationParams struct {
@@ -213,6 +215,7 @@ type InsertConnectingInvitationParams struct {
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
 	KeyID     *string
+	MintedFor pgtype.UUID
 }
 
 func (q *Queries) InsertConnectingInvitation(ctx context.Context, arg InsertConnectingInvitationParams) error {
@@ -223,16 +226,17 @@ func (q *Queries) InsertConnectingInvitation(ctx context.Context, arg InsertConn
 		arg.CreatedAt,
 		arg.ExpiresAt,
 		arg.KeyID,
+		arg.MintedFor,
 	)
 	return err
 }
 
 const insertDeviceToken = `-- name: InsertDeviceToken :execrows
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, purpose, user_id)
-SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', $7::uuid
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, key_id, key_until, purpose, user_id, minted_for)
+SELECT $1, $2, $3, $4, $5, $6, $5, 'DEVICE', $7::uuid, $8::uuid
 WHERE (SELECT count(*) FROM idp_register_token t
        WHERE t.user_id = $7::uuid AND t.purpose = 'DEVICE'
-         AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) < $8::bigint
+         AND LEAST(t.expires_at, t.revoked_at) > clock_timestamp()) < $9::bigint
 `
 
 type InsertDeviceTokenParams struct {
@@ -243,6 +247,7 @@ type InsertDeviceTokenParams struct {
 	ExpiresAt pgtype.Timestamptz
 	KeyID     *string
 	UserID    pgtype.UUID
+	MintedFor pgtype.UUID
 	MaxOpen   int64
 }
 
@@ -257,6 +262,7 @@ func (q *Queries) InsertDeviceToken(ctx context.Context, arg InsertDeviceTokenPa
 		arg.ExpiresAt,
 		arg.KeyID,
 		arg.UserID,
+		arg.MintedFor,
 		arg.MaxOpen,
 	)
 	if err != nil {

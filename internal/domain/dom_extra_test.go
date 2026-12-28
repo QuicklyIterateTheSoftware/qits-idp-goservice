@@ -68,7 +68,7 @@ func TestDeletesThatRemoveNothingAreNotFound(t *testing.T) {
 
 	t.Run("commissioned token", func(t *testing.T) {
 		env := domTokEnv(t)
-		rec, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil)
+		rec, _ := env.CommissionedTokens.Commission(ctx, domOwner, "workspace", "w", nil, nil, nil, nil)
 		domSkip(t, env.Pool, "idp_token", "DELETE")
 		domWant(t, env.CommissionedTokens.Delete(ctx, domOwner, rec.TokenID), "not_found")
 	})

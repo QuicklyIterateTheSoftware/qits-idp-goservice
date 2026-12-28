@@ -316,7 +316,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		},
 		"a commissioned token": func(_ map[string]any) stateResult {
 			_, _ = s.env.Pool.Exec(s.ctx(), "DELETE FROM idp_token WHERE owner = $1", stateCaller)
-			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil)
+			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil, nil)
 			if err != nil {
 				s.t.Fatalf("commission token: %v", err)
 			}
@@ -326,7 +326,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			}
 		},
 		"a commissioned token that was deleted": func(_ map[string]any) stateResult {
-			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil)
+			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil, nil)
 			if err != nil {
 				s.t.Fatalf("commission token: %v", err)
 			}
@@ -521,6 +521,8 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		},
 		"an admin signed in to the CLI": func(_ map[string]any) stateResult {
 			// Clear all other users so GET /idp/api/users is deterministic.
+			// The last admin cannot be deleted, so nobody is one meanwhile.
+			_, _ = s.env.Pool.Exec(s.ctx(), "DELETE FROM idp_user_role")
 			existing, _ := s.env.Users.List(s.ctx())
 			for _, u := range existing {
 				_ = s.env.Users.Delete(s.ctx(), u.Username, nil, "test")
@@ -715,7 +717,7 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		},
 		"a token-exchange actor exchanging a commissioned token": func(_ map[string]any) stateResult {
 			auth := s.ensureExchangeActor()
-			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil)
+			rec, err := s.env.CommissionedTokens.Commission(s.ctx(), stateCaller, stateContextKind, stateContextID, nil, nil, nil, nil)
 			if err != nil {
 				s.t.Fatalf("commission token: %v", err)
 			}
@@ -798,6 +800,28 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 		},
 		"an agent's token whose stated Git refs are refused": func(_ map[string]any) stateResult {
 			return s.commissioning("agentId", uuid.New().String(), "projectId", uuid.New().String(), "refusedGitRef", stateRefusedGitRef)
+		},
+		// The consumer may state the person in its request: they are there, whoever it is.
+		"an agent's token being commissioned for its person": func(stated map[string]any) stateResult {
+			person := uuid.New()
+			if v, ok := statedStr(stated, "userId"); ok {
+				person = uuid.MustParse(v)
+			}
+			if _, err := s.env.Pool.Exec(s.ctx(), "INSERT INTO idp_user (id, username, created_at) VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING",
+				person, "contract-"+person.String()); err != nil {
+				s.t.Fatalf("seed the person: %v", err)
+			}
+			return s.commissioning("agentId", uuid.New().String(), "projectId", uuid.New().String(), "userId", person.String())
+		},
+		"an agent's token being commissioned for a person who was deleted": func(stated map[string]any) stateResult {
+			person := uuid.New()
+			if v, ok := statedStr(stated, "userId"); ok {
+				person = uuid.MustParse(v)
+			}
+			if _, err := s.env.Pool.Exec(s.ctx(), "DELETE FROM idp_user WHERE id = $1", person); err != nil {
+				s.t.Fatalf("remove the person: %v", err)
+			}
+			return s.commissioning("agentId", uuid.New().String(), "projectId", uuid.New().String(), "userId", person.String())
 		},
 		"a workspace runner being commissioned": func(_ map[string]any) stateResult {
 			return s.commissioning("runnerId", uuid.New().String())

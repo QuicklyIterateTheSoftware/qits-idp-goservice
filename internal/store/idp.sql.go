@@ -32,6 +32,8 @@ SET consumed_at = $4, created_user_id = $2, created_username = $3,
 WHERE t.id = $1 AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > $4
   AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
       SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (
+      SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
 `
 
 type ConsumeRegisterTokenParams struct {
@@ -259,7 +261,7 @@ func (q *Queries) GetCommissionedClient(ctx context.Context, clientID string) (I
 }
 
 const getCommissionedTokenByHash = `-- name: GetCommissionedTokenByHash :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE token_hash = $1
 `
@@ -279,12 +281,13 @@ func (q *Queries) GetCommissionedTokenByHash(ctx context.Context, tokenHash stri
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getCommissionedTokenByID = `-- name: GetCommissionedTokenByID :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE id = $1
 `
@@ -303,12 +306,13 @@ func (q *Queries) GetCommissionedTokenByID(ctx context.Context, id pgtype.UUID) 
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getCommissionedTokenBySubject = `-- name: GetCommissionedTokenBySubject :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE subject = $1
 `
@@ -327,12 +331,13 @@ func (q *Queries) GetCommissionedTokenBySubject(ctx context.Context, subject str
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getCommissionedTokenBySubjectForUpdate = `-- name: GetCommissionedTokenBySubjectForUpdate :one
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE subject = $1
 FOR UPDATE
@@ -352,6 +357,7 @@ func (q *Queries) GetCommissionedTokenBySubjectForUpdate(ctx context.Context, su
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -699,9 +705,9 @@ func (q *Queries) InsertCommissionedClient(ctx context.Context, arg InsertCommis
 }
 
 const insertCommissionedToken = `-- name: InsertCommissionedToken :one
-INSERT INTO idp_token (id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+INSERT INTO idp_token (id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 `
 
 type InsertCommissionedTokenParams struct {
@@ -715,6 +721,7 @@ type InsertCommissionedTokenParams struct {
 	GitRefs     *string
 	CreatedAt   pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
+	UserID      pgtype.UUID
 }
 
 func (q *Queries) InsertCommissionedToken(ctx context.Context, arg InsertCommissionedTokenParams) (IdpToken, error) {
@@ -729,6 +736,7 @@ func (q *Queries) InsertCommissionedToken(ctx context.Context, arg InsertCommiss
 		arg.GitRefs,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.UserID,
 	)
 	var i IdpToken
 	err := row.Scan(
@@ -742,6 +750,7 @@ func (q *Queries) InsertCommissionedToken(ctx context.Context, arg InsertCommiss
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -837,8 +846,8 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 }
 
 const insertRegisterToken = `-- name: InsertRegisterToken :one
-INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO idp_register_token (id, token_hash, minted_by, created_at, expires_at, minted_for)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, created_at, expires_at
 `
 
@@ -848,6 +857,7 @@ type InsertRegisterTokenParams struct {
 	MintedBy  string
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
+	MintedFor pgtype.UUID
 }
 
 type InsertRegisterTokenRow struct {
@@ -864,6 +874,7 @@ func (q *Queries) InsertRegisterToken(ctx context.Context, arg InsertRegisterTok
 		arg.MintedBy,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.MintedFor,
 	)
 	var i InsertRegisterTokenRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.ExpiresAt)
@@ -1149,7 +1160,7 @@ func (q *Queries) ListCommissionedClientsByOwner(ctx context.Context, owner stri
 }
 
 const listCommissionedTokensByOwner = `-- name: ListCommissionedTokensByOwner :many
-SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+SELECT id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 FROM idp_token
 WHERE owner = $1
 ORDER BY created_at ASC, id ASC
@@ -1175,6 +1186,7 @@ func (q *Queries) ListCommissionedTokensByOwner(ctx context.Context, owner strin
 			&i.GitRefs,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.UserID,
 		); err != nil {
 			return nil, err
 		}
@@ -1576,6 +1588,32 @@ func (q *Queries) ListWebAuthnCredentialsByUser(ctx context.Context, userID pgty
 	return items, nil
 }
 
+const lockAdmins = `-- name: LockAdmins :many
+SELECT user_id FROM idp_user_role WHERE role = 'qits:admin' ORDER BY user_id FOR UPDATE
+`
+
+// LockAdmins makes two deletions of admins wait for each other: the second then
+// no longer sees the admin whom the first deleted.
+func (q *Queries) LockAdmins(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAdmins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRegisterToken = `-- name: LockRegisterToken :one
 SELECT id, user_id, expires_at, consumed_at, revoked_at
 FROM idp_register_token
@@ -1626,6 +1664,8 @@ SELECT EXISTS (
     WHERE t.token_hash = $1 AND t.purpose = 'INVITATION' AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at > $2
       AND (t.minted_by NOT LIKE 'user:%' OR EXISTS (
           SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+      AND (t.minted_for IS NULL OR EXISTS (
+          SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
 )
 `
 
@@ -1635,7 +1675,8 @@ type OpenRegisterTokenExistsParams struct {
 }
 
 // The token of a person counts only while they are an admin: else a removed
-// admin comes back with one they made before.
+// admin comes back with one they made before. So does the token of an agent
+// count for the person it worked for (minted_for), if it names one.
 func (q *Queries) OpenRegisterTokenExists(ctx context.Context, arg OpenRegisterTokenExistsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, openRegisterTokenExists, arg.TokenHash, arg.Now)
 	var exists bool
@@ -1712,20 +1753,22 @@ func (q *Queries) RevokeRegisterToken(ctx context.Context, arg RevokeRegisterTok
 	return result.RowsAffected(), nil
 }
 
-const revokeRegisterTokensMintedBy = `-- name: RevokeRegisterTokensMintedBy :exec
+const revokeRegisterTokensOfMaker = `-- name: RevokeRegisterTokensOfMaker :exec
 UPDATE idp_register_token
 SET revoked_at = $1, revoked_by = $2
-WHERE minted_by = $3 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $1
+WHERE (minted_by = 'user:' || $3::uuid::text OR minted_for = $3::uuid)
+  AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $1
 `
 
-type RevokeRegisterTokensMintedByParams struct {
+type RevokeRegisterTokensOfMakerParams struct {
 	Now       pgtype.Timestamptz
 	RevokedBy *string
-	MintedBy  string
+	UserID    pgtype.UUID
 }
 
-func (q *Queries) RevokeRegisterTokensMintedBy(ctx context.Context, arg RevokeRegisterTokensMintedByParams) error {
-	_, err := q.db.Exec(ctx, revokeRegisterTokensMintedBy, arg.Now, arg.RevokedBy, arg.MintedBy)
+// RevokeRegisterTokensOfMaker revokes what a user made, and what their agents did.
+func (q *Queries) RevokeRegisterTokensOfMaker(ctx context.Context, arg RevokeRegisterTokensOfMakerParams) error {
+	_, err := q.db.Exec(ctx, revokeRegisterTokensOfMaker, arg.Now, arg.RevokedBy, arg.UserID)
 	return err
 }
 
@@ -1764,9 +1807,10 @@ SET owner = $2,
     claims = $4,
     git_refs = $5,
     created_at = $6,
-    expires_at = $7
+    expires_at = $7,
+    user_id = $8
 WHERE id = $1
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 `
 
 type RotateCommissionedTokenParams struct {
@@ -1777,6 +1821,7 @@ type RotateCommissionedTokenParams struct {
 	GitRefs   *string
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
+	UserID    pgtype.UUID
 }
 
 func (q *Queries) RotateCommissionedToken(ctx context.Context, arg RotateCommissionedTokenParams) (IdpToken, error) {
@@ -1788,6 +1833,7 @@ func (q *Queries) RotateCommissionedToken(ctx context.Context, arg RotateCommiss
 		arg.GitRefs,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.UserID,
 	)
 	var i IdpToken
 	err := row.Scan(
@@ -1801,6 +1847,7 @@ func (q *Queries) RotateCommissionedToken(ctx context.Context, arg RotateCommiss
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -1906,7 +1953,7 @@ const updateCommissionedTokenGitRefs = `-- name: UpdateCommissionedTokenGitRefs 
 UPDATE idp_token
 SET git_refs = $3
 WHERE id = $1 AND owner = $2
-RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at
+RETURNING id, subject, token_hash, owner, context_kind, context_id, claims, git_refs, created_at, expires_at, user_id
 `
 
 type UpdateCommissionedTokenGitRefsParams struct {
@@ -1929,6 +1976,7 @@ func (q *Queries) UpdateCommissionedTokenGitRefs(ctx context.Context, arg Update
 		&i.GitRefs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.UserID,
 	)
 	return i, err
 }

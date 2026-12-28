@@ -305,7 +305,9 @@ func (u *Users) List(ctx context.Context) ([]Account, error) {
 }
 
 // Delete removes a user and all child records in strict FK order, then emits UserDeleted. It revokes the
-// open register tokens the user made, or they could register again with one; by is who deletes, for the record.
+// open register tokens that the user or an agent of theirs made, or they could register again with one; by
+// is who deletes, for the record. The database ends the tokens of their agents with them. The last admin
+// stays: only an admin can invite the next one.
 func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UUID, by string) error {
 	tx, err := u.pool.Begin(ctx)
 	if err != nil {
@@ -326,9 +328,16 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 		return idpcrypto.Conflict("an admin cannot delete themselves")
 	}
 	pgUID := toPGUUID(uid)
+	admins, err := q.LockAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	if len(admins) == 1 && admins[0] == pgUID {
+		return idpcrypto.Conflict("the last admin cannot be deleted")
+	}
 
-	if err := q.RevokeRegisterTokensMintedBy(ctx, store.RevokeRegisterTokensMintedByParams{
-		MintedBy:  "user:" + uid.String(),
+	if err := q.RevokeRegisterTokensOfMaker(ctx, store.RevokeRegisterTokensOfMakerParams{
+		UserID:    pgUID,
 		RevokedBy: &by,
 		Now:       pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
 	}); err != nil {
@@ -501,10 +510,20 @@ func toPasskeyRecord(r store.IdpWebauthnCredential) PasskeyRecord {
 type RegisterTokens struct {
 	pool *db.Pool
 	keys *downloadkeys.Store // signs the keys of the tokens that connect a device
+	// mintedFor is the person whose agent mints (For).
+	mintedFor *uuid.UUID
 }
 
 func NewRegisterTokens(pool *db.Pool) *RegisterTokens {
 	return &RegisterTokens{pool: pool, keys: downloadkeys.NewStore(pool)}
+}
+
+// For mints for an agent of person: what it makes counts only while they are an admin, and ends when they
+// are deleted. nil: whoever mints is no agent, or one that names nobody.
+func (r *RegisterTokens) For(person *uuid.UUID) *RegisterTokens {
+	c := *r
+	c.mintedFor = person
+	return &c
 }
 
 // Mint mints a token that ends after ttl.
@@ -523,6 +542,7 @@ func (r *RegisterTokens) Mint(ctx context.Context, mintedBy string, ttl time.Dur
 		MintedBy:  mintedBy,
 		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
 		ExpiresAt: pgtype.Timestamptz{Time: now.Add(ttl), Valid: true},
+		MintedFor: toOptionalPGUUID(r.mintedFor),
 	})
 	if err != nil {
 		return RegisterTokenMint{}, err

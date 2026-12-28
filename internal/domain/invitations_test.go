@@ -269,6 +269,7 @@ func TestTheReleaseBeforeRegistersNobodyWithAnEndedToken(t *testing.T) {
 func TestTheListIsTheRecord(t *testing.T) {
 	env := domEnv(t)
 	ctx := context.Background()
+	domRegister(t, env, "stays") // the last admin cannot be deleted
 	admin := domRegister(t, env, "admin")
 	by := "user:" + admin.Account.UserID.String()
 	mint, err := env.RegisterTokens.Mint(ctx, by, time.Hour)
@@ -301,7 +302,7 @@ func TestTheListIsTheRecord(t *testing.T) {
 		t.Errorf("after the users are deleted: %+v", got)
 	}
 	list, err := env.RegisterTokens.List(ctx)
-	if err != nil || len(list) != 3 || list[0].ID != taken.ID {
+	if err != nil || len(list) != 4 || list[0].ID != taken.ID {
 		t.Errorf("newest first: %v %v", list, err)
 	}
 }
@@ -381,6 +382,7 @@ func TestATokenCountsOnlyWhileItsMakerIsAnAdmin(t *testing.T) {
 func TestTheRecordKeepsANameTheReleaseBeforeDidNotWrite(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
+	domRegister(t, env, "stays") // the last admin cannot be deleted
 	mint := domMint(t, env)
 	if _, _, err := env.Registrations.WithToken(ctx, mint.Token, "alice", nil, false); err != nil {
 		t.Fatal(err)

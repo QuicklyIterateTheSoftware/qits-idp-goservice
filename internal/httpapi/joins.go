@@ -50,7 +50,7 @@ func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused
 	if caller.onboardingClientID != "" { // it connects its devices itself
 		return refuse(h, ctx, idpcrypto.InvalidRequest("qits-onboarding may not ask for connect"), refused)
 	}
-	mint, err := h.RegisterTokens.MintConnecting(ctx, registerTokenActor(caller), ttl)
+	mint, err := h.RegisterTokens.For(caller.agentsPerson).MintConnecting(ctx, registerTokenActor(caller), ttl)
 	if err != nil {
 		return refuse(h, ctx, h.noKey(ctx, err), refused)
 	}
@@ -100,7 +100,7 @@ func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTok
 	if err != nil {
 		return refuse(h, ctx, err, refused)
 	}
-	mint, err := h.RegisterTokens.MintDevice(ctx, registerTokenActor(callerOf(ctx)), ttl, user)
+	mint, err := h.RegisterTokens.For(callerOf(ctx).agentsPerson).MintDevice(ctx, registerTokenActor(callerOf(ctx)), ttl, user)
 	if err != nil {
 		return refuse(h, ctx, h.noKey(ctx, err), refused)
 	}
