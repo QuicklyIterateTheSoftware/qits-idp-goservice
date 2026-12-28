@@ -105,5 +105,6 @@ func (w *WorkstationCredentials) RevokeByDevice(ctx context.Context, id uuid.UUI
 			theirs = append(theirs, f)
 		}
 	}
-	return w.revokeAll(ctx, theirs)
+	mintedBy := "user:" + owner
+	return w.phoneRemoved(ctx, id, theirs, &mintedBy)
 }

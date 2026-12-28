@@ -373,6 +373,28 @@ func (q *Queries) ListUsersOfPeer(ctx context.Context, peerID pgtype.UUID) ([]pg
 	return items, nil
 }
 
+const lockSignInOnPhone = `-- name: LockSignInOnPhone :one
+SELECT family_id FROM idp_workstation_refresh_token
+WHERE peer_id = $1 AND user_id = $2 AND revoked_at IS NULL
+LIMIT 1
+FOR SHARE
+`
+
+type LockSignInOnPhoneParams struct {
+	PeerID pgtype.UUID
+	UserID pgtype.UUID
+}
+
+// LockSignInOnPhone finds the caller's sign-in on the phone that asks, and makes
+// its end wait for this transaction. None: it ended, and the access token of the
+// phone only lives on for some minutes.
+func (q *Queries) LockSignInOnPhone(ctx context.Context, arg LockSignInOnPhoneParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockSignInOnPhone, arg.PeerID, arg.UserID)
+	var family_id pgtype.UUID
+	err := row.Scan(&family_id)
+	return family_id, err
+}
+
 const lockUserForDeviceToken = `-- name: LockUserForDeviceToken :one
 SELECT id FROM idp_user WHERE id = $1 FOR NO KEY UPDATE
 `
@@ -542,12 +564,50 @@ func (q *Queries) RevokeDeviceTokensOfUser(ctx context.Context, arg RevokeDevice
 	return err
 }
 
+const revokeTokensMadeOn = `-- name: RevokeTokensMadeOn :execrows
+UPDATE idp_register_token
+SET revoked_at = clock_timestamp(), revoked_by = $1
+WHERE made_on = $2::uuid AND minted_by = COALESCE($3, minted_by)
+  AND LEAST(expires_at, revoked_at, consumed_at) > clock_timestamp()
+`
+
+type RevokeTokensMadeOnParams struct {
+	RevokedBy *string
+	MadeOn    pgtype.UUID
+	MintedBy  *string
+}
+
+// RevokeTokensMadeOn ends the open tokens that a user made on a phone. It comes
+// after the end of the sign-in, in one transaction, so it sees what
+// LockSignInOnPhone let through. minted_by NULL: those of everybody.
+func (q *Queries) RevokeTokensMadeOn(ctx context.Context, arg RevokeTokensMadeOnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeTokensMadeOn, arg.RevokedBy, arg.MadeOn, arg.MintedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setNodesHaveDevices = `-- name: SetNodesHaveDevices :exec
 INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFLICT DO NOTHING
 `
 
 func (q *Queries) SetNodesHaveDevices(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setNodesHaveDevices)
+	return err
+}
+
+const setTokenMadeOn = `-- name: SetTokenMadeOn :exec
+UPDATE idp_register_token SET made_on = $2 WHERE id = $1
+`
+
+type SetTokenMadeOnParams struct {
+	ID     pgtype.UUID
+	MadeOn pgtype.UUID
+}
+
+func (q *Queries) SetTokenMadeOn(ctx context.Context, arg SetTokenMadeOnParams) error {
+	_, err := q.db.Exec(ctx, setTokenMadeOn, arg.ID, arg.MadeOn)
 	return err
 }
 

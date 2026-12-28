@@ -877,7 +877,24 @@ func (w *WorkstationCredentials) RevokeByPeer(ctx context.Context, peerID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	return w.revokeAll(ctx, families)
+	return w.phoneRemoved(ctx, peerID, families, nil)
+}
+
+// phoneRemoved is revokeAll for a removal. It also ends the links made on a phone that was signed out before; mintedBy
+// nil: those of everybody.
+func (w *WorkstationCredentials) phoneRemoved(ctx context.Context, phone uuid.UUID, families []RevokedFamily, mintedBy *string) ([]RevokedFamily, error) {
+	ended, err := w.revokeAll(ctx, families)
+	if err != nil {
+		return ended, err
+	}
+	return ended, endLinks(ctx, store.New(w.pool), phone, mintedBy)
+}
+
+// endLinks ends the open tokens that were made on phone.
+func endLinks(ctx context.Context, q *store.Queries, phone uuid.UUID, mintedBy *string) error {
+	by := "device:" + phone.String()
+	_, err := q.RevokeTokensMadeOn(ctx, store.RevokeTokensMadeOnParams{RevokedBy: &by, MadeOn: toPGUUID(phone), MintedBy: mintedBy})
+	return err
 }
 
 // familiesOf are the live refresh families bound to a device.
@@ -920,10 +937,8 @@ func (w *WorkstationCredentials) revokeOnPhone(ctx context.Context, fam RevokedF
 	}); err != nil {
 		return err
 	}
-	by := "device:" + fam.Phone.String()
-	if _, err := q.RevokeTokensMadeOn(ctx, store.RevokeTokensMadeOnParams{
-		RevokedBy: &by, MadeOn: toPGUUID(fam.Phone), MintedBy: "user:" + fam.UserID.String(),
-	}); err != nil {
+	mintedBy := "user:" + fam.UserID.String()
+	if err := endLinks(ctx, q, fam.Phone, &mintedBy); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

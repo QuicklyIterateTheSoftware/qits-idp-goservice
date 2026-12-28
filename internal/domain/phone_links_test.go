@@ -104,6 +104,35 @@ func TestTheLinksOfARemovedPhoneEndWithIt(t *testing.T) {
 	}
 }
 
+// Whoever signs a lost phone out first and then removes it is safe as well.
+func TestTheLinksOfASignedOutPhoneEndWithItsRemoval(t *testing.T) {
+	for how, remove := range map[string]func(m *moving){
+		"in the old network": func(m *moving) { m.oldEntryEnds("REVOKED") },
+		"at the nodes":       func(m *moving) { m.removedAtNodes(m.person) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			m := newMoving(t)
+			made, err := m.mintAll(m.onPhone())
+			if err != nil {
+				t.Fatal(err)
+			}
+			families, err := m.Workstations.SignedInOn(t.Context(), m.phone)
+			if err != nil || len(families) != 1 {
+				t.Fatalf("%v, %v, want one sign-in", families, err)
+			}
+			if _, err := m.Workstations.Revoke(t.Context(), families[0].UserID, families[0].FamilyID); err != nil {
+				t.Fatal(err)
+			}
+			remove(m)
+			for what, l := range made {
+				if by := m.revokedBy(l); by != "device:"+m.phone.String() {
+					t.Errorf("%s: revoked by %q", what, by)
+				}
+			}
+		})
+	}
+}
+
 // The move is no removal.
 func TestAPhoneThatMovedKeepsItsLinks(t *testing.T) {
 	m := newMoving(t)
@@ -132,6 +161,52 @@ func TestAPhoneMintsForWhoIsSignedInOnIt(t *testing.T) {
 	}
 }
 
+// waitsAt returns once query waits for another transaction; done tells that it did not.
+func (m *moving) waitsAt(query string, done <-chan error) {
+	m.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		select {
+		case err := <-done:
+			m.t.Fatalf("%s does not wait: %v", query, err)
+		default:
+		}
+		var waits int
+		if err := m.Pool.QueryRow(m.t.Context(), `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()
+			and query like '%name: ' || $1 || ' :%'`, query).Scan(&waits); err != nil {
+			m.t.Fatal(err)
+		}
+		if waits > 0 {
+			return
+		}
+	}
+	m.t.Fatalf("%s is not reached", query)
+}
+
+// The other way round: a mint that comes while the removal runs waits for it, and is refused.
+func TestNoLinkIsMadeWhileThePhoneIsRemoved(t *testing.T) {
+	m := newMoving(t)
+	tx, err := m.Pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(t.Context(), `update idp_workstation_refresh_token set revoked_at = clock_timestamp() where peer_id = $1`, m.phone); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.onPhone().MintConnecting(context.Background(), "user:"+m.person, time.Hour)
+		done <- err
+	}()
+	m.waitsAt("LockSignInOnPhone", done)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; domCode(err) != "access_denied" {
+		t.Errorf("the removed phone made a link: %v", err)
+	}
+}
+
 // A link that is being made while the phone is removed ends too: the removal waits for it.
 func TestALinkMadeDuringTheRemovalEnds(t *testing.T) {
 	m := newMoving(t)
@@ -145,13 +220,8 @@ func TestALinkMadeDuringTheRemovalEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
-	for _, sql := range []string{
-		`select 1 from idp_workstation_refresh_token where peer_id = $1 for share`,
-		`update idp_register_token set made_on = $1`,
-	} {
-		if _, err := tx.Exec(t.Context(), sql, m.phone); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := tx.Exec(t.Context(), `select 1 from idp_workstation_refresh_token where peer_id = $1 for share`, m.phone); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := tx.Exec(t.Context(), `insert into idp_register_token (id, token_hash, minted_by, created_at, expires_at, made_on)
 		select $1, 'late', minted_by, created_at, expires_at, made_on from idp_register_token where id = $2`, uuid.New(), made.ID); err != nil {
@@ -162,19 +232,7 @@ func TestALinkMadeDuringTheRemovalEnds(t *testing.T) {
 		_, err := m.Workstations.RevokeByPeer(context.Background(), m.phone)
 		done <- err
 	}()
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		var waits int
-		if err := m.Pool.QueryRow(t.Context(), `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()
-			and query like '%name: RevokeRefreshTokenFamily :%'`).Scan(&waits); err != nil {
-			t.Fatal(err)
-		}
-		if waits > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the removal does not wait for the mint")
-		}
-	}
+	m.waitsAt("RevokeRefreshTokenFamily", done)
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}

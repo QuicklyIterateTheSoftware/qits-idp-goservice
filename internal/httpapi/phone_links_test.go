@@ -26,9 +26,9 @@ func TestTheTokenOfARemovedPhoneMakesNoLinks(t *testing.T) {
 		t.Fatalf("no access token: %+v", app)
 	}
 	calls := map[string][2]string{
-		"an invitation":                     {"/idp/api/register-tokens", `{}`},
-		"an invitation that connects":       {"/idp/api/register-tokens", `{"connect":true}`},
-		"a link for a device":               {"/idp/api/device-tokens", `{}`},
+		"an invitation":               {"/idp/api/register-tokens", `{}`},
+		"an invitation that connects": {"/idp/api/register-tokens", `{"connect":true}`},
+		"a link for a device":         {"/idp/api/device-tokens", `{}`},
 	}
 	want := func(when string, status int) {
 		t.Helper()

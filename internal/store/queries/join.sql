@@ -209,9 +209,9 @@ UPDATE idp_register_token SET made_on = $2 WHERE id = $1;
 
 -- RevokeTokensMadeOn ends the open tokens that a user made on a phone. It comes
 -- after the end of the sign-in, in one transaction, so it sees what
--- LockSignInOnPhone let through.
+-- LockSignInOnPhone let through. minted_by NULL: those of everybody.
 -- name: RevokeTokensMadeOn :execrows
 UPDATE idp_register_token
 SET revoked_at = clock_timestamp(), revoked_by = sqlc.arg(revoked_by)
-WHERE made_on = sqlc.arg(made_on)::uuid AND minted_by = sqlc.arg(minted_by)
+WHERE made_on = sqlc.arg(made_on)::uuid AND minted_by = COALESCE(sqlc.narg(minted_by), minted_by)
   AND LEAST(expires_at, revoked_at, consumed_at) > clock_timestamp();

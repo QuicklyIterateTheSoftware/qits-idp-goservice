@@ -165,7 +165,7 @@ type Invitation struct {
 	// The name of that user, kept when the user is deleted.
 	CreatedUsername *string `json:"createdUsername"`
 	RevokedAt       *string `json:"revokedAt"`
-	// Who revoked it, as mintedBy.
+	// Who revoked it, as mintedBy, or device:<id>: the phone it was made on was removed.
 	RevokedBy *string `json:"revokedBy"`
 	// Who revoked it, as mintedByName.
 	RevokedByName *string `json:"revokedByName"`
@@ -1192,8 +1192,9 @@ func MintDeviceToken400(body OAuthError) MintDeviceTokenAnswer {
 func MintDeviceToken401() MintDeviceTokenAnswer { return MintDeviceTokenAnswer{apicall.Empty(401)} }
 
 // MintDeviceToken403 answers 403. A person without qits:admin who names somebody else, a
-// service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, or a
-// commissioned token that is no admin agent's
+// service client that is not one of QITS_IDP_REGISTER_TOKEN_MINTERS, qits-onboarding, a
+// commissioned token that is no admin agent's, or the app on a phone that was removed or
+// signed out
 func MintDeviceToken403(body OAuthError) MintDeviceTokenAnswer {
 	return MintDeviceTokenAnswer{apicall.JSON(403, body)}
 }
@@ -1345,7 +1346,8 @@ func MintRegisterToken401() MintRegisterTokenAnswer {
 // bearer) nor an admin agent (qits:admin-agent) that qits-workspaces still has, not one of
 // QITS_IDP_REGISTER_TOKEN_MINTERS (service clients with qits:system, by Basic; the
 // bootstrap's by default), and not qits-onboarding's own service client by bearer. Every
-// other service client is refused, and so is every other commissioned token.
+// other service client is refused, and so is every other commissioned token. Also the app on
+// a phone that was removed or signed out.
 func MintRegisterToken403() MintRegisterTokenAnswer {
 	return MintRegisterTokenAnswer{apicall.Empty(403)}
 }
