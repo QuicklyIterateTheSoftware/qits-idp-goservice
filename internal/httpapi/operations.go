@@ -355,12 +355,25 @@ func (h *Handler) IntrospectSession(ctx context.Context, call apigen.IntrospectS
 	})), nil
 }
 
+// checkAdminAgentCommission logs a service client that commissions an admin agent, as a token or as a
+// client, without the role for it (qits-5597). It is still allowed: the next release refuses it.
+func (h *Handler) checkAdminAgentCommission(ctx context.Context, contextKind string) {
+	client := callerOf(ctx).client
+	if !containsStr(idpcrypto.CommissionRoles(strings.TrimSpace(contextKind)), idpcrypto.RoleAdminAgent) ||
+		client.HasRole(idpcrypto.RoleAdminAgentCommissioner) || h.Log == nil {
+		return
+	}
+	h.Log.WarnContext(ctx, "a service client without the role for it commissions an admin agent; a later release refuses it",
+		"caller", client.ClientID)
+}
+
 func (h *Handler) CommissionClient(ctx context.Context, call apigen.CommissionClientCall) (apigen.CommissionClientAnswer, error) {
 	refused := refusals[apigen.CommissionClientAnswer]{400: apigen.CommissionClient400, 500: apigen.CommissionClient500}
 	req, err := call.Body(MaxBodyBytes)
 	if err != nil {
 		return refuse(h, ctx, unreadable(err, "malformed json"), refused)
 	}
+	h.checkAdminAgentCommission(ctx, req.ContextKind)
 	rec, err := h.DynamicClients.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
@@ -435,6 +448,7 @@ func (h *Handler) CommissionToken(ctx context.Context, call apigen.CommissionTok
 		}
 		person = &id
 	}
+	h.checkAdminAgentCommission(ctx, req.ContextKind)
 	rec, err := h.CommissionedTokens.Commission(ctx, callerOf(ctx).client.ClientID, req.ContextKind, req.ContextID, req.Claims, req.GitRefs, req.ExpiresIn, person)
 	if err != nil {
 		return refuse(h, ctx, err, refused)
@@ -591,10 +605,14 @@ func (h *Handler) GetServiceClient(ctx context.Context, call apigen.GetServiceCl
 }
 
 func serviceClientViewOf(rec domain.ServiceClientRecord) apigen.ServiceClientView {
-	return apigen.ServiceClientView{
+	view := apigen.ServiceClientView{
 		ClientID: rec.ClientID, Source: rec.Source, CreatedAt: formatInstant(rec.CreatedAt), RotatedAt: formatOptional(rec.RotatedAt),
 		PublicEndpoints: rec.PublicEndpoints, ServiceProject: rec.ServiceProject,
 	}
+	if rec.CommissionsAdminAgents {
+		view.CommissionsAdminAgents = &rec.CommissionsAdminAgents
+	}
+	return view
 }
 
 func (h *Handler) ReplaceServiceClientPublicEndpoints(ctx context.Context, call apigen.ReplaceServiceClientPublicEndpointsCall) (apigen.ReplaceServiceClientPublicEndpointsAnswer, error) {

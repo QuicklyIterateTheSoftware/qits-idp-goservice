@@ -678,6 +678,9 @@ components:
         serviceProject:
           description: "The slug of the project that the client's service belongs to, as its token states it. Left out when it is not known."
           type: string
+        commissionsAdminAgents:
+          description: "true: the client's own token has the role qits:admin-agent-commissioner. The idp sets it, for qits-workspaces alone; no route does. Left out when it is false."
+          type: boolean
     SessionView:
       type: object
       required: [userId, username, roles, expiresAt]

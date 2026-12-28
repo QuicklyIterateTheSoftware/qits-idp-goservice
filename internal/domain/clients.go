@@ -66,6 +66,8 @@ type ServiceClientRecord struct {
 	PublicEndpoints json.RawMessage
 	// ServiceProject is the slug of the project the client's service belongs to; "" when it is not known.
 	ServiceProject string
+	// CommissionsAdminAgents: the client's token has the role RoleAdminAgentCommissioner.
+	CommissionsAdminAgents bool
 }
 
 // CreatedServiceClient holds the one-time secret returned on create.
@@ -111,13 +113,16 @@ func (s *ServiceClients) now() time.Time {
 	return s.nowFunc().UTC().Truncate(time.Microsecond)
 }
 
-// Start runs one-time seed, one-time env adoption, and loads the cache.
+// Start runs one-time seed, one-time env adoption, says who commissions admin agents, and loads the cache.
 func (s *ServiceClients) Start(ctx context.Context) error {
 	if err := s.seedOnce(ctx); err != nil {
 		return fmt.Errorf("seed service client: %w", err)
 	}
 	if err := s.adoptOnce(ctx); err != nil {
 		return fmt.Errorf("adopt env service clients: %w", err)
+	}
+	if err := s.setAdminAgentCommissioner(ctx); err != nil {
+		return fmt.Errorf("set who commissions admin agents: %w", err)
 	}
 	return s.Reload(ctx)
 }
@@ -214,6 +219,21 @@ func (s *ServiceClients) adoptOnce(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
+// setAdminAgentCommissioner gives qits-workspaces' client the right to commission admin agents, and takes
+// it from every other one (qits-5597). It runs at each start: the client may be older than the field, or
+// a release that does not know the field created it.
+func (s *ServiceClients) setAdminAgentCommissioner(ctx context.Context) error {
+	changed, err := store.New(s.pool).SetAdminAgentCommissioner(ctx, s.cfg.AgentCommissionerClientID())
+	if err != nil || s.log == nil {
+		return err
+	}
+	for _, c := range changed {
+		s.log.InfoContext(ctx, "whether a service client commissions admin agents changed",
+			"clientId", c.ClientID, "commissionsAdminAgents", c.CommissionsAdminAgents)
+	}
+	return nil
+}
+
 // Reload loads all service clients from Postgres into the in-memory map.
 func (s *ServiceClients) Reload(ctx context.Context) error {
 	rows, err := store.New(s.pool).ListServiceClients(ctx)
@@ -304,11 +324,15 @@ func (s *ServiceClients) Authenticate(ctx context.Context, clientID, secret stri
 	if !match {
 		return Client{}, true, false, nil
 	}
-	s.logAuthOnce(clientID, source)
+	roles := []string{idpcrypto.RoleSystem}
+	if row.CommissionsAdminAgents {
+		roles = append(roles, idpcrypto.RoleAdminAgentCommissioner)
+	}
+	s.logAuthOnce(clientID, source, roles)
 	return Client{
 		ClientID:     row.ClientID,
 		Commissioned: false,
-		Roles:        []string{idpcrypto.RoleSystem},
+		Roles:        roles,
 		Claims:       map[string]string{"project": "*"},
 		CreatedAt:    row.CreatedAt.Time.UTC(),
 	}, true, true, nil
@@ -327,7 +351,7 @@ func (s *ServiceClients) matchRow(row store.IdpServiceClient, secret string) (bo
 	return false, ""
 }
 
-func (s *ServiceClients) logAuthOnce(clientID, source string) {
+func (s *ServiceClients) logAuthOnce(clientID, source string, roles []string) {
 	if s.log == nil {
 		return
 	}
@@ -339,7 +363,7 @@ func (s *ServiceClients) logAuthOnce(clientID, source string) {
 	}
 	s.mu.Unlock()
 	if !already {
-		s.log.Info("service client authenticated", "clientId", idpcrypto.LoggableClientID(clientID), "secret", source)
+		s.log.Info("service client authenticated", "clientId", idpcrypto.LoggableClientID(clientID), "secret", source, "roles", roles)
 	}
 }
 
@@ -358,6 +382,8 @@ func (s *ServiceClients) Create(ctx context.Context, clientID, createdBy string)
 		SecretHash: idpcrypto.HashSecret(secret),
 		CreatedBy:  createdBy,
 		CreatedAt:  pgtype.Timestamptz{Time: now, Valid: true},
+		// No caller says it (qits-5597).
+		CommissionsAdminAgents: clientID == s.cfg.AgentCommissionerClientID(),
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -591,6 +617,8 @@ func toServiceClientRecord(r store.IdpServiceClient) ServiceClientRecord {
 		RotatedAt:       rot,
 		PublicEndpoints: stated,
 		ServiceProject:  projectOf(r.ServiceProject),
+
+		CommissionsAdminAgents: r.CommissionsAdminAgents,
 	}
 }
 

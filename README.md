@@ -79,6 +79,16 @@ A service client that commissions a client or token may state these claims: `pro
 - It cannot be commissioned, and no token exchange or introspection hands it on. A client whose project is not known has no such claim.
 - It is shown as `serviceProject` and read for each token, both as the public endpoints are.
 
+## Who commissions admin agents
+
+The service client of qits-workspaces, `<QITS_ENVIRONMENT>-qits-workspaces-goservice`, has the field `commissionsAdminAgents` (qits-5597). Its own token (`client_credentials`) then has the role `qits:admin-agent-commissioner` beside `qits:system`.
+
+- No route and no setting writes the field. The idp sets it when that client is created, and at each start, where it also takes it from every other client. So it is there on a new platform, and stays over a new secret and a client that was deleted and created again.
+- The view of a service client shows it, left out when it is false. The log line `service client authenticated` has the roles of the client.
+- No commissioned credential has the role, and a token exchange drops it.
+- A service client without the role that commissions the kind `workspace-admin`, as a token or as a client, is logged as a WARN with its name. It is still allowed; the next release of qits-5597 refuses it.
+- The name is in `Config.AgentCommissionerClientID`. Whoever renames the application of qits-workspaces releases the idp with the new name first.
+
 ## Who may manage service clients
 
 Whoever may rotate a service client's secret gets the new one, and with it all rights of that service. So `qits:system` alone is not enough for these routes (qits-5325):

@@ -106,15 +106,16 @@ type IdpSeed struct {
 }
 
 type IdpServiceClient struct {
-	ClientID           string
-	SecretHash         string
-	PreviousSecretHash *string
-	PreviousValidUntil pgtype.Timestamptz
-	CreatedBy          string
-	CreatedAt          pgtype.Timestamptz
-	RotatedAt          pgtype.Timestamptz
-	PublicEndpoints    *string
-	ServiceProject     *string
+	ClientID               string
+	SecretHash             string
+	PreviousSecretHash     *string
+	PreviousValidUntil     pgtype.Timestamptz
+	CreatedBy              string
+	CreatedAt              pgtype.Timestamptz
+	RotatedAt              pgtype.Timestamptz
+	PublicEndpoints        *string
+	ServiceProject         *string
+	CommissionsAdminAgents bool
 }
 
 type IdpSession struct {

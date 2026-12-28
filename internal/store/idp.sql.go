@@ -481,7 +481,7 @@ func (q *Queries) GetRegisterTokenByID(ctx context.Context, id pgtype.UUID) (Get
 }
 
 const getServiceClient = `-- name: GetServiceClient :one
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 FROM idp_service_client
 WHERE client_id = $1
 `
@@ -499,6 +499,7 @@ func (q *Queries) GetServiceClient(ctx context.Context, clientID string) (IdpSer
 		&i.RotatedAt,
 		&i.PublicEndpoints,
 		&i.ServiceProject,
+		&i.CommissionsAdminAgents,
 	)
 	return i, err
 }
@@ -918,16 +919,17 @@ func (q *Queries) InsertSeedMarker(ctx context.Context, arg InsertSeedMarkerPara
 }
 
 const insertServiceClient = `-- name: InsertServiceClient :one
-INSERT INTO idp_service_client (client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at)
-VALUES ($1, $2, NULL, NULL, $3, $4, NULL)
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+INSERT INTO idp_service_client (client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, commissions_admin_agents)
+VALUES ($1, $2, NULL, NULL, $3, $4, NULL, $5)
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 `
 
 type InsertServiceClientParams struct {
-	ClientID   string
-	SecretHash string
-	CreatedBy  string
-	CreatedAt  pgtype.Timestamptz
+	ClientID               string
+	SecretHash             string
+	CreatedBy              string
+	CreatedAt              pgtype.Timestamptz
+	CommissionsAdminAgents bool
 }
 
 func (q *Queries) InsertServiceClient(ctx context.Context, arg InsertServiceClientParams) (IdpServiceClient, error) {
@@ -936,6 +938,7 @@ func (q *Queries) InsertServiceClient(ctx context.Context, arg InsertServiceClie
 		arg.SecretHash,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.CommissionsAdminAgents,
 	)
 	var i IdpServiceClient
 	err := row.Scan(
@@ -948,6 +951,7 @@ func (q *Queries) InsertServiceClient(ctx context.Context, arg InsertServiceClie
 		&i.RotatedAt,
 		&i.PublicEndpoints,
 		&i.ServiceProject,
+		&i.CommissionsAdminAgents,
 	)
 	return i, err
 }
@@ -1450,7 +1454,7 @@ func (q *Queries) ListRegisterTokens(ctx context.Context) ([]ListRegisterTokensR
 }
 
 const listServiceClients = `-- name: ListServiceClients :many
-SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+SELECT client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 FROM idp_service_client
 ORDER BY created_at ASC, client_id ASC
 `
@@ -1475,6 +1479,7 @@ func (q *Queries) ListServiceClients(ctx context.Context) ([]IdpServiceClient, e
 			&i.RotatedAt,
 			&i.PublicEndpoints,
 			&i.ServiceProject,
+			&i.CommissionsAdminAgents,
 		); err != nil {
 			return nil, err
 		}
@@ -1884,7 +1889,7 @@ SET previous_secret_hash = secret_hash,
     secret_hash = $3,
     rotated_at = $4
 WHERE client_id = $1
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 `
 
 type RotateServiceClientSecretParams struct {
@@ -1912,8 +1917,42 @@ func (q *Queries) RotateServiceClientSecret(ctx context.Context, arg RotateServi
 		&i.RotatedAt,
 		&i.PublicEndpoints,
 		&i.ServiceProject,
+		&i.CommissionsAdminAgents,
 	)
 	return i, err
+}
+
+const setAdminAgentCommissioner = `-- name: SetAdminAgentCommissioner :many
+UPDATE idp_service_client
+SET commissions_admin_agents = (client_id = $1)
+WHERE commissions_admin_agents <> (client_id = $1)
+RETURNING client_id, commissions_admin_agents
+`
+
+type SetAdminAgentCommissionerRow struct {
+	ClientID               string
+	CommissionsAdminAgents bool
+}
+
+// One client commissions admin agents, and no other. It answers the rows that were wrong.
+func (q *Queries) SetAdminAgentCommissioner(ctx context.Context, clientID string) ([]SetAdminAgentCommissionerRow, error) {
+	rows, err := q.db.Query(ctx, setAdminAgentCommissioner, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SetAdminAgentCommissionerRow
+	for rows.Next() {
+		var i SetAdminAgentCommissionerRow
+		if err := rows.Scan(&i.ClientID, &i.CommissionsAdminAgents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const supersedeDeviceSecret = `-- name: SupersedeDeviceSecret :exec
@@ -2011,7 +2050,7 @@ UPDATE idp_service_client
 SET service_project = $1::varchar
 WHERE client_id = $2
   AND service_project IS DISTINCT FROM $1::varchar
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 `
 
 type UpdateServiceClientProjectParams struct {
@@ -2033,6 +2072,7 @@ func (q *Queries) UpdateServiceClientProject(ctx context.Context, arg UpdateServ
 		&i.RotatedAt,
 		&i.PublicEndpoints,
 		&i.ServiceProject,
+		&i.CommissionsAdminAgents,
 	)
 	return i, err
 }
@@ -2042,7 +2082,7 @@ UPDATE idp_service_client
 SET public_endpoints = $1
 WHERE client_id = $2
   AND public_endpoints IS DISTINCT FROM $1
-RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project
+RETURNING client_id, secret_hash, previous_secret_hash, previous_valid_until, created_by, created_at, rotated_at, public_endpoints, service_project, commissions_admin_agents
 `
 
 type UpdateServiceClientPublicEndpointsParams struct {
@@ -2064,6 +2104,7 @@ func (q *Queries) UpdateServiceClientPublicEndpoints(ctx context.Context, arg Up
 		&i.RotatedAt,
 		&i.PublicEndpoints,
 		&i.ServiceProject,
+		&i.CommissionsAdminAgents,
 	)
 	return i, err
 }

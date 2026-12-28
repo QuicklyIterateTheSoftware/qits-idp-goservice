@@ -33,6 +33,10 @@ const (
 	MaxDeviceLabelLength = 200
 )
 
+// RoleAdminAgentCommissioner is in the own token of qits-workspaces' service client, and in no other one
+// (qits-5597): who has it may commission admin agents.
+const RoleAdminAgentCommissioner = "qits:admin-agent-commissioner"
+
 // ContextKindRepoRead is a token that may read one repository and do
 // nothing else (qits-3509). Its only role is RoleGitRead, which the githost
 // admits on info/refs and upload-pack of the repository the token's project

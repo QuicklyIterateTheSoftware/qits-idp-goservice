@@ -463,6 +463,9 @@ type ServiceClientView struct {
 	// The slug of the project that the client's service belongs to, as its token states it. Left
 	// out when it is not known.
 	ServiceProject string `json:"serviceProject,omitempty"`
+	// true: the client's own token has the role qits:admin-agent-commissioner. The idp sets it,
+	// for qits-workspaces alone; no route does. Left out when it is false.
+	CommissionsAdminAgents *bool `json:"commissionsAdminAgents,omitempty"`
 }
 
 // SessionView is the document's schema.

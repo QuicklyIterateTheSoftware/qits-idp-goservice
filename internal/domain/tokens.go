@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -578,6 +579,10 @@ func (t *TokenService) Exchanged(ctx context.Context, actor Client, subjectToken
 		if v, ok := subjectClaims[name]; ok && v != nil {
 			out[name] = v
 		}
+	}
+	// To commission admin agents is the client's own right: nobody acts for it there (qits-5597).
+	if groups, ok := out["groups"].([]any); ok {
+		out["groups"] = slices.DeleteFunc(groups, func(g any) bool { return g == idpcrypto.RoleAdminAgentCommissioner })
 	}
 	signed, err := t.sign(out)
 	if err != nil {

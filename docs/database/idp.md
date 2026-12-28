@@ -105,6 +105,7 @@ erDiagram
   %% idp_service_client: qits.wohlben.eu/qits-idp-goservice/internal/store.IdpServiceClient (service)
   idp_service_client {
     varchar client_id PK "not null, length 128"
+    boolean commissions_admin_agents "not null"
     timestamptz created_at "not null"
     varchar created_by "not null, length 128"
     varchar previous_secret_hash "length 255"
