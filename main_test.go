@@ -337,16 +337,17 @@ func TestBootWithThePublicIngressAway(t *testing.T) {
 func TestBootRefusesToStart(t *testing.T) {
 	certFile, keyFile := bootDeployerPair(t, bootNewCA(t, "qits test root"), 1, 30*24*time.Hour, "*.qits."+bootDomain)
 	closed := bootClosedPort(t)
+	dropping, secondAttempt := bootDroppingDatabase(t)
 
 	cases := []struct {
 		name    string
 		env     map[string]string
-		short   bool // run gets a context that ends after 300ms
+		ends    <-chan struct{} // run's context ends when this closes
 		wantErr string
 	}{
 		{name: "bad configuration", env: map[string]string{"QITS_IDP_SESSION_TTL": "a fortnight"}, wantErr: "QITS_IDP_SESSION_TTL"},
 		{name: "no database", env: map[string]string{"QITS_RESOURCE_DB_URL": ""}, wantErr: "QITS_RESOURCE_DB_URL is not set"},
-		{name: "unreachable database", env: map[string]string{"QITS_RESOURCE_DB_URL": "jdbc:postgresql://" + closed + "/idp"}, short: true, wantErr: "connect"},
+		{name: "unreachable database", env: map[string]string{"QITS_RESOURCE_DB_URL": "jdbc:postgresql://" + dropping + "/idp?sslmode=disable"}, ends: secondAttempt, wantErr: "connect"},
 		{name: "unusable eventstream URL", env: map[string]string{"QITS_RESOURCE_EVENTSTREAM_URL": "mysql://x"}, wantErr: "eventstream db config"},
 		{name: "missing database", env: map[string]string{"QITS_RESOURCE_DB_URL": "nodb"}, wantErr: "does not exist"},
 		{name: "missing eventstream database", env: map[string]string{"QITS_RESOURCE_EVENTSTREAM_URL": "nodb"}, wantErr: "open eventstream db"},
@@ -370,16 +371,22 @@ func TestBootRefusesToStart(t *testing.T) {
 				}
 				t.Setenv(k, v)
 			}
-			ctx := context.Background()
-			if tc.short {
-				// db.Open waits out a refused connection for its patience;
-				// the context is what cuts that short here.
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
-				defer cancel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.ends != nil {
+				go func() {
+					select {
+					case <-tc.ends:
+						cancel()
+					case <-ctx.Done():
+					}
+				}()
 			}
 			listened := false
-			err := run(ctx, func(net.Addr, net.Addr) { listened = true })
+			err := run(ctx, func(net.Addr, net.Addr) {
+				listened = true
+				cancel() // or run would serve for ever
+			})
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("run = %v, want an error naming %q", err, tc.wantErr)
 			}
@@ -1110,4 +1117,34 @@ func otherDatabase(t *testing.T, dsn, name string) string {
 	}
 	u.Path = "/" + name
 	return u.String()
+}
+
+// bootDroppingDatabase is a database that never answers: it drops the first
+// connection and holds every later one. The channel closes at the second
+// connection. A caller needs sslmode=disable, or one attempt connects twice.
+func bootDroppingDatabase(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	second := make(chan struct{})
+	go func() {
+		for n := 1; ; n++ {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if n == 1 {
+				c.Close()
+				continue
+			}
+			defer c.Close() // held until the listener closes
+			if n == 2 {
+				close(second)
+			}
+		}
+	}()
+	return l.Addr().String(), second
 }
