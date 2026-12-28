@@ -711,7 +711,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 		return RefreshGrant{}, false, idpcrypto.InvalidGrant("missing refresh_token")
 	}
 
-	var replayFamily *uuid.UUID
+	var replayFamily *RevokedFamily
 	grant, known, err := func() (RefreshGrant, bool, error) {
 		tx, err := w.pool.Begin(ctx)
 		if err != nil {
@@ -734,8 +734,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		if row.UsedAt.Valid || row.RevokedAt.Valid || !row.ExpiresAt.Time.After(now) ||
 			(row.AbsoluteExpiresAt.Valid && !row.AbsoluteExpiresAt.Time.After(now)) {
-			fid := fromPGUUID(row.FamilyID)
-			replayFamily = &fid
+			replayFamily = &RevokedFamily{FamilyID: fromPGUUID(row.FamilyID), UserID: fromPGUUID(row.UserID)}
 			return RefreshGrant{}, true, nil
 		}
 
@@ -787,11 +786,7 @@ func (w *WorkstationCredentials) Refresh(ctx context.Context, pc config.PublicCl
 
 	if replayFamily != nil {
 		// Revoke entire family in a separate transaction so the revocation persists.
-		now := time.Now().UTC().Truncate(time.Microsecond)
-		if _, err := store.New(w.pool).RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
-			FamilyID:  toPGUUID(*replayFamily),
-			RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		}); err != nil {
+		if err := w.endFamily(ctx, replayFamily.UserID, replayFamily.FamilyID); err != nil {
 			return RefreshGrant{}, true, fmt.Errorf("revoke the family of a reused or expired refresh token: %w", err)
 		}
 		return RefreshGrant{}, true, idpcrypto.InvalidGrant("refresh token reused or expired")
@@ -853,12 +848,53 @@ func (w *WorkstationCredentials) Revoke(ctx context.Context, userID, familyID uu
 	if len(rows) == 0 {
 		return false, nil
 	}
+	return true, w.endFamily(ctx, userID, familyID)
+}
+
+// endFamily ends one sign-in of user.
+func (w *WorkstationCredentials) endFamily(ctx context.Context, user, family uuid.UUID) error {
+	return w.withUser(ctx, user, func(q *store.Queries) error { return revokeFamily(ctx, q, family) })
+}
+
+// withUser runs end in a transaction that has locked the user first: Users.Delete has the order. One who is gone has
+// nothing to end.
+func (w *WorkstationCredentials) withUser(ctx context.Context, user uuid.UUID, end func(q *store.Queries) error) error {
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	if _, err := q.LockUser(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := end(q); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// revokeFamily also ends the token of a refresh that is under way.
+func revokeFamily(ctx context.Context, q *store.Queries, family uuid.UUID) error {
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	_, err = store.New(w.pool).RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
-		FamilyID:  toPGUUID(familyID),
-		RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
+	return untilNone(func() (int64, error) {
+		return q.RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
+			FamilyID: toPGUUID(family), RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
+		})
 	})
-	return true, err
+}
+
+// untilNone repeats a statement that ends refresh tokens until it finds none. One that waited for a refresh does not
+// see the token which that made; the next one does. A refresh holds the token it spends until it commits, so when none
+// is left, none is under way.
+func untilNone(end func() (int64, error)) error {
+	for {
+		if n, err := end(); err != nil || n == 0 {
+			return err
+		}
+	}
 }
 
 // RevokedFamily names one refresh family RevokeByPeer ended.
@@ -873,35 +909,61 @@ type RevokedFamily struct {
 // qits-network-access' PeerRevoked means to the idp: the phone that peer was
 // is no longer trusted, so its session ends. Repeating it is harmless.
 func (w *WorkstationCredentials) RevokeByPeer(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
-	families, err := w.familiesOf(ctx, peerID)
-	if err != nil {
-		return nil, err
-	}
 	users, err := w.UsersOfPeer(ctx, peerID)
 	if err != nil {
 		return nil, err
 	}
-	return w.phoneRemoved(ctx, peerID, families, users)
+	return w.phoneRemoved(ctx, peerID, users)
 }
 
-// phoneRemoved is revokeAll for a removal. It also ends the links that users made on a phone which was signed out
-// before.
-func (w *WorkstationCredentials) phoneRemoved(ctx context.Context, phone uuid.UUID, families []RevokedFamily, users []uuid.UUID) ([]RevokedFamily, error) {
-	ended, err := w.revokeAll(ctx, families)
-	if err != nil {
-		return ended, err
-	}
+// phoneRemoved ends the sign-ins of users on phone, also one that is under way, and the links they made on it, also
+// before they signed out there. Each user is one transaction, so that a repeated event finds either all to do or none.
+func (w *WorkstationCredentials) phoneRemoved(ctx context.Context, phone uuid.UUID, users []uuid.UUID) ([]RevokedFamily, error) {
+	var out []RevokedFamily
 	for _, user := range users {
-		if err := w.endOnPhone(ctx, user, phone, nil); err != nil {
-			return ended, err
+		var ended []RevokedFamily
+		err := w.withUser(ctx, user, func(q *store.Queries) error {
+			now := pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true}
+			if err := q.EndCodesOnPhone(ctx, store.EndCodesOnPhoneParams{Now: now, UserID: toPGUUID(user), PeerID: toPGUUID(phone)}); err != nil {
+				return err
+			}
+			families, err := familiesOn(ctx, q, phone)
+			if err != nil {
+				return err
+			}
+			for _, f := range families {
+				if f.UserID != user {
+					continue
+				}
+				if err := revokeFamily(ctx, q, f.FamilyID); err != nil {
+					return err
+				}
+				ended = append(ended, f)
+			}
+			return endLinks(ctx, q, phone, user)
+		})
+		if err != nil {
+			return out, err
 		}
+		out = append(out, ended...)
 	}
-	return ended, nil
+	return out, nil
+}
+
+// endLinks ends the open tokens that user made on phone.
+func endLinks(ctx context.Context, q *store.Queries, phone, user uuid.UUID) error {
+	by := "device:" + phone.String()
+	_, err := q.RevokeTokensMadeOn(ctx, store.RevokeTokensMadeOnParams{RevokedBy: &by, MadeOn: toPGUUID(phone), MintedBy: "user:" + user.String()})
+	return err
 }
 
 // familiesOf are the live refresh families bound to a device.
 func (w *WorkstationCredentials) familiesOf(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
-	rows, err := store.New(w.pool).ListRefreshFamiliesByPeer(ctx, toPGUUID(peerID))
+	return familiesOn(ctx, store.New(w.pool), peerID)
+}
+
+func familiesOn(ctx context.Context, q *store.Queries, peerID uuid.UUID) ([]RevokedFamily, error) {
+	rows, err := q.ListRefreshFamiliesByPeer(ctx, toPGUUID(peerID))
 	if err != nil {
 		return nil, err
 	}
@@ -917,40 +979,17 @@ func (w *WorkstationCredentials) familiesOf(ctx context.Context, peerID uuid.UUI
 func (w *WorkstationCredentials) revokeAll(ctx context.Context, families []RevokedFamily) ([]RevokedFamily, error) {
 	out := make([]RevokedFamily, 0, len(families))
 	for _, fam := range families {
-		if err := w.endOnPhone(ctx, fam.UserID, fam.Phone, &fam.FamilyID); err != nil {
+		// One transaction, so that a repeated look finds either both to do or none.
+		err := w.withUser(ctx, fam.UserID, func(q *store.Queries) error {
+			if err := revokeFamily(ctx, q, fam.FamilyID); err != nil {
+				return err
+			}
+			return endLinks(ctx, q, fam.Phone, fam.UserID)
+		})
+		if err != nil {
 			return out, err
 		}
 		out = append(out, fam)
 	}
 	return out, nil
-}
-
-// endOnPhone ends the open tokens that user made on phone, after the sign-in family, if one is named. It is one
-// transaction, so that a repeated event finds either both to do or none. The user is locked first: Users.Delete has
-// the order. One who is gone has neither.
-func (w *WorkstationCredentials) endOnPhone(ctx context.Context, user, phone uuid.UUID, family *uuid.UUID) error {
-	tx, err := w.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	q := store.New(tx)
-	if _, err := q.LockUser(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if family != nil {
-		now := time.Now().UTC().Truncate(time.Microsecond)
-		if _, err := q.RevokeRefreshTokenFamily(ctx, store.RevokeRefreshTokenFamilyParams{
-			FamilyID: toPGUUID(*family), RevokedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		}); err != nil {
-			return err
-		}
-	}
-	by := "device:" + phone.String()
-	if _, err := q.RevokeTokensMadeOn(ctx, store.RevokeTokensMadeOnParams{RevokedBy: &by, MadeOn: toPGUUID(phone), MintedBy: "user:" + user.String()}); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }

@@ -195,7 +195,9 @@ ORDER BY recorded_at;
 DELETE FROM idp_ended_peer WHERE peer_id = $1 AND moved = $2;
 
 -- name: ListUsersOfPeer :many
-SELECT DISTINCT user_id FROM idp_workstation_refresh_token WHERE peer_id = $1;
+SELECT t.user_id FROM idp_workstation_refresh_token t WHERE t.peer_id = $1
+UNION
+SELECT c.user_id FROM idp_authorization_code c WHERE c.peer_id = $1;
 
 -- LockSignInOnPhone finds the caller's sign-in on the phone that asks, and makes
 -- its end wait for this transaction. None: it ended, and the access token of the

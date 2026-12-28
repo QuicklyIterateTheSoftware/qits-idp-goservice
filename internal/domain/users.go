@@ -376,7 +376,7 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 	if err := q.DeleteAuthorizationCodesByUser(ctx, pgUID); err != nil {
 		return err
 	}
-	if err := q.DeleteRefreshTokensByUser(ctx, pgUID); err != nil {
+	if err := untilNone(func() (int64, error) { return q.DeleteRefreshTokensByUser(ctx, pgUID) }); err != nil {
 		return err
 	}
 	if err := q.DeleteWebAuthnCredentialsByUser(ctx, pgUID); err != nil {

@@ -394,6 +394,12 @@ FOR UPDATE;
 -- name: ConsumeAuthorizationCode :exec
 UPDATE idp_authorization_code SET consumed_at = $2 WHERE id = $1;
 
+-- EndCodesOnPhone waits for a sign-in under way on the phone, whose first
+-- refresh token the next statement then sees, and lets no other code make one.
+-- name: EndCodesOnPhone :exec
+UPDATE idp_authorization_code SET consumed_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id) AND peer_id = sqlc.arg(peer_id)::uuid AND consumed_at IS NULL;
+
 -- name: DeleteAuthorizationCodesByUser :exec
 DELETE FROM idp_authorization_code WHERE user_id = $1;
 
@@ -411,6 +417,9 @@ FOR UPDATE;
 -- name: MarkRefreshTokenUsed :exec
 UPDATE idp_workstation_refresh_token SET used_at = $2 WHERE id = $1;
 
+-- RevokeRefreshTokenFamily waits for a refresh under way and then does not see
+-- the token it made. So it is repeated until it changes no row: a refresh holds
+-- the row it spends until it commits, so then none is under way.
 -- name: RevokeRefreshTokenFamily :execrows
 UPDATE idp_workstation_refresh_token
 SET revoked_at = $2
@@ -431,5 +440,6 @@ SELECT DISTINCT family_id, user_id
 FROM idp_workstation_refresh_token
 WHERE peer_id = $1 AND revoked_at IS NULL;
 
--- name: DeleteRefreshTokensByUser :exec
+-- DeleteRefreshTokensByUser is repeated, as RevokeRefreshTokenFamily.
+-- name: DeleteRefreshTokensByUser :execrows
 DELETE FROM idp_workstation_refresh_token WHERE user_id = $1;
