@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -344,8 +345,8 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
-	if !live {
-		// Bounce to login page with return_host and return_path
+	// Bounce to login page with return_host and return_path
+	signIn := func() {
 		loginURL := fmt.Sprintf("%s/idp/login?return_host=%s&return_path=%s",
 			h.Cfg.CanonicalOrigin(),
 			url.QueryEscape(h.Cfg.CanonicalAuthority()),
@@ -353,6 +354,9 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 		)
 		w.Header().Set("Location", loginURL)
 		w.WriteHeader(http.StatusSeeOther)
+	}
+	if !live {
+		signIn()
 		return
 	}
 
@@ -384,6 +388,10 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code, err := h.Workstations.Authorize(r.Context(), pc, sess.Account.UserID, redirectURI, codeChallenge, peerID)
+	if errors.Is(err, domain.ErrUserGone) {
+		signIn() // the session went with the user
+		return
+	}
 	if err != nil {
 		var oerr *idpcrypto.OAuthError
 		if errAs(err, &oerr) {

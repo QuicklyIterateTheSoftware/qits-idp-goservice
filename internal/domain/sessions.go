@@ -46,6 +46,9 @@ func NewSessions(pool *db.Pool, users *Users, ttl time.Duration) *Sessions {
 	return &Sessions{pool: pool, users: users, ttl: ttl}
 }
 
+// errSignInGone answers a sign-in whose user was deleted meanwhile like a wrong password.
+var errSignInGone = idpcrypto.AuthInvalidCredentials("invalid credentials")
+
 func (s *Sessions) Open(ctx context.Context, account Account, deviceID *uuid.UUID) (OpenedSession, error) {
 	raw, err := idpcrypto.RandomCredential()
 	if err != nil {
@@ -58,13 +61,16 @@ func (s *Sessions) Open(ctx context.Context, account Account, deviceID *uuid.UUI
 		pgDev = toPGUUID(*deviceID)
 	}
 	id := newUUID()
-	_, err = store.New(s.pool).InsertSession(ctx, store.InsertSessionParams{
-		ID:        toPGUUID(id),
-		TokenHash: idpcrypto.HashSecret(raw),
-		UserID:    toPGUUID(account.UserID),
-		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true},
-		DeviceID:  pgDev,
+	err = withUser(ctx, s.pool, account.UserID, errSignInGone, func(q *store.Queries) error {
+		_, err := q.InsertSession(ctx, store.InsertSessionParams{
+			ID:        toPGUUID(id),
+			TokenHash: idpcrypto.HashSecret(raw),
+			UserID:    toPGUUID(account.UserID),
+			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true},
+			DeviceID:  pgDev,
+		})
+		return err
 	})
 	if err != nil {
 		return OpenedSession{}, err
@@ -189,44 +195,37 @@ func (d *Devices) Remember(ctx context.Context, account Account, userAgent strin
 	sessExp := now.Add(d.sessionTTL)
 	label := idpcrypto.SanitizeDeviceLabel(userAgent)
 
-	tx, err := d.pool.Begin(ctx)
+	devID, sessID := newUUID(), newUUID()
+	err = withUser(ctx, d.pool, account.UserID, errSignInGone, func(q *store.Queries) error {
+		if _, err := q.InsertDevice(ctx, store.InsertDeviceParams{
+			ID:                toPGUUID(devID),
+			UserID:            toPGUUID(account.UserID),
+			Label:             label,
+			CreatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
+			LastUsedAt:        pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt:         pgtype.Timestamptz{Time: idleExp, Valid: true},
+			AbsoluteExpiresAt: pgtype.Timestamptz{Time: absExp, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertDeviceSecret(ctx, store.InsertDeviceSecretParams{
+			TokenHash: idpcrypto.HashSecret(devSecret),
+			DeviceID:  toPGUUID(devID),
+			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+		}); err != nil {
+			return err
+		}
+		_, err := q.InsertSession(ctx, store.InsertSessionParams{
+			ID:        toPGUUID(sessID),
+			TokenHash: idpcrypto.HashSecret(sessToken),
+			UserID:    toPGUUID(account.UserID),
+			CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt: pgtype.Timestamptz{Time: sessExp, Valid: true},
+			DeviceID:  toPGUUID(devID),
+		})
+		return err
+	})
 	if err != nil {
-		return RememberedResult{}, err
-	}
-	defer tx.Rollback(ctx)
-	q := store.New(d.pool).WithTx(tx)
-
-	devID := newUUID()
-	if _, err := q.InsertDevice(ctx, store.InsertDeviceParams{
-		ID:                toPGUUID(devID),
-		UserID:            toPGUUID(account.UserID),
-		Label:             label,
-		CreatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
-		LastUsedAt:        pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt:         pgtype.Timestamptz{Time: idleExp, Valid: true},
-		AbsoluteExpiresAt: pgtype.Timestamptz{Time: absExp, Valid: true},
-	}); err != nil {
-		return RememberedResult{}, err
-	}
-	if err := q.InsertDeviceSecret(ctx, store.InsertDeviceSecretParams{
-		TokenHash: idpcrypto.HashSecret(devSecret),
-		DeviceID:  toPGUUID(devID),
-		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-	}); err != nil {
-		return RememberedResult{}, err
-	}
-	sessID := newUUID()
-	if _, err := q.InsertSession(ctx, store.InsertSessionParams{
-		ID:        toPGUUID(sessID),
-		TokenHash: idpcrypto.HashSecret(sessToken),
-		UserID:    toPGUUID(account.UserID),
-		CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt: pgtype.Timestamptz{Time: sessExp, Valid: true},
-		DeviceID:  toPGUUID(devID),
-	}); err != nil {
-		return RememberedResult{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return RememberedResult{}, err
 	}
 
@@ -558,7 +557,8 @@ func (w *WorkstationCredentials) mint(ctx context.Context, q *store.Queries, pc 
 
 // Authorize issues a PKCE authorization code. peerID binds the code (and the
 // refresh family it is exchanged for) to a network-access peer: it is required
-// for the qits-android client and refused for every other one.
+// for the qits-android client and refused for every other one. It answers
+// ErrUserGone when the user was deleted meanwhile.
 func (w *WorkstationCredentials) Authorize(ctx context.Context, pc config.PublicClient, userID uuid.UUID, redirectURI, codeChallenge string, peerID *uuid.UUID) (string, error) {
 	if !idpcrypto.ValidCodeChallenge(codeChallenge) {
 		return "", idpcrypto.InvalidRequest("invalid code_challenge")
@@ -575,16 +575,18 @@ func (w *WorkstationCredentials) Authorize(ctx context.Context, pc config.Public
 		return "", err
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	err = store.New(w.pool).InsertAuthorizationCode(ctx, store.InsertAuthorizationCodeParams{
-		ID:            toPGUUID(newUUID()),
-		CodeHash:      idpcrypto.HashSecret(rawCode),
-		ClientID:      pc.ID,
-		UserID:        toPGUUID(userID),
-		RedirectUri:   redirectURI,
-		CodeChallenge: codeChallenge,
-		CreatedAt:     pgtype.Timestamptz{Time: now, Valid: true},
-		ExpiresAt:     pgtype.Timestamptz{Time: now.Add(pc.CodeTTL), Valid: true},
-		PeerID:        pgPeer,
+	err = withUser(ctx, w.pool, userID, ErrUserGone, func(q *store.Queries) error {
+		return q.InsertAuthorizationCode(ctx, store.InsertAuthorizationCodeParams{
+			ID:            toPGUUID(newUUID()),
+			CodeHash:      idpcrypto.HashSecret(rawCode),
+			ClientID:      pc.ID,
+			UserID:        toPGUUID(userID),
+			RedirectUri:   redirectURI,
+			CodeChallenge: codeChallenge,
+			CreatedAt:     pgtype.Timestamptz{Time: now, Valid: true},
+			ExpiresAt:     pgtype.Timestamptz{Time: now.Add(pc.CodeTTL), Valid: true},
+			PeerID:        pgPeer,
+		})
 	})
 	if err != nil {
 		return "", err
@@ -853,24 +855,28 @@ func (w *WorkstationCredentials) Revoke(ctx context.Context, userID, familyID uu
 
 // endFamily ends one sign-in of user.
 func (w *WorkstationCredentials) endFamily(ctx context.Context, user, family uuid.UUID) error {
-	return w.withUser(ctx, user, func(q *store.Queries) error { return revokeFamily(ctx, q, family) })
+	return withUser(ctx, w.pool, user, nil, func(q *store.Queries) error { return revokeFamily(ctx, q, family) })
 }
 
-// withUser runs end in a transaction that has locked the user first: Users.Delete has the order. One who is gone has
-// nothing to end.
-func (w *WorkstationCredentials) withUser(ctx context.Context, user uuid.UUID, end func(q *store.Queries) error) error {
-	tx, err := w.pool.Begin(ctx)
+// ErrUserGone says that the user was deleted meanwhile.
+var ErrUserGone = errors.New("the user is gone")
+
+// withUser runs do in a transaction that has locked the user first: Users.Delete has the order. Whoever adds a row for
+// a user does it here, so that the deletion either sees the row or is over (qits-5639). When the user is gone, do does
+// not run and the answer is gone; nil suits one that only ends something.
+func withUser(ctx context.Context, pool *db.Pool, user uuid.UUID, gone error, do func(q *store.Queries) error) error {
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
 	if _, err := q.LockUser(ctx, toPGUUID(user)); errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return gone
 	} else if err != nil {
 		return err
 	}
-	if err := end(q); err != nil {
+	if err := do(q); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -922,7 +928,7 @@ func (w *WorkstationCredentials) phoneRemoved(ctx context.Context, phone uuid.UU
 	var out []RevokedFamily
 	for _, user := range users {
 		var ended []RevokedFamily
-		err := w.withUser(ctx, user, func(q *store.Queries) error {
+		err := withUser(ctx, w.pool, user, nil, func(q *store.Queries) error {
 			now := pgtype.Timestamptz{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true}
 			if err := q.EndCodesOnPhone(ctx, store.EndCodesOnPhoneParams{Now: now, UserID: toPGUUID(user), PeerID: toPGUUID(phone)}); err != nil {
 				return err
@@ -980,7 +986,7 @@ func (w *WorkstationCredentials) revokeAll(ctx context.Context, families []Revok
 	out := make([]RevokedFamily, 0, len(families))
 	for _, fam := range families {
 		// One transaction, so that a repeated look finds either both to do or none.
-		err := w.withUser(ctx, fam.UserID, func(q *store.Queries) error {
+		err := withUser(ctx, w.pool, fam.UserID, nil, func(q *store.Queries) error {
 			if err := revokeFamily(ctx, q, fam.FamilyID); err != nil {
 				return err
 			}

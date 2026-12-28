@@ -412,16 +412,19 @@ func (u *Users) Delete(ctx context.Context, username string, selfUserID *uuid.UU
 
 // Passkey operations
 
+// AddPasskey adds a passkey to an account. When that was deleted meanwhile, it answers as without a session.
 func (u *Users) AddPasskey(ctx context.Context, userID uuid.UUID, pk NewPasskey) error {
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	err := store.New(u.pool).InsertWebAuthnCredential(ctx, store.InsertWebAuthnCredentialParams{
-		CredentialID:       pk.CredentialID,
-		UserID:             toPGUUID(userID),
-		Aaguid:             toPGUUID(pk.AAGUID),
-		PublicKey:          pk.PublicKeySPKI,
-		PublicKeyAlgorithm: pk.PublicKeyAlgorithm,
-		Counter:            pk.Counter,
-		CreatedAt:          pgtype.Timestamptz{Time: now, Valid: true},
+	err := withUser(ctx, u.pool, userID, idpcrypto.AuthInvalidCredentials("session required"), func(q *store.Queries) error {
+		return q.InsertWebAuthnCredential(ctx, store.InsertWebAuthnCredentialParams{
+			CredentialID:       pk.CredentialID,
+			UserID:             toPGUUID(userID),
+			Aaguid:             toPGUUID(pk.AAGUID),
+			PublicKey:          pk.PublicKeySPKI,
+			PublicKeyAlgorithm: pk.PublicKeyAlgorithm,
+			Counter:            pk.Counter,
+			CreatedAt:          pgtype.Timestamptz{Time: now, Valid: true},
+		})
 	})
 	if err != nil && isUniqueViolation(err) {
 		return idpcrypto.AuthInvalidRequest("passkey credential already registered")

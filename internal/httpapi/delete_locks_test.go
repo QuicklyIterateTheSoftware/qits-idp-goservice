@@ -345,3 +345,161 @@ func TestADeletionBesideTheRemovalOfAPhone(t *testing.T) {
 		}
 	}
 }
+
+// rowsOf counts what a deletion must leave none of.
+func (e *admEnv) rowsOf(user uuid.UUID) map[string]int {
+	left := map[string]int{}
+	for _, table := range []string{"idp_user_role", "idp_webauthn_credential", "idp_device", "idp_session", "idp_authorization_code", "idp_workstation_refresh_token"} {
+		if n := e.count("SELECT count(*) FROM "+table+" WHERE user_id = $1", user); n != 0 {
+			left[table] = n
+		}
+	}
+	return left
+}
+
+// deletedAt starts a deletion that waits either before its last statement or after it, before the commit.
+func (e *admEnv) deletedAt(stage string, user uuid.UUID, name string) (held pgx.Tx, deleted <-chan admResp) {
+	e.t.Helper()
+	sql, statement := "SELECT 1 FROM idp_user_role WHERE user_id = $1 FOR UPDATE", "DeleteUserRoles"
+	if stage == "after DeleteUser" {
+		e.adminAgentOf(user)
+		sql, statement = "SELECT 1 FROM idp_token WHERE user_id = $1 FOR UPDATE", "DeleteUser"
+	}
+	held = e.holding(sql, user)
+	deleted = e.deleting(name, admAuth(e.sysBasic()))
+	e.waitsAt(statement, deleted)
+	return held, deleted
+}
+
+// Whoever adds a row for a user waits for a deletion under way and then finds nobody (qits-5639).
+func TestADeletionBesideANewRowOfTheUser(t *testing.T) {
+	const secret = "secret-secret"
+	signIn := func(remember string) func(*admEnv, string, *authflowBrowser) func() authflowResp {
+		return func(e *admEnv, name string, _ *authflowBrowser) func() authflowResp {
+			b := authflowNewBrowser(e.t, e.Env)
+			return func() authflowResp {
+				return b.do(http.MethodPost, "/idp/api/auth/login", `{"username":"`+name+`","password":"`+secret+`","remember":`+remember+`}`)
+			}
+		}
+	}
+	refused := func(description string) func(*testing.T, *admEnv, *authflowBrowser, authflowResp) {
+		return func(t *testing.T, _ *admEnv, _ *authflowBrowser, r authflowResp) {
+			authflowExpect(t, r, http.StatusUnauthorized, "invalid_credentials")
+			if d := r.str("error_description"); d != description {
+				t.Errorf("told %q, want %q", d, description)
+			}
+			if c := r.Header.Values("Set-Cookie"); len(c) != 0 {
+				t.Errorf("cookies are set: %q", c)
+			}
+		}
+	}
+	for what, c := range map[string]struct {
+		prepare func(e *admEnv, name string, b *authflowBrowser) func() authflowResp
+		want    func(t *testing.T, e *admEnv, b *authflowBrowser, r authflowResp)
+	}{
+		"a sign-in":            {signIn("false"), refused("invalid credentials")},
+		"a remembered sign-in": {signIn("true"), refused("invalid credentials")},
+		"a passkey": {func(e *admEnv, _ string, b *authflowBrowser) func() authflowResp {
+			opts := b.do(http.MethodPost, "/idp/api/auth/register-options", map[string]any{})
+			authflowExpect(e.t, opts, http.StatusOK, "")
+			body := map[string]any{"attestation": authflowNewAuthenticator(e.t, e.Env, "none").registration(opts.str("challenge"))}
+			return func() authflowResp { return b.do(http.MethodPost, "/idp/api/auth/register", body) }
+		}, refused("session required")},
+		"a code": {func(e *admEnv, _ string, b *authflowBrowser) func() authflowResp {
+			return func() authflowResp { return b.do(http.MethodGet, codePath(e), nil) }
+		}, func(t *testing.T, e *admEnv, b *authflowBrowser, r authflowResp) {
+			atSignIn := func(who string, r authflowResp) {
+				t.Helper()
+				want := authflowCall(t, e.Env, http.MethodGet, codePath(e), nil, "")
+				if loc := r.Header.Get("Location"); r.Status != http.StatusSeeOther || authflowParam(loc, "return_path") != codePath(e) || loc != want.Header.Get("Location") {
+					t.Errorf("%s: %d to %q, want the sign-in page: %q", who, r.Status, loc, want.Header.Get("Location"))
+				}
+			}
+			atSignIn("the request", r)
+			// The page asks for a resume and goes back only when that works, so the old cookies make no loop.
+			b.cookies["qits-device"] = "gone"
+			authflowExpect(t, b.do(http.MethodPost, "/idp/api/auth/resume", nil), http.StatusUnauthorized, "invalid_credentials")
+			atSignIn("the same cookie again", b.do(http.MethodGet, codePath(e), nil))
+		}},
+	} {
+		for _, stage := range []string{"before DeleteUser", "after DeleteUser"} {
+			t.Run(what+", "+stage, func(t *testing.T) {
+				e := admStart(t)
+				e.person("keeper-", idpcrypto.RoleAdmin)
+				alice, name := e.person("alice-", "some:role")
+				if err := e.Users.SetPassword(context.Background(), alice, secret); err != nil {
+					t.Fatal(err)
+				}
+				b := authflowNewBrowser(t, e.Env)
+				b.cookies["qits-session"] = e.sessionOf(alice)
+				add := c.prepare(e, name, b)
+
+				held, deleted := e.deletedAt(stage, alice, name)
+				added := make(chan authflowResp, 1)
+				go func() { added <- add() }()
+				e.waiting(2)
+				e.letGo(held)
+
+				admExpect(t, "the deletion", <-deleted, http.StatusNoContent)
+				c.want(t, e, b, <-added)
+				if left := e.rowsOf(alice); len(left) != 0 {
+					t.Errorf("rows are left: %v", left)
+				}
+			})
+		}
+	}
+}
+
+func codePath(e *admEnv) string {
+	return "/idp/authorize?" + authflowAuthorizeQuery("qits-cli", authflowCLIPage(e.Env), authflowChallenge(authflowVerifier), "S256", "s").Encode()
+}
+
+// A resume holds the device, which the deletion deletes before the sessions.
+func TestADeletionBesideAResume(t *testing.T) {
+	ctx := context.Background()
+	start := func(t *testing.T) (e *admEnv, alice uuid.UUID, name string, phone domain.RememberedResult) {
+		e = admStart(t)
+		e.person("keeper-", idpcrypto.RoleAdmin)
+		alice, name = e.person("alice-", "some:role")
+		acct, _, err := e.Users.ByID(ctx, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if phone, err = e.Devices.Remember(ctx, acct, "x"); err != nil {
+			t.Fatal(err)
+		}
+		return e, alice, name, phone
+	}
+	t.Run("the deletion first", func(t *testing.T) {
+		e, alice, name, phone := start(t)
+		held, deleted := e.deletedAt("before DeleteUser", alice, name)
+		b := authflowNewBrowser(t, e.Env)
+		b.cookies["qits-device"] = phone.Secret
+		resumed := make(chan authflowResp, 1)
+		go func() { resumed <- b.do(http.MethodPost, "/idp/api/auth/resume", nil) }()
+		e.waiting(2)
+		e.letGo(held)
+
+		admExpect(t, "the deletion", <-deleted, http.StatusNoContent)
+		authflowExpect(t, <-resumed, http.StatusUnauthorized, "invalid_credentials")
+		if left := e.rowsOf(alice); len(left) != 0 {
+			t.Errorf("rows are left: %v", left)
+		}
+	})
+	t.Run("the resume first", func(t *testing.T) {
+		e, alice, name, phone := start(t)
+		resume := e.holding("SELECT 1 FROM idp_device WHERE id = $1 FOR UPDATE", phone.DeviceID)
+		deleted := e.deleting(name, admAuth(e.sysBasic()))
+		e.waitsAt("DeleteDevicesByUser", deleted)
+		if _, err := resume.Exec(ctx, `INSERT INTO idp_session (id, token_hash, user_id, created_at, expires_at, device_id)
+			VALUES ($1, 'resumed', $2, now(), now() + interval '1 day', $3)`, uuid.New(), alice, phone.DeviceID); err != nil {
+			t.Fatalf("the resume: %v", err)
+		}
+		e.commit(resume)
+
+		admExpect(t, "the deletion", <-deleted, http.StatusNoContent)
+		if left := e.rowsOf(alice); len(left) != 0 {
+			t.Errorf("rows are left: %v", left)
+		}
+	})
+}
