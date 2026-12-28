@@ -31,10 +31,11 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 | `MOVED`, which only the clean-up after a move sets | the phone is at the nodes | stays, if the nodes have an active device with that id that belongs to the same person; else it ends | stays |
 | anything else, or none | somebody removed the phone, and may not know that it moved | ends at once, whatever the nodes say | is removed: the one with that id, if its key is the same or it belongs to somebody who signed in on that phone |
 
-- The listener asks nobody. What is left to do at the nodes goes into `idp_ended_peer`, and `connect.Follower` does it, at once and then every 30 s until it worked. So nodes that are away hold up no other event and no other phone.
+- The listener asks nobody. What is left to do at the nodes goes into `idp_ended_peer`, and `connect.Follower` does it, at once and then every 30 s until it worked, each entry on its own. So nodes that are away hold up no other event and no other phone.
+- A removed phone is looked for at the nodes for 20 minutes: its access token lives on for 15 after its sign-in ended, and it could register there with it.
 - **While the nodes give no answer**, a removed phone is signed out but can still be connected there, and a moved one stays signed in. The log has a warning for each every 30 s, and after an hour an error, the gauge `qits.idp.nodes.unsettled.overdue` and the rule `ended-device-unsettled`.
 - `DeviceRemoved` of the nodes (durable listener `qits-idp-goservice.DeviceRemoved`) ends the owner's sign-ins on that device, whatever the old network says. It does not touch the old entry: to get a lost phone off both, remove the old entry, or both.
-- A platform can have no nodes, or ones from before the devices. Until they have answered for devices once, every failure means that they have none: no answer, any refusal, a page of a proxy. Only a 2xx that can be read or the refusal `unknown-device` counts as such an answer. The idp asks every 5 minutes until then and remembers it for good (`idp_nodes_have_devices`).
+- A platform can have no nodes, or ones from before the devices. Until they have answered for devices once, every failure means that they have none: no answer, any refusal, a page of a proxy. Only a 2xx that can be read or the refusal `unknown-device` counts as such an answer. If they refuse the idp when a device ended, the log has one warning for it, as the device may be there after all. The idp asks every 5 minutes until then and remembers it for good (`idp_nodes_have_devices`).
 - A removal for an ended register token takes the age of a moved device from its old entry, for the nodes know only when it moved.
 
 ## When the database cannot be read

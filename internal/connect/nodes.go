@@ -63,8 +63,12 @@ func NewNodes(base string, tokens httpx.TokenSource, memory NodesMemory, old Old
 // nodesTimeout is short: a clean-up asks both networks, and a listener waits meanwhile.
 const nodesTimeout = 10 * time.Second
 
-// errNoDevices is the answer of a platform whose nodes know no devices.
-var errNoDevices = errors.New("the nodes know no devices")
+var (
+	// errNoDevices is the answer of a platform whose nodes know no devices.
+	errNoDevices = errors.New("the nodes know no devices")
+	// errRefusing comes with it when something is there and answers, but not with that: a wrong role, a proxy.
+	errRefusing = errors.New("the nodes refuse the idp")
+)
 
 // NodeDevice is a device as the nodes list it.
 type NodeDevice struct {
@@ -177,21 +181,13 @@ func (n *Nodes) Remove(ctx context.Context, id string) error {
 	return err
 }
 
-// Active is domain.ActiveAtNodes.
-func (n *Nodes) Active(ctx context.Context, id uuid.UUID) (owner string, err error) {
-	d, err := n.active(ctx, id)
-	if err != nil || d == nil {
-		return "", err
-	}
-	return d.Owner, nil
-}
-
-// active is the device with the id, nil when there is none or it was removed.
-func (n *Nodes) active(ctx context.Context, id uuid.UUID) (*NodeDevice, error) {
+// Active is the device with the id, nil when there is none or it was removed. It is errNoDevices while the nodes
+// were never seen.
+func (n *Nodes) Active(ctx context.Context, id uuid.UUID) (*NodeDevice, error) {
 	var d NodeDevice
 	code, err := n.call(ctx, http.MethodGet, "/api/devices/"+id.String(), nil, &d)
 	switch {
-	case code == unknownDevice, errors.Is(err, errNoDevices):
+	case code == unknownDevice && !errors.Is(err, errNoDevices):
 		return nil, nil
 	case err != nil:
 		return nil, err
@@ -206,7 +202,7 @@ func (n *Nodes) active(ctx context.Context, id uuid.UUID) (*NodeDevice, error) {
 // RemoveMoved removes what the device with the id and key became at the nodes. Anybody can register the id there: a
 // device with another key goes only if it belongs to one of users.
 func (n *Nodes) RemoveMoved(ctx context.Context, id uuid.UUID, publicKey string, users []uuid.UUID) (removed bool, _ error) {
-	d, err := n.active(ctx, id)
+	d, err := n.Active(ctx, id)
 	if err != nil || d == nil {
 		return false, err
 	}
@@ -301,7 +297,7 @@ func (n *Nodes) call(ctx context.Context, method, path string, body []byte, out 
 	}
 	if status == http.StatusOK || status == http.StatusCreated {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return "", n.silent(ctx, fmt.Errorf("the nodes' answer to %s %s could not be read: %w", method, path, err))
+			return "", n.silent(ctx, fmt.Errorf("%w: their answer to %s %s could not be read: %w", errRefusing, method, path, err))
 		}
 		return "", n.answered(ctx)
 	}
@@ -316,6 +312,9 @@ func (n *Nodes) call(ctx context.Context, method, path string, body []byte, out 
 			return "", unwritten
 		}
 		return refusal.Code, err
+	}
+	if status != http.StatusNotFound || refusal.Code != "" { // a service from before the devices has no such path
+		err = fmt.Errorf("%w: %w", errRefusing, err)
 	}
 	return refusal.Code, n.silent(ctx, err)
 }

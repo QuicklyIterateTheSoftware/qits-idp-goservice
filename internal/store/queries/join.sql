@@ -178,10 +178,14 @@ INSERT INTO idp_nodes_have_devices (seen_at) VALUES (clock_timestamp()) ON CONFL
 
 -- name: RecordEndedPeer :exec
 INSERT INTO idp_ended_peer (peer_id, public_key, moved, recorded_at) VALUES ($1, $2, $3, clock_timestamp())
-ON CONFLICT (peer_id) DO UPDATE SET moved = idp_ended_peer.moved AND excluded.moved;
+ON CONFLICT (peer_id) DO UPDATE SET
+    -- The time of the removal counts, when the peer moved first.
+    recorded_at = CASE WHEN idp_ended_peer.moved AND NOT excluded.moved THEN excluded.recorded_at ELSE idp_ended_peer.recorded_at END,
+    moved = idp_ended_peer.moved AND excluded.moved;
 
 -- name: ListEndedPeers :many
-SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue
+SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue,
+    (moved OR recorded_at < clock_timestamp() - interval '20 minutes')::boolean AS last_look
 FROM idp_ended_peer
 ORDER BY recorded_at;
 

@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -30,16 +32,29 @@ func (selfToken) Token(context.Context) (string, error) { return "self", nil }
 // moving is a person with a phone, the real listeners and follower, and a service of the nodes.
 type moving struct {
 	*testkit.Env
+	mu              sync.Mutex // the follower asks for several devices at once
 	t               *testing.T
 	phone           uuid.UUID
 	person          string
 	refresh, url    string
-	device          *atNodes                    // what the nodes have with the id of the phone
-	answer          func(w http.ResponseWriter) // instead of that, unless nil
+	device          *atNodes                                 // what the nodes have with the id of the phone
+	answer          func(w http.ResponseWriter, path string) // instead of that, unless nil
 	asked           int
-	log             strings.Builder
+	log             safeLog
 	follower        *connect.Follower
 	revoked, remove eventstream.Listener
+}
+
+// safeLog is a log that several goroutines write.
+type safeLog struct {
+	mu sync.Mutex
+	strings.Builder
+}
+
+func (l *safeLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.Builder.Write(p)
 }
 
 type atNodes struct {
@@ -56,13 +71,15 @@ func newMoving(t *testing.T) *moving {
 	}
 	m.person = alice.UserID.String()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		m.asked++
 		id, ours := strings.CutPrefix(r.URL.Path, "/nodes/api/devices/")
 		switch {
 		case !ours:
 			t.Errorf("the nodes are asked %s %s", r.Method, r.URL)
 		case m.answer != nil:
-			m.answer(w)
+			m.answer(w, r.URL.Path)
 		case m.device == nil || id != m.phone.String():
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"code":"unknown-device","message":"no such device"}`)
@@ -94,7 +111,7 @@ func (m *moving) restart(url string) {
 }
 
 func (m *moving) says(status int, body string) {
-	m.answer = func(w http.ResponseWriter) { w.WriteHeader(status); _, _ = io.WriteString(w, body) }
+	m.answer = func(w http.ResponseWriter, _ string) { w.WriteHeader(status); _, _ = io.WriteString(w, body) }
 }
 
 // seen makes the idp remember that the nodes have answered for devices.
@@ -114,6 +131,14 @@ func (m *moving) oldEntryEnds(reason string) {
 }
 
 func (m *moving) follow() { m.follower.Follow(m.t.Context()) }
+
+// later lets the time pass in which a removed phone still has an access token.
+func (m *moving) later() {
+	m.t.Helper()
+	if _, err := m.Pool.Exec(m.t.Context(), `update idp_ended_peer set recorded_at = recorded_at - interval '21 minutes'`); err != nil {
+		m.t.Fatal(err)
+	}
+}
 
 func (m *moving) owed() int {
 	m.t.Helper()
@@ -158,8 +183,12 @@ func TestALostPhoneThatMovedIsSignedOutAndOffBothNetworks(t *testing.T) {
 				t.Error("the sign-in did not end at once")
 			}
 			m.follow()
-			if !m.device.removed || m.owed() != 0 {
+			if !m.device.removed {
 				t.Error("the phone is still connected at the nodes")
+			}
+			m.later()
+			if m.follow(); m.owed() != 0 {
+				t.Error("the phone is looked for at the nodes for ever")
 			}
 		})
 	}
@@ -222,6 +251,7 @@ func TestOnlyTheSameDeviceIsRemovedAtTheNodes(t *testing.T) {
 				}
 			}
 			m.oldEntryEnds("REVOKED")
+			m.later()
 			if m.follow(); m.device.removed != c.goes || m.signedIn() || m.owed() != 0 {
 				t.Errorf("removed: %v, want %v", m.device.removed, c.goes)
 			}
@@ -261,6 +291,7 @@ func TestNodesThatWereNeverSeenHoldUpNothing(t *testing.T) {
 				m := newMoving(t)
 				silence(m)
 				m.oldEntryEnds(reason)
+				m.later()
 				if m.follow(); m.signedIn() || m.owed() != 0 {
 					t.Errorf("still signed in, or %d entries wait", m.owed())
 				}
@@ -289,6 +320,7 @@ func TestSilentNodesDoNotKeepARemovedPhoneSignedIn(t *testing.T) {
 			}
 			m.restart(m.url)
 			m.answer = nil
+			m.later()
 			if m.follow(); !m.device.removed || m.owed() != 0 {
 				t.Error("the nodes are back, and the phone is still there")
 			}
@@ -331,9 +363,10 @@ func TestAMovedPhoneThatWaitsForTheNodesHoldsUpNobody(t *testing.T) {
 	if _, _, err := m.Workstations.Refresh(t.Context(), m.Cfg.AndroidClient, other); err == nil {
 		t.Error("a lost phone waits behind another one")
 	}
+	m.later()
 	calls := 0
-	m.answer = func(w http.ResponseWriter) {
-		if calls++; calls == 1 { // the older entry comes first
+	m.answer = func(w http.ResponseWriter, path string) {
+		if calls++; strings.HasSuffix(path, waiting.String()) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -385,5 +418,147 @@ func TestWhatCannotBeRecordedStaysOwed(t *testing.T) {
 	}
 	if err := m.Workstations.SettlePeer(t.Context(), domain.EndedPeer{ID: m.phone, Moved: true}); err != nil || m.owed() != 1 {
 		t.Errorf("a removal is lost: %v", err)
+	}
+}
+
+// The access token of a removed phone lives on for 15 minutes, in which it can still register at the nodes.
+func TestARemovedPhoneThatRegistersAtTheNodesAfterwardsIsRemovedThere(t *testing.T) {
+	m := newMoving(t)
+	m.oldEntryEnds("REVOKED")
+	if m.follow(); m.owed() != 1 {
+		t.Fatal("nobody looks at the nodes again")
+	}
+	m.device = &atNodes{owner: m.person, key: "pk"}
+	if m.follow(); !m.device.removed {
+		t.Error("the removed phone came to the nodes and stays")
+	}
+	// One that ended as moved long ago is looked for 20 minutes from its removal on.
+	m = newMoving(t)
+	m.oldEntryEnds("MOVED")
+	m.later()
+	m.oldEntryEnds("REVOKED")
+	if m.follow(); m.owed() != 1 {
+		t.Error("the time of the removal does not count")
+	}
+}
+
+// Nodes that were never seen are taken as having no devices. When they are there and refuse, somebody has to see that.
+func TestARefusalOfNodesThatWereNeverSeenIsAWarning(t *testing.T) {
+	for what, warns := range map[string]bool{"refuse the idp": true, "not signed in": true, "bad gateway": true, "nonsense": true, "no such path": false, "away": false} {
+		t.Run(what, func(t *testing.T) {
+			m := newMoving(t)
+			silences[what](m)
+			m.oldEntryEnds("REVOKED")
+			m.follow()
+			m.follow()
+			got, want := strings.Count(m.log.String(), "level=WARN"), 0
+			if warns {
+				want = 1
+			}
+			if got != want {
+				t.Errorf("%d warnings, want %d: %s", got, want, m.log.String())
+			}
+		})
+	}
+}
+
+// hanging is a database that hangs for one device, or for every step of one kind.
+type hanging struct {
+	*domain.WorkstationCredentials
+	peer    uuid.UUID
+	step    string
+	unbound chan string
+}
+
+func (h *hanging) hang(ctx context.Context, step string, peer uuid.UUID) error {
+	if step != h.step || peer != h.peer {
+		return nil
+	}
+	if _, bound := ctx.Deadline(); !bound {
+		h.unbound <- step
+		return errors.New("no timeout")
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (h *hanging) UsersOfPeer(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	if err := h.hang(ctx, "users", id); err != nil {
+		return nil, err
+	}
+	return h.WorkstationCredentials.UsersOfPeer(ctx, id)
+}
+
+func (h *hanging) SignedInOn(ctx context.Context, id uuid.UUID) ([]domain.RevokedFamily, error) {
+	if err := h.hang(ctx, "signed in", id); err != nil {
+		return nil, err
+	}
+	return h.WorkstationCredentials.SignedInOn(ctx, id)
+}
+
+func (h *hanging) RevokeFamilies(ctx context.Context, f []domain.RevokedFamily) ([]domain.RevokedFamily, error) {
+	if err := h.hang(ctx, "revoke", h.peer); err != nil {
+		return nil, err
+	}
+	return h.WorkstationCredentials.RevokeFamilies(ctx, f)
+}
+
+func (h *hanging) SettlePeer(ctx context.Context, p domain.EndedPeer) error {
+	if err := h.hang(ctx, "settle", p.ID); err != nil {
+		return err
+	}
+	return h.WorkstationCredentials.SettlePeer(ctx, p)
+}
+
+func TestEveryStepOfTheFollowerEnds(t *testing.T) {
+	for step, reason := range map[string]string{"users": "REVOKED", "signed in": "MOVED", "revoke": "MOVED", "settle": "MOVED"} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			m := newMoving(t)
+			h := &hanging{m.Workstations, m.phone, step, make(chan string, 1)}
+			m.follower.Sessions = h
+			m.oldEntryEnds(reason)
+			began := time.Now()
+			m.follow()
+			if took := time.Since(began); len(h.unbound) != 0 || took < time.Second || took > 9*time.Second || m.owed() != 1 {
+				t.Errorf("without a timeout, never reached or forgotten: %v", took)
+			}
+		})
+	}
+}
+
+// Old entries hang, at the nodes or the database, and a phone is removed meanwhile.
+func TestANewRemovalDoesNotWaitForOldOnes(t *testing.T) {
+	m := newMoving(t)
+	m.seen()
+	old := m.phone
+	stuck, reached := make(chan struct{}), make(chan struct{}, 9)
+	hangs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, old.String()) {
+			reached <- struct{}{}
+			<-stuck
+		} else if r.Method == http.MethodDelete {
+			reached <- struct{}{}
+			reached <- struct{}{}
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%q,"owner":"o","publicKey":"pk","removedAt":null}`, strings.TrimPrefix(r.URL.Path, "/nodes/api/devices/"))
+	}))
+	defer hangs.Close()
+	defer close(stuck)
+	m.restart(hangs.URL)
+	m.oldEntryEnds("REVOKED")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.follower.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	<-reached
+	m.phone = uuid.New()
+	m.oldEntryEnds("REVOKED")
+	for range 2 {
+		select {
+		case <-reached:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the new removal waits for the old one")
+		}
 	}
 }

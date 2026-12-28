@@ -61,9 +61,9 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 		contracts.GoldenRow{
 			Trigger: followed, State: registered, OperationID: "getDevice", Client: nodesClient, Consumes: []string{"id", "owner", "publicKey", "removedAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				owner, err := client(base).Active(ctx, uuid.MustParse(op.Params["device"]))
-				if err == nil && owner != op.Params["owner"] {
-					err = fmt.Errorf("the active device is of %q", owner)
+				d, err := client(base).Active(ctx, uuid.MustParse(op.Params["device"]))
+				if err == nil && (d == nil || d.Owner != op.Params["owner"] || d.PublicKey == "") {
+					err = fmt.Errorf("the active device is %+v", d)
 				}
 				return err
 			},

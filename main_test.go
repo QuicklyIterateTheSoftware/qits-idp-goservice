@@ -411,7 +411,7 @@ func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 	)
 	revoked := `{"id":"00000000-0000-4000-8000-0000000000aa","name":"PeerRevoked",` +
 		`"occurredAt":"2026-12-18T00:00:00Z","publisher":"qits-network-access-goservice",` +
-		`"payload":"{\"peerId\":\"00000000-0000-4000-8000-0000000000bb\",\"kind\":\"DEVICE\",\"reason\":\"REVOKED\"}"}`
+		`"payload":"{\"peerId\":\"00000000-0000-4000-8000-0000000000bb\",\"kind\":\"DEVICE\",\"reason\":\"MOVED\"}"}`
 	events := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		bearers = append(bearers, r.Header.Get("Authorization"))

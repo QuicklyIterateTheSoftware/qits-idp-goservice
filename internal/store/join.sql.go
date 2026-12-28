@@ -309,7 +309,8 @@ func (q *Queries) JoinedDevice(ctx context.Context, tokenHash string) (JoinedDev
 }
 
 const listEndedPeers = `-- name: ListEndedPeers :many
-SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue
+SELECT peer_id, public_key, moved, (recorded_at < clock_timestamp() - interval '1 hour')::boolean AS overdue,
+    (moved OR recorded_at < clock_timestamp() - interval '20 minutes')::boolean AS last_look
 FROM idp_ended_peer
 ORDER BY recorded_at
 `
@@ -319,6 +320,7 @@ type ListEndedPeersRow struct {
 	PublicKey string
 	Moved     bool
 	Overdue   bool
+	LastLook  bool
 }
 
 func (q *Queries) ListEndedPeers(ctx context.Context) ([]ListEndedPeersRow, error) {
@@ -335,6 +337,7 @@ func (q *Queries) ListEndedPeers(ctx context.Context) ([]ListEndedPeersRow, erro
 			&i.PublicKey,
 			&i.Moved,
 			&i.Overdue,
+			&i.LastLook,
 		); err != nil {
 			return nil, err
 		}
@@ -479,7 +482,10 @@ func (q *Queries) NodesHaveDevices(ctx context.Context) (bool, error) {
 
 const recordEndedPeer = `-- name: RecordEndedPeer :exec
 INSERT INTO idp_ended_peer (peer_id, public_key, moved, recorded_at) VALUES ($1, $2, $3, clock_timestamp())
-ON CONFLICT (peer_id) DO UPDATE SET moved = idp_ended_peer.moved AND excluded.moved
+ON CONFLICT (peer_id) DO UPDATE SET
+    -- The time of the removal counts, when the peer moved first.
+    recorded_at = CASE WHEN idp_ended_peer.moved AND NOT excluded.moved THEN excluded.recorded_at ELSE idp_ended_peer.recorded_at END,
+    moved = idp_ended_peer.moved AND excluded.moved
 `
 
 type RecordEndedPeerParams struct {

@@ -22,9 +22,6 @@ func (m *NodesMemory) SetHaveDevices(ctx context.Context) error {
 	return store.New(m.pool).SetNodesHaveDevices(ctx)
 }
 
-// ActiveAtNodes says whose active device has the id at the nodes, "" for none. An error is no answer.
-type ActiveAtNodes func(ctx context.Context, id uuid.UUID) (owner string, err error)
-
 // PeerEnded is what the end of a peer at qits-network-access means here. One that was removed is signed out at once,
 // whatever the nodes say. What is left for them is recorded first, so that a crash in between loses nothing.
 func (w *WorkstationCredentials) PeerEnded(ctx context.Context, peer EndedPeer) ([]RevokedFamily, error) {
@@ -40,9 +37,12 @@ func (w *WorkstationCredentials) PeerEnded(ctx context.Context, peer EndedPeer) 
 }
 
 // OwedPeer is an EndedPeer whose work at the nodes is not done, Overdue after an hour.
+//
+// LastLook: it is done once this look at the nodes succeeds. A removed phone can still register there until its access
+// token ends, 15 minutes after its sign-in did, so for 20 minutes one look is not enough.
 type OwedPeer struct {
 	EndedPeer
-	Overdue bool
+	Overdue, LastLook bool
 }
 
 // OwedPeers are those of PeerEnded that are not settled, the oldest first.
@@ -53,7 +53,7 @@ func (w *WorkstationCredentials) OwedPeers(ctx context.Context) ([]OwedPeer, err
 	}
 	owed := make([]OwedPeer, 0, len(rows))
 	for _, r := range rows {
-		owed = append(owed, OwedPeer{EndedPeer{ID: fromPGUUID(r.PeerID), PublicKey: r.PublicKey, Moved: r.Moved}, r.Overdue})
+		owed = append(owed, OwedPeer{EndedPeer{ID: fromPGUUID(r.PeerID), PublicKey: r.PublicKey, Moved: r.Moved}, r.Overdue, r.LastLook})
 	}
 	return owed, nil
 }
@@ -76,27 +76,14 @@ func (w *WorkstationCredentials) UsersOfPeer(ctx context.Context, peerID uuid.UU
 	return users, nil
 }
 
-// RevokeUnlessAtNodes is RevokeByPeer for a peer that moved to the nodes with its id: it stays signed in there. Only
-// its own person's device counts, since anybody can register an id. While the nodes give no answer nothing is revoked.
-func (w *WorkstationCredentials) RevokeUnlessAtNodes(ctx context.Context, peerID uuid.UUID, active ActiveAtNodes) (revoked, kept []RevokedFamily, err error) {
-	families, err := w.familiesOf(ctx, peerID)
-	if err != nil || len(families) == 0 { // of a peer that nobody signed in with, the nodes need not be asked
-		return nil, nil, err
-	}
-	owner, err := active(ctx, peerID)
-	if err != nil {
-		return nil, nil, err
-	}
-	var lost []RevokedFamily
-	for _, f := range families {
-		if f.UserID.String() == owner {
-			kept = append(kept, f)
-		} else {
-			lost = append(lost, f)
-		}
-	}
-	revoked, err = w.revokeAll(ctx, lost)
-	return revoked, kept, err
+// SignedInOn are the live sign-ins on a device.
+func (w *WorkstationCredentials) SignedInOn(ctx context.Context, peerID uuid.UUID) ([]RevokedFamily, error) {
+	return w.familiesOf(ctx, peerID)
+}
+
+// RevokeFamilies ends sign-ins and answers those it ended.
+func (w *WorkstationCredentials) RevokeFamilies(ctx context.Context, families []RevokedFamily) ([]RevokedFamily, error) {
+	return w.revokeAll(ctx, families)
 }
 
 // RevokeByDevice ends the sign-ins of owner that are bound to a device which was removed at the nodes. Those of
