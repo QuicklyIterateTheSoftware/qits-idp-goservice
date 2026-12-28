@@ -5,7 +5,11 @@ import pathlib
 import shutil
 import sys
 
-STATES = {"a device of a person, asked by a service", "an entrance for devices, asked by a service"}
+STATES = {
+    "a device of a person, asked by a service",
+    "an entrance for devices, asked by a service",
+    "an entrance for devices, asked by the person",  # the only one that has the entrance read; everybody gets the same answer
+}
 
 source, target = pathlib.Path(sys.argv[1]), pathlib.Path(__file__).parent / "golden-masters"
 index = json.loads((source / "index.json").read_text())

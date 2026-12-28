@@ -149,6 +149,7 @@ It prints a link, good for one hour and one device. Open it on the new device. T
 - **You can still sign in**, with a password or a passkey that is not lost: put `--user <username>` after `connect-device`. The link then connects a device of yours, and makes no account.
 - **Your sign-in is lost too:** nobody can reset one. Make the new account, and delete the old one on the Users page. That also disconnects its devices.
 - **The public address does not answer:** the output has a second link, to the idp's private page, and the command that opens it in a browser through this SSH connection (`-D 1080`). That browser keeps its profile, and a passkey made in it, in `~/qits-connect`: do not delete it. This needs the server itself to be in the private network, which a server of the platform is.
+- **The page says that the entrance for devices is closed:** without `--user`, put the token of the link into `https://idp.qits.<QITS_DOMAIN>/idp/register#token=<token>` in the browser of `-D 1080`. That makes the account without a device. An admin then opens the entrance with `qits devices entrance set`, which needs the qits CLI on a computer in the private network, such as the server. After that a link connects a device again.
 - **Another platform:** `node.<QITS_DOMAIN>` is its server, and the service is `<QITS_ENVIRONMENT>-qits-idp-goservice`. The report of qits-bootstrap prints the line filled in.
 - **To take the link back,** revoke it in the list of the invitations, or let it end. Running the command again makes another link; the earlier one stays good until its own end.
 - **Another user than `root`** works too, if they are allowed to use docker on the server.
@@ -177,8 +178,11 @@ A register token of its own form (qits-5479) also connects one device to the pri
 - The token belongs to the first device that asks. The same device gets the same answer until the token ends, so it keeps its key pair over a repeat. Another device gets 409 `used-by-another-device`.
 - `name-taken`, `revoked` and `too-many-devices` are 409 too. 503 and 429 `try-again`: the token is still good.
 - Everything that is wrong with a token is one 403 `token-refused`. So is a key that is somebody else's device; the log says which.
-- Nothing of the database is held while qits-network-access is asked. The devices are behind the interface `connect.Network`.
-- Both networks are behind it (`connect.Networks`). A new device goes to qits-network-access; the constant `newDevicesAtNodes` in `internal/connect/network.go` changes that by a release. A removal asks both, and is tried again until both did it. The page below `/connect` knows only the old network, and has to learn the other before the constant changes.
+- 400 `no-entrance`: no device can connect, since the entrance of the nodes is off or its node is not fit. No device is made, and the token is still good. The log has the reason. It is a 400 because the qits app shows the message of no other status.
+- Nothing of the database is held while the network is asked. The devices are behind the interface `connect.Network`.
+- Both networks are behind it (`connect.Networks`). A new device goes to the nodes only; the constant `newDevicesAtNodes` in `internal/connect/network.go` changes that back by a release. A removal asks both, and is tried again until both did it.
+- **A platform that never had nodes with devices** connects new devices through qits-network-access, with a WARN for each: qits-bootstrap installs no nodes. The idp asks every 5 minutes, and before each join. Once the nodes answered, the table `idp_nodes_have_devices` keeps that for good, and new devices wait for the entrance: an admin opens it with `qits devices entrance set` before the next device is connected.
+- A qits app from before 2026.1228.120502 does not know the nodes. It connects nothing, and says to install the newest app and to ask for a new link. The device is made all the same, as such an app cannot be told from a new one: after the update the same link still works for 15 minutes, and with a new link the phone needs another name, or the old entry removed first.
 
 **The registration has to claim the device.** A stranger may have opened the link first, so a device that joined with an invitation becomes the person's only by their word.
 

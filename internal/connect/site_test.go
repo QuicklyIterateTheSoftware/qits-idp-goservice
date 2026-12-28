@@ -338,6 +338,14 @@ func TestThePageKeepsItsKeyPair(t *testing.T) {
 	}
 }
 
+// The page refuses the config of a network that it does not know, so it has to know each that a join answers.
+func TestThePageKnowsEveryNetwork(t *testing.T) {
+	_, script := page(t, "")
+	if want := `["` + strings.Join(connect.NetworkNames, `", "`) + `"].indexOf(answer.connection.network) < 0) {`; !strings.Contains(script, want) {
+		t.Errorf("the script lacks %s", want)
+	}
+}
+
 func TestThePageTakesTheTokenOutOfTheAddress(t *testing.T) {
 	_, script := page(t, "")
 	if !strings.Contains(script, `history.replaceState(null, "", location.pathname);`) {

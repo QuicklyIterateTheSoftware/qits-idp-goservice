@@ -79,12 +79,35 @@ type NodeDevice struct {
 	RemovedAt *time.Time `json:"removedAt"`
 }
 
+// Connect asks for the entrance first: a device that is added while it is closed has a name and no connection. One that is
+// closed in between leaves such a device: the same key gets it later, or the Sweeper removes it when the token ends.
 func (n *Nodes) Connect(ctx context.Context, d Device) (apigen.Connection, error) {
+	if err := n.Entrance(ctx); err != nil {
+		return apigen.Connection{}, err
+	}
 	id, err := n.Add(ctx, d)
 	if err != nil {
 		return apigen.Connection{}, err
 	}
 	return n.Connection(ctx, id)
+}
+
+// Entrance is ErrNoEntrance while no device can connect.
+func (n *Nodes) Entrance(ctx context.Context) error {
+	var e struct {
+		Node    *struct{} `json:"node"`
+		Problem *string   `json:"problem"`
+	}
+	if _, err := n.call(ctx, http.MethodGet, "/api/device-entrance", nil, &e); err != nil {
+		return err
+	}
+	switch {
+	case e.Problem != nil:
+		return fmt.Errorf("%w: %s", ErrNoEntrance, *e.Problem)
+	case e.Node == nil:
+		return fmt.Errorf("%w: the entrance is off (`qits devices entrance set` opens it)", ErrNoEntrance)
+	}
+	return nil
 }
 
 // Add registers d, or finds it, and answers its id.
@@ -121,7 +144,9 @@ func (n *Nodes) Connection(ctx context.Context, id string) (apigen.Connection, e
 		Endpoint     string   `json:"endpoint"`
 		AllowedIPs   []string `json:"allowedIps"`
 	}
-	if _, err := n.call(ctx, http.MethodGet, "/api/devices/"+url.PathEscape(id)+"/connection", nil, &c); err != nil {
+	if code, err := n.call(ctx, http.MethodGet, "/api/devices/"+url.PathEscape(id)+"/connection", nil, &c); code == "no-entrance" {
+		return apigen.Connection{}, fmt.Errorf("%w: %w", ErrNoEntrance, err)
+	} else if err != nil {
 		return apigen.Connection{}, err
 	}
 	if c.Device == "" || c.Address == "" || c.DNS == "" || c.PublicKey == "" || c.Endpoint == "" || len(c.AllowedIPs) == 0 {

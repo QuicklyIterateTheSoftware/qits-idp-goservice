@@ -447,7 +447,7 @@ components:
       properties:
         network:
           type: string
-          description: "Which network keeps the device. A client that does not know the value stores nothing and says that it needs an update."
+          description: "Which network keeps the device: nodes, or qits-private on a platform without nodes. A client that does not know the value stores nothing and says that it needs an update."
         id:
           type: string
           description: "The device in that network. qits-app sends it as peer_id when it signs in."
@@ -493,7 +493,7 @@ components:
       properties:
         code:
           type: string
-          description: "bad-request, token-refused, used-by-another-device, name-taken, revoked, too-many-devices, too-large or try-again"
+          description: "bad-request, token-refused, used-by-another-device, name-taken, revoked, too-many-devices, no-entrance, too-large or try-again"
         message:
           type: string
     MintResponse:
@@ -2552,7 +2552,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/JoinAnswer"
         "400":
-          description: "bad-request: the body is not what it has to be"
+          description: "bad-request: the body is not what it has to be; no-entrance: the token is right, but the platform lets no device in until an admin opens its entrance. The token stays this device's."
           content:
             application/json:
               schema:

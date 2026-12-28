@@ -51,7 +51,9 @@ var (
 	nameTaken    = &Refusal{http.StatusConflict, "name-taken", "You have a device of this name already. Choose another name."}
 	removed      = &Refusal{http.StatusConflict, "revoked", "This device was removed from the network. Ask for a new token."}
 	tooMany      = &Refusal{http.StatusConflict, "too-many-devices", "You have as many devices as one person can have. Remove one, then try again; the token is still good."}
-	tryAgain     = &Refusal{http.StatusServiceUnavailable, "try-again", "The platform cannot do this right now. Try again in a few seconds; the token is still good."}
+	// noEntrance is a 400, as that is the one status whose message the qits app shows as it is.
+	noEntrance = &Refusal{http.StatusBadRequest, "no-entrance", "No new device can connect now: the platform's entrance for devices is closed. Ask an admin to open it (qits devices entrance), then try again with the same link while it is good."}
+	tryAgain   = &Refusal{http.StatusServiceUnavailable, "try-again", "The platform cannot do this right now. Try again in a few seconds; the token is still good."}
 )
 
 func badRequest(message string) error {
@@ -149,6 +151,9 @@ func (s *Service) refusal(what string, err error) error {
 		return removed
 	case errors.Is(err, ErrTooMany):
 		return tooMany
+	case errors.Is(err, ErrNoEntrance):
+		s.log.Warn("a device with a right token could not be connected", "error", err)
+		return noEntrance
 	}
 	s.log.Error(what+"; the device was told to try again", "error", err)
 	return tryAgain

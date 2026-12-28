@@ -317,7 +317,7 @@ li { margin-bottom: 6px; }
         credentials: "omit", cache: "no-store"
       }).then(function (res) {
         return res.json().catch(function () { return null; }).then(function (answer) {
-          if (res.status === 201 && answer && answer.connection && answer.connection.network !== "qits-private") {
+          if (res.status === 201 && answer && answer.connection && ["qits-private", "nodes"].indexOf(answer.connection.network) < 0) {
             fail("This page does not know the kind of network it got. Reload it and use a new link.");
           } else if (res.status === 201 && answer && answer.connection) {
             joined(answer, token, name, keys.privateKey);

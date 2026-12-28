@@ -16,6 +16,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,27 +47,36 @@ var (
 	ErrRevoked   = errors.New("the device was removed")
 	ErrRefused   = errors.New("the network does not take the device")
 	ErrTooMany   = errors.New("the owner has as many devices as one person can have")
+	// ErrNoEntrance: no device can connect now, until an admin does something about it.
+	ErrNoEntrance = errors.New("the nodes let no device in")
 )
 
-// newDevicesAtNodes says where a new device goes. false: to qits-network-access, until the qits app that people have
-// knows the nodes. It is here and no setting of the deployment, so that a change is reviewed and released.
-const newDevicesAtNodes = false
+// newDevicesAtNodes says where a new device goes. false: to qits-network-access. It is here and no setting of the
+// deployment, so that a change is reviewed and released.
+const newDevicesAtNodes = true
 
 // Networks are both networks as one, while devices move from the old one to the nodes.
 type Networks struct {
 	Old, Nodes Network
 	// NewAtNodes is newDevicesAtNodes but in tests.
 	NewAtNodes bool
+	log        *slog.Logger
 }
 
 // Both are the two networks as the platform uses them.
-func Both(old, nodes Network) *Networks {
-	return &Networks{Old: old, Nodes: nodes, NewAtNodes: newDevicesAtNodes}
+func Both(old, nodes Network, log *slog.Logger) *Networks {
+	return &Networks{Old: old, Nodes: nodes, NewAtNodes: newDevicesAtNodes, log: log}
 }
 
+// Connect goes to the old network only while the platform has never had nodes that know devices: qits-bootstrap installs
+// none, and its first person needs a way in. Once they answered, nothing of theirs leads back there.
 func (n *Networks) Connect(ctx context.Context, d Device) (apigen.Connection, error) {
 	if n.NewAtNodes {
-		return n.Nodes.Connect(ctx, d)
+		c, err := n.Nodes.Connect(ctx, d)
+		if !errors.Is(err, errNoDevices) {
+			return c, err
+		}
+		n.log.Warn("a new device goes to qits-network-access, as this platform never had nodes that know devices", "owner", d.Owner, "name", d.Name, "error", err)
 	}
 	return n.Old.Connect(ctx, d)
 }

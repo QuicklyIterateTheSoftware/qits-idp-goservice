@@ -409,6 +409,107 @@
         "references": {
           "qits-call": {
             "app": "nodes-control-goservice",
+            "operationId": "getDeviceEntrance"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: getDeviceEntrance",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an entrance for devices, asked by the person",
+          "params": {
+            "authorization": "Bearer contract-person",
+            "device": "00000000-0000-4000-8000-000000000001",
+            "node": "laptop",
+            "other": "platform",
+            "owner": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-person"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/nodes/api/device-entrance"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "node": {
+              "id": "00000000-0000-4000-8000-000000000003"
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.node.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "nodes-control-goservice",
             "operationId": "getDevice"
           },
           "qits-trigger": {

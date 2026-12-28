@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -271,12 +273,26 @@ func TestTheNamesADeviceMayHave(t *testing.T) {
 func TestWhatTheNetworkRefuses(t *testing.T) {
 	b := newBench(t)
 	m, key := b.invitation(), wgKey()
-	for want, err := range map[string]error{"name-taken": connect.ErrNameTaken, "revoked": connect.ErrRevoked, "too-many-devices": connect.ErrTooMany, "token-refused": connect.ErrRefused, "try-again": context.DeadlineExceeded} {
+	for want, err := range map[string]error{"name-taken": connect.ErrNameTaken, "revoked": connect.ErrRevoked, "too-many-devices": connect.ErrTooMany, "no-entrance": connect.ErrNoEntrance, "token-refused": connect.ErrRefused, "try-again": context.DeadlineExceeded} {
 		b.Network.Fail(func(connect.Device) error { return err })
 		b.joins(m.Token, key, want)
 	}
 	if n := b.count("SELECT count(*) FROM idp_register_token WHERE joined_at IS NOT NULL"); n != 0 {
 		t.Error("a refused join counts as one")
+	}
+	// The link is still the device's, and works once the reason is gone.
+	b.Network.Fail(nil)
+	b.joins(m.Token, key, "")
+}
+
+// The qits app shows the message of a 400 only: of a 503 it says that the server is busy, for days.
+func TestAClosedEntranceIsSaidInWords(t *testing.T) {
+	b := newBench(t)
+	b.Network.Fail(func(connect.Device) error { return fmt.Errorf("%w: box was removed", connect.ErrNoEntrance) })
+	raw, _ := json.Marshal(ask(b.invitation().Token, wgKey()))
+	w := request(connect.NewSite(b.join, "", quiet()).Public(), "POST", "/connect/redeem", string(raw))
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "entrance for devices is closed. Ask an admin") || strings.Contains(w.Body.String(), "box") {
+		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
 
