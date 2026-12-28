@@ -73,6 +73,20 @@ WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id))
 RETURNING t.id, t.user_id, t.purpose;
 
+-- CheckDevice finds what BindDevice would bind, with the same conditions, and
+-- writes nothing.
+-- name: CheckDevice :one
+SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined
+FROM idp_register_token t
+WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
+  AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp()
+  AND (t.device_key IS NULL OR t.device_key = sqlc.arg(device_key)::varchar)
+  AND (t.minted_by NOT LIKE 'user:%'
+       OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
+       OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
+  AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id));
+
 -- BoundToAnother tells why BindDevice found nothing: the token is open, and is
 -- another device's. Everything else is one refusal.
 -- name: BoundToAnother :one

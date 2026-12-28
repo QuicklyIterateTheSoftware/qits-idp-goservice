@@ -53,8 +53,6 @@ func nodesBeside(t *testing.T, old connect.OldEntries, m *memory, h http.Handler
 	return connect.NewNodes(srv.URL+"/nodes", bearer("self"), m, old, quiet())
 }
 
-const openEntrance = `{"node":{"id":"n1","target":"box"},"problem":null}`
-
 func TestADeviceIsRegisteredAtTheNodes(t *testing.T) {
 	owner := uuid.New()
 	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
@@ -63,8 +61,6 @@ func TestADeviceIsRegisteredAtTheNodes(t *testing.T) {
 			t.Error("not asked as the idp")
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /nodes/api/device-entrance":
-			_, _ = io.WriteString(w, openEntrance)
 		case "POST /nodes/api/devices":
 			var body map[string]any
 			_ = json.Unmarshal(raw, &body)
@@ -98,11 +94,7 @@ func TestWhatTheNodesRefuse(t *testing.T) {
 		{409, `{"code":"name-taken"}`, connect.ErrNameTaken}, {409, `{"code":"key-removed"}`, connect.ErrRevoked}, {409, `{"code":"key-in-use"}`, connect.ErrRefused},
 		{409, `{"code":"too-many-devices"}`, connect.ErrTooMany}, {503, `{"code":"network-full"}`, nil}, {404, `404 page not found`, nil}, {500, ``, nil}, {200, `{}`, nil}, {201, `x`, nil},
 	} {
-		n := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/nodes/api/device-entrance" {
-				_, _ = io.WriteString(w, openEntrance)
-				return
-			}
+		n := nodesAt(t, &memory{}, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(c.status)
 			_, _ = io.WriteString(w, c.body)
 		})
@@ -121,8 +113,8 @@ func TestWhatTheNodesRefuse(t *testing.T) {
 // While no device can connect none is made: it would have a name, and no connection.
 func TestAClosedEntranceMakesNoDevice(t *testing.T) {
 	for body, says := range map[string]string{
-		`{"node":null,"problem":null}`:                      "the entrance is off",
-		`{"node":null,"problem":"box was removed"}`:         "box was removed",
+		`{"node":null,"problem":null}`:                       "the entrance is off",
+		`{"node":null,"problem":"box was removed"}`:          "box was removed",
 		`{"node":{"id":"n1"},"problem":"no public address"}`: "no public address",
 	} {
 		old := &testkit.FakeNetwork{}
@@ -132,16 +124,14 @@ func TestAClosedEntranceMakesNoDevice(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, body)
 		})
-		_, err := connect.Both(old, nodes, quiet()).Connect(t.Context(), connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"})
-		if !errors.Is(err, connect.ErrNoEntrance) || !strings.Contains(err.Error(), says) || len(old.Calls()) != 0 {
-			t.Errorf("%s: %v, the old network was asked %v", body, err, old.Calls())
+		_, err := connect.Both(old, nodes, quiet()).Place(t.Context(), connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"})
+		if !errors.Is(err, connect.ErrNoEntrance) || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", body, err)
 		}
 	}
 	// It closed after the device was made: the same answer, and the same key gets the device later.
 	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/nodes/api/device-entrance":
-			_, _ = io.WriteString(w, openEntrance)
 		case r.Method == http.MethodPost:
 			_, _ = io.WriteString(w, `{"id":"d1"}`)
 		default:
@@ -200,6 +190,16 @@ func TestADeviceIsRemovedAtTheNodes(t *testing.T) {
 	}
 }
 
+func TestTheEntriesOfTheNodes(t *testing.T) {
+	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"devices":[{"name":"a","publicKey":"A","lastSeenAt":null},{"name":"b","publicKey":"B","lastSeenAt":"2026-12-02T00:00:00Z"}]}`)
+	})
+	got, err := n.Entries(t.Context(), uuid.New())
+	if want := []connect.Entry{{Name: "a", PublicKey: "A", NeverSeen: true}, {Name: "b", PublicKey: "B"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v %v", got, err)
+	}
+}
+
 // A platform without the nodes, or with older ones, has nothing to clean up there. Once they have answered, silence is a failure.
 func TestAMissingAnswerOfTheNodes(t *testing.T) {
 	owner := uuid.New()
@@ -244,13 +244,15 @@ func TestBothNetworks(t *testing.T) {
 	old, nodes := &testkit.FakeNetwork{}, &testkit.FakeNetwork{}
 	d := connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"}
 	both := connect.Both(old, nodes, quiet())
-	if _, err := both.Connect(t.Context(), d); err != nil || len(nodes.Devices()) != 1 || len(old.Devices()) != 0 {
-		t.Errorf("a new device goes to the nodes only: %v %v", err, old.Devices())
+	if to, err := both.Place(t.Context(), d); err != nil || to != connect.Network(nodes) {
+		t.Errorf("a new device goes to the nodes only: %v", err)
 	}
 	both.NewAtNodes = false
-	if _, err := both.Connect(t.Context(), d); err != nil || len(old.Devices()) != 1 {
+	if to, err := both.Place(t.Context(), d); err != nil || to != connect.Network(old) {
 		t.Errorf("the switch leads back: %v", err)
 	}
+	old.Has(d, time.Now())
+	nodes.Has(d, time.Now())
 	// A removal asks both, also when one fails, and is done only when both did it.
 	for _, failing := range []*testkit.FakeNetwork{old, nodes} {
 		failing.Fail(func(connect.Device) error { return errors.New("away") })
@@ -274,12 +276,12 @@ func TestAPlatformWithoutNodesConnectsItsFirstDevice(t *testing.T) {
 	} {
 		for _, c := range []struct {
 			memory memory
-			old    int
-		}{{memory{}, 1}, {memory{have: true}, 0}, {memory{err: errors.New("no database")}, 0}} {
+			old    bool
+		}{{memory{}, true}, {memory{have: true}, false}, {memory{err: errors.New("no database")}, false}} {
 			old := &testkit.FakeNetwork{}
-			_, err := connect.Both(old, nodesAt(t, &c.memory, h), quiet()).Connect(t.Context(), d)
-			if len(old.Devices()) != c.old || (err == nil) != (c.old == 1) || errors.Is(err, connect.ErrNoEntrance) {
-				t.Errorf("%s, memory %+v: %v, %d devices in the old network, want %d", what, c.memory, err, len(old.Devices()), c.old)
+			to, err := connect.Both(old, nodesAt(t, &c.memory, h), quiet()).Place(t.Context(), d)
+			if (to == connect.Network(old)) != c.old || (err == nil) != c.old || errors.Is(err, connect.ErrNoEntrance) {
+				t.Errorf("%s, memory %+v: %v, to the old network: want %v", what, c.memory, err, c.old)
 			}
 		}
 	}

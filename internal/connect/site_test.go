@@ -199,6 +199,9 @@ func (h hangingTokens) BindDevice(_ context.Context, token, _, _ string) (domain
 	}
 	return domain.Binding{}, domain.ErrTokenRefused
 }
+func (h hangingTokens) CheckDevice(ctx context.Context, token, key string) (domain.Binding, error) {
+	return h.BindDevice(ctx, token, key, "")
+}
 func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error { return nil }
 
 // The internet cannot use up the private side's turns at the database.
@@ -373,6 +376,13 @@ func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
 	}
 	if !regexp.MustCompile(`res\.status === 401\) \{[^\n]*\n\s*refused\(`).MatchString(script) {
 		t.Error("the ingress's refusal is not final")
+	}
+}
+
+// After no-entrance the link is as good elsewhere, so the page must not say that it needs a new one.
+func TestAClosedEntranceLeavesTheLinkFree(t *testing.T) {
+	if _, script := page(t, ""); !strings.Contains(script, `if (answer && answer.code === "no-entrance") { $("stay").hidden = true; }`) {
+		t.Error("the page says that the link belongs to it")
 	}
 }
 

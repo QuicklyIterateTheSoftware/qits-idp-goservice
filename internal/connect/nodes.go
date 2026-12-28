@@ -77,14 +77,14 @@ type NodeDevice struct {
 	PublicKey string     `json:"publicKey"`
 	CreatedAt time.Time  `json:"createdAt"`
 	RemovedAt *time.Time `json:"removedAt"`
+
+	Name       string     `json:"name"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
 }
 
-// Connect asks for the entrance first: a device that is added while it is closed has a name and no connection. One that is
-// closed in between leaves such a device: the same key gets it later, or the Sweeper removes it when the token ends.
+// Connect comes after Open: a device that is added while the entrance is off has a name and no connection. If it goes off
+// in between, the same key gets the device later, or the Sweeper removes it when the token ends.
 func (n *Nodes) Connect(ctx context.Context, d Device) (apigen.Connection, error) {
-	if err := n.Entrance(ctx); err != nil {
-		return apigen.Connection{}, err
-	}
 	id, err := n.Add(ctx, d)
 	if err != nil {
 		return apigen.Connection{}, err
@@ -92,8 +92,8 @@ func (n *Nodes) Connect(ctx context.Context, d Device) (apigen.Connection, error
 	return n.Connection(ctx, id)
 }
 
-// Entrance is ErrNoEntrance while no device can connect.
-func (n *Nodes) Entrance(ctx context.Context) error {
+// Open is ErrNoEntrance while no device can connect.
+func (n *Nodes) Open(ctx context.Context) error {
 	var e struct {
 		Node    *struct{} `json:"node"`
 		Problem *string   `json:"problem"`
@@ -105,7 +105,7 @@ func (n *Nodes) Entrance(ctx context.Context) error {
 	case e.Problem != nil:
 		return fmt.Errorf("%w: %s", ErrNoEntrance, *e.Problem)
 	case e.Node == nil:
-		return fmt.Errorf("%w: the entrance is off (`qits devices entrance set` opens it)", ErrNoEntrance)
+		return fmt.Errorf("%w: the entrance is off (`qits devices entrance set --node <name>` opens it)", ErrNoEntrance)
 	}
 	return nil
 }
@@ -198,6 +198,16 @@ func (n *Nodes) Devices(ctx context.Context, owner uuid.UUID) ([]NodeDevice, err
 	}
 	_, err := n.call(ctx, http.MethodGet, "/api/devices?owner="+owner.String(), nil, &list)
 	return list.Devices, err
+}
+
+// Entries are the devices of owner that were not removed.
+func (n *Nodes) Entries(ctx context.Context, owner uuid.UUID) ([]Entry, error) {
+	devices, err := n.Devices(ctx, owner)
+	out := make([]Entry, 0, len(devices))
+	for _, d := range devices {
+		out = append(out, Entry{Name: d.Name, PublicKey: d.PublicKey, NeverSeen: d.LastSeenAt == nil})
+	}
+	return out, err
 }
 
 // Remove disconnects a device for good.

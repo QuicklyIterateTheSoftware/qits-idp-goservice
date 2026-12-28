@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,6 +40,24 @@ type Device struct {
 	Name, PublicKey string
 	// Managed: the device keeps its config current itself, as the qits app does.
 	Managed bool
+	// Asked: this device asked with its token before, so a network may have it already. Joined: it got its connection.
+	Asked, Joined bool
+}
+
+// Member is a network as Networks needs it.
+type Member interface {
+	Network
+	// Open is an error while no new device can connect.
+	Open(ctx context.Context) error
+	// Entries are the devices of owner that were not removed.
+	Entries(ctx context.Context, owner uuid.UUID) ([]Entry, error)
+}
+
+// Entry is a device that a network has.
+type Entry struct {
+	Name, PublicKey string
+	// NeverSeen: it never connected. False when the network does not know.
+	NeverSeen bool
 }
 
 // What Connect refuses. After any other error the outcome is unknown: the device asks again.
@@ -49,6 +68,8 @@ var (
 	ErrTooMany   = errors.New("the owner has as many devices as one person can have")
 	// ErrNoEntrance: no device can connect now, until an admin does something about it.
 	ErrNoEntrance = errors.New("the nodes let no device in")
+	// ErrNameUnused: the owner has a device of that name that never connected, as an app too old for the nodes leaves it.
+	ErrNameUnused = errors.New("the owner has a device of that name that never connected")
 )
 
 // newDevicesAtNodes says where a new device goes. false: to qits-network-access. It is here and no setting of the
@@ -57,28 +78,76 @@ const newDevicesAtNodes = true
 
 // Networks are both networks as one, while devices move from the old one to the nodes.
 type Networks struct {
-	Old, Nodes Network
+	Old, Nodes Member
 	// NewAtNodes is newDevicesAtNodes but in tests.
 	NewAtNodes bool
 	log        *slog.Logger
 }
 
 // Both are the two networks as the platform uses them.
-func Both(old, nodes Network, log *slog.Logger) *Networks {
+func Both(old, nodes Member, log *slog.Logger) *Networks {
 	return &Networks{Old: old, Nodes: nodes, NewAtNodes: newDevicesAtNodes, log: log}
 }
 
-// Connect goes to the old network only while the platform has never had nodes that know devices: qits-bootstrap installs
-// none, and its first person needs a way in. Once they answered, nothing of theirs leads back there.
-func (n *Networks) Connect(ctx context.Context, d Device) (apigen.Connection, error) {
-	if n.NewAtNodes {
-		c, err := n.Nodes.Connect(ctx, d)
-		if !errors.Is(err, errNoDevices) {
-			return c, err
-		}
-		n.log.Warn("a new device goes to qits-network-access, as this platform never had nodes that know devices", "owner", d.Owner, "name", d.Name, "error", err)
+// otherTimeout is what a join waits for the network that it does not go to.
+const otherTimeout = 5 * time.Second
+
+// Place says which network d connects to, or why none takes it. It makes nothing, so it is asked before the token is
+// bound: a refusal here leaves the link good for every device.
+//
+//   - New devices go to the nodes. Only a platform that never had nodes that know devices goes on with the old network:
+//     qits-bootstrap installs none, and its first person needs a way in. Once they answered, nothing of theirs leads back.
+//   - A device that this token connected to the other network before a release changed the switch stays there.
+//   - A person has a name once in both together, or a phone could never move to the nodes.
+//
+// While the other network is silent a new device connects all the same: that network goes away one day, and must block
+// nobody. Only one that this token connected before and that the nodes do not have waits: it may be there, or removed.
+func (n *Networks) Place(ctx context.Context, d Device) (Network, error) {
+	to, other := n.Nodes, n.Old
+	if !n.NewAtNodes {
+		to, other = other, to
 	}
-	return n.Old.Connect(ctx, d)
+	asking, cancel := context.WithTimeout(ctx, otherTimeout)
+	there, silent := other.Entries(asking, d.Owner)
+	cancel()
+	if errors.Is(silent, errNoDevices) {
+		silent = nil
+	}
+	if silent != nil {
+		n.log.Warn("a device connects without a look at the other network, which does not answer: its name may be there already", "owner", d.Owner, "name", d.Name, "error", silent)
+	}
+	isIt := func(e Entry) bool { return e.PublicKey == d.PublicKey }
+	if d.Asked && slices.ContainsFunc(there, isIt) {
+		return other, nil
+	}
+	if err := to.Open(ctx); errors.Is(err, errNoDevices) {
+		n.log.Warn("a new device goes to qits-network-access, as this platform never had nodes that know devices", "owner", d.Owner, "name", d.Name, "error", err)
+		return n.Old, nil
+	} else if err != nil {
+		return nil, err
+	}
+	here, err := to.Entries(ctx, d.Owner)
+	if err != nil {
+		return nil, err
+	}
+	if d.Joined { // whatever name it says now, it has its own
+		if slices.ContainsFunc(here, isIt) {
+			return to, nil
+		} else if silent != nil {
+			return nil, silent
+		}
+		return nil, ErrRevoked
+	}
+	for _, e := range append(here, there...) {
+		if e.Name != d.Name || isIt(e) {
+			continue
+		}
+		if e.NeverSeen {
+			return nil, ErrNameUnused
+		}
+		return nil, ErrNameTaken
+	}
+	return to, nil
 }
 
 // Disconnect asks both, also when one of them fails: a device can be in both.

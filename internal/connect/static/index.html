@@ -326,6 +326,7 @@ li { margin-bottom: 6px; }
           } else if (answer && ["token-refused", "used-by-another-device", "revoked"].indexOf(answer.code) >= 0) {
             refused(answer.message);
           } else {
+            if (answer && answer.code === "no-entrance") { $("stay").hidden = true; }
             fail((answer && answer.message) || "The platform cannot do this right now. Try again in a few seconds.");
           }
         });

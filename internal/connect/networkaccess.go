@@ -122,6 +122,21 @@ type Peer struct {
 	ID        string    `json:"id"`
 	PublicKey string    `json:"publicKey"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	Name string `json:"name"`
+}
+
+// Open is nil: only the enrollment says whether there is an edge.
+func (n *NetworkAccess) Open(context.Context) error { return nil }
+
+// Entries are the active devices of owner.
+func (n *NetworkAccess) Entries(ctx context.Context, owner uuid.UUID) ([]Entry, error) {
+	peers, err := n.Peers(ctx, owner)
+	out := make([]Entry, 0, len(peers))
+	for _, p := range peers {
+		out = append(out, Entry{Name: p.Name, PublicKey: p.PublicKey})
+	}
+	return out, err
 }
 
 // Peers are the active devices of owner.

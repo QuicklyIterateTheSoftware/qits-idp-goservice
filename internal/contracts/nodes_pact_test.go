@@ -58,7 +58,17 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 		contracts.GoldenRow{
 			Trigger: redeem, State: entrance, OperationID: "getDeviceEntrance", Client: nodesClient, RequestHeaders: as, Consumes: []string{"node.id"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				return client(base, op).Entrance(ctx)
+				return client(base, op).Open(ctx)
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: redeem, State: registered, OperationID: "listDevices", Client: nodesClient, RequestHeaders: as, Consumes: []string{"devices[].name", "devices[].publicKey", "devices[].lastSeenAt"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				entries, err := client(base, op).Entries(ctx, uuid.MustParse(op.Params["owner"]))
+				if err == nil && (len(entries) != 1 || entries[0].Name == "" || entries[0].PublicKey == "" || !entries[0].NeverSeen) {
+					err = fmt.Errorf("the entries read %+v", entries)
+				}
+				return err
 			},
 		},
 		contracts.GoldenRow{

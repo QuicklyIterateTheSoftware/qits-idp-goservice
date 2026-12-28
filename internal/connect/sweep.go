@@ -21,8 +21,10 @@ type LeftDevices interface {
 // Every task runs one. It repeats until it worked, and a read that fails decides nothing.
 type Sweeper struct {
 	Tokens  LeftDevices
-	Network Network
-	Log     *slog.Logger
+	Network interface {
+		Disconnect(ctx context.Context, owner uuid.UUID, publicKey string, since time.Time) error
+	}
+	Log *slog.Logger
 }
 
 const sweepEvery = 30 * time.Second
