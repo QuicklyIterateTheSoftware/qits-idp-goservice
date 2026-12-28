@@ -97,6 +97,7 @@ type IdpRegisterToken struct {
 	SweptAt         pgtype.Timestamptz
 	MintedFor       pgtype.UUID
 	MadeOn          pgtype.UUID
+	Refusals        int32
 }
 
 type IdpSeed struct {

@@ -76,7 +76,7 @@ RETURNING t.id, t.user_id, t.purpose;
 -- CheckDevice finds what BindDevice would bind, with the same conditions, and
 -- writes nothing.
 -- name: CheckDevice :one
-SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined
+SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined, t.refusals
 FROM idp_register_token t
 WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp()
@@ -86,6 +86,10 @@ WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
        OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
   AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
   AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id));
+
+-- CountRefusal counts one more refusal of a right token and answers how many.
+-- name: CountRefusal :one
+UPDATE idp_register_token SET refusals = refusals + 1 WHERE id = $1 RETURNING refusals;
 
 -- BoundToAnother tells why BindDevice found nothing: the token is open, and is
 -- another device's. Everything else is one refusal.

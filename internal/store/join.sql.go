@@ -75,7 +75,7 @@ func (q *Queries) BoundToAnother(ctx context.Context, arg BoundToAnotherParams) 
 }
 
 const checkDevice = `-- name: CheckDevice :one
-SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined
+SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined, t.refusals
 FROM idp_register_token t
 WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
   AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp()
@@ -93,11 +93,12 @@ type CheckDeviceParams struct {
 }
 
 type CheckDeviceRow struct {
-	ID      pgtype.UUID
-	UserID  pgtype.UUID
-	Purpose string
-	Asked   bool
-	Joined  bool
+	ID       pgtype.UUID
+	UserID   pgtype.UUID
+	Purpose  string
+	Asked    bool
+	Joined   bool
+	Refusals int32
 }
 
 // CheckDevice finds what BindDevice would bind, with the same conditions, and
@@ -111,6 +112,7 @@ func (q *Queries) CheckDevice(ctx context.Context, arg CheckDeviceParams) (Check
 		&i.Purpose,
 		&i.Asked,
 		&i.Joined,
+		&i.Refusals,
 	)
 	return i, err
 }
@@ -172,6 +174,18 @@ func (q *Queries) ClaimDevicesToDisconnect(ctx context.Context) ([]ClaimDevicesT
 		return nil, err
 	}
 	return items, nil
+}
+
+const countRefusal = `-- name: CountRefusal :one
+UPDATE idp_register_token SET refusals = refusals + 1 WHERE id = $1 RETURNING refusals
+`
+
+// CountRefusal counts one more refusal of a right token and answers how many.
+func (q *Queries) CountRefusal(ctx context.Context, id pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countRefusal, id)
+	var refusals int32
+	err := row.Scan(&refusals)
+	return refusals, err
 }
 
 const doorOpen = `-- name: DoorOpen :one

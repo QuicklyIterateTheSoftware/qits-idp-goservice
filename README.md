@@ -175,7 +175,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 
 **The join** is `POST /connect/redeem` on the public host and `POST /idp/join/redeem` on the private one, with `{token, publicKey, name}`. It answers 201 with `connection` and `next`.
 
-- The token belongs to the first device that asks and that the network can take. A refusal before that (`no-entrance`, a name) binds it to nobody, so another device or a reloaded page can use the link. The same device gets the same answer until the token ends, so it keeps its key pair over a repeat. Another device gets 409 `used-by-another-device`.
+- The token belongs to the first device that asks and that the network can take. A refusal before that (`no-entrance`, a name) binds it to nobody, so another device or a reloaded page can use the link. After 20 of these refusals no new device can use the token any more: it gets `token-refused`, and the log says so once. Else its holder could try out the names of the person's devices. The same device gets the same answer until the token ends, so it keeps its key pair over a repeat. Another device gets 409 `used-by-another-device`.
 - `name-taken`, `revoked` and `too-many-devices` are 409 too. 503 and 429 `try-again`: the token is still good.
 - Everything that is wrong with a token is one 403 `token-refused`. So is a key that is somebody else's device; the log says which.
 - 400 `no-entrance`: no device can connect, since the entrance of the nodes is off or its node is not fit. No device is made, and the token stays good for every device. The log has the reason. 400 `name-unused`: the person has a device of this name at the nodes that never connected. Both are a 400 because the qits app shows the message of no other status.

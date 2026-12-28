@@ -202,7 +202,8 @@ func (h hangingTokens) BindDevice(_ context.Context, token, _, _ string) (domain
 func (h hangingTokens) CheckDevice(ctx context.Context, token, key string) (domain.Binding, error) {
 	return h.BindDevice(ctx, token, key, "")
 }
-func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error { return nil }
+func (hangingTokens) CountRefusal(context.Context, uuid.UUID) (int, error) { return 0, nil }
+func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error  { return nil }
 
 // The internet cannot use up the private side's turns at the database.
 func TestThePrivateSideHasTurnsOfItsOwn(t *testing.T) {
@@ -379,10 +380,19 @@ func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
 	}
 }
 
-// After no-entrance the link is as good elsewhere, so the page must not say that it needs a new one.
+// After no-entrance the link is as good elsewhere, so the page must not say that it needs a new one: unless an earlier
+// request may have bound the link to it, by an answer that got lost or a try-again.
 func TestAClosedEntranceLeavesTheLinkFree(t *testing.T) {
-	if _, script := page(t, ""); !strings.Contains(script, `if (answer && answer.code === "no-entrance") { $("stay").hidden = true; }`) {
-		t.Error("the page says that the link belongs to it")
+	_, script := page(t, "")
+	for _, want := range []string{
+		`if (answer && ["no-entrance", "name-unused"].indexOf(answer.code) >= 0) { $("stay").hidden = !pair.bound; }
+            else { pair.bound = true; }`,
+		`pair.bound = true;
+        fail("The platform could not be reached.`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s", want)
+		}
 	}
 }
 

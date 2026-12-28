@@ -156,6 +156,8 @@ type Binding struct {
 	Purpose apigen.RegisterTokenPurpose
 	// Asked and Joined are of CheckDevice: the device asked with the token before, and got its connection.
 	Asked, Joined bool
+	// Refusals is of CheckDevice too: how often CountRefusal counted.
+	Refusals int
 }
 
 var (
@@ -172,7 +174,7 @@ func (r *RegisterTokens) CheckDevice(ctx context.Context, token, publicKey strin
 	if err != nil {
 		return Binding{}, whyNotBound(ctx, q, hash, publicKey, err)
 	}
-	return Binding{ID: fromPGUUID(row.ID), User: fromPGUUID(row.UserID), Purpose: purposeOf(row.Purpose), Asked: row.Asked, Joined: row.Joined}, nil
+	return Binding{ID: fromPGUUID(row.ID), User: fromPGUUID(row.UserID), Purpose: purposeOf(row.Purpose), Asked: row.Asked, Joined: row.Joined, Refusals: int(row.Refusals)}, nil
 }
 
 // BindDevice makes the token the property of the device with publicKey, the first that asks. The same
@@ -184,6 +186,12 @@ func (r *RegisterTokens) BindDevice(ctx context.Context, token, publicKey, name 
 		return Binding{ID: fromPGUUID(row.ID), User: fromPGUUID(row.UserID), Purpose: purposeOf(row.Purpose)}, nil
 	}
 	return Binding{}, whyNotBound(ctx, q, hash, publicKey, err)
+}
+
+// CountRefusal counts that a right token was refused for a name or a closed entrance, and answers how often it was.
+func (r *RegisterTokens) CountRefusal(ctx context.Context, id uuid.UUID) (int, error) {
+	n, err := store.New(r.pool).CountRefusal(ctx, toPGUUID(id))
+	return int(n), err
 }
 
 // whyNotBound is the refusal of a token that err says is not there for the device.

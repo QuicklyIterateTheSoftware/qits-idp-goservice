@@ -1,9 +1,12 @@
 package connect_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -154,4 +157,55 @@ func TestADeviceThatNeverConnectedIsNamed(t *testing.T) {
 	b.joins(first.Token, key, "") // the link of the first try
 	nodes.neverSeen = false
 	b.joins(b.device(alice).Token, wgKey(), "name-taken")
+}
+
+// The holder of a link learns the names of the person's devices one by one, so the link ends after some.
+func TestALinkIsNotForTryingNames(t *testing.T) {
+	b := newBench(t)
+	alice := b.user("alice")
+	old, nodes := &member{}, &member{shut: connect.ErrNoEntrance}
+	old.Has(connect.Device{Owner: alice, Name: "pixel-8", PublicKey: wgKey()}, time.Now())
+	var said bytes.Buffer
+	begin := func() { // as after a restart
+		b.join = connect.NewService(b.RegisterTokens, connect.Both(old, nodes, quiet()), origin, slog.New(slog.NewTextHandler(&said, nil)))
+	}
+	begin()
+	joined, key := b.device(alice), wgKey()
+	free := ask(joined.Token, key)
+	free.Name = "free"
+	nodes.shut = nil
+	if _, err := b.join.Redeem(t.Context(), free); err != nil {
+		t.Fatal(err)
+	}
+	m := b.device(alice)
+	nodes.shut = connect.ErrNoEntrance
+	for range 10 {
+		b.joins(m.Token, wgKey(), "no-entrance")
+	}
+	nodes.shut = nil
+	begin()
+	for range 10 {
+		b.joins(m.Token, wgKey(), "name-taken")
+	}
+	free = ask(m.Token, wgKey())
+	for range 3 {
+		b.joins(m.Token, wgKey(), "token-refused")
+		free.Name = "not-taken"
+		if _, err := b.join.Redeem(t.Context(), free); code(err) != "token-refused" {
+			t.Errorf("a free name: %v", err)
+		}
+	}
+	if n := strings.Count(said.String(), "refused too often"); n != 1 {
+		t.Errorf("said %d times", n)
+	}
+	b.joins(b.device(alice).Token, wgKey(), "name-taken") // a new link begins anew
+	for range 25 {
+		b.joins(joined.Token, key, "") // a repeat is no refusal
+	}
+	nodes.shut = connect.ErrNoEntrance
+	for range 25 {
+		b.joins(joined.Token, key, "no-entrance")
+	}
+	nodes.shut = nil
+	b.joins(joined.Token, key, "")
 }

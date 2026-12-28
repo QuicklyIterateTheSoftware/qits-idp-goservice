@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ import (
 // Tokens is what a join needs of the register tokens (domain.RegisterTokens).
 type Tokens interface {
 	CheckDevice(ctx context.Context, token, publicKey string) (domain.Binding, error)
+	CountRefusal(ctx context.Context, id uuid.UUID) (int, error)
 	BindDevice(ctx context.Context, token, publicKey, name string) (domain.Binding, error)
 	MarkJoined(ctx context.Context, id uuid.UUID, publicKey string) error
 }
@@ -72,6 +74,10 @@ var deviceName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // managedClient is the client that keeps its tunnel's config current.
 const managedClient = "qits-app"
 
+// maxRefusals is how often a token may be refused for a name or a closed entrance. Such a refusal leaves the link good for
+// every device, and without a limit its holder could try out the names of the person's devices.
+const maxRefusals = 20
+
 // storeTimeout bounds one step at the database, the wait for a turn included.
 const storeTimeout = 5 * time.Second
 
@@ -90,15 +96,18 @@ func (s *Service) Redeem(ctx context.Context, req apigen.JoinRequest) (apigen.Jo
 	}); err != nil {
 		return apigen.JoinAnswer{}, s.refusal("a token could not be read", err)
 	}
+	if bound.Refusals >= maxRefusals && !bound.Joined {
+		return apigen.JoinAnswer{}, refusedToken
+	}
 	connecting, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	device := Device{Owner: bound.User, Name: req.Name, PublicKey: req.PublicKey, Managed: req.Client == managedClient, Asked: bound.Asked, Joined: bound.Joined}
 	network, err := s.placer.Place(connecting, device)
 	if err != nil {
-		return apigen.JoinAnswer{}, s.refusal("no network could be found for a device", err)
+		return apigen.JoinAnswer{}, s.counted(ctx, bound, s.refusal("no network could be found for a device", err))
 	}
 	if err := s.stored(ctx, func(ctx context.Context) (err error) {
-		bound, err = s.tokens.BindDevice(ctx, req.Token, req.PublicKey, req.Name)
+		_, err = s.tokens.BindDevice(ctx, req.Token, req.PublicKey, req.Name)
 		return err
 	}); err != nil {
 		return apigen.JoinAnswer{}, s.refusal("a token could not be read", err)
@@ -106,7 +115,7 @@ func (s *Service) Redeem(ctx context.Context, req apigen.JoinRequest) (apigen.Jo
 
 	connection, err := network.Connect(connecting, device)
 	if err != nil {
-		return apigen.JoinAnswer{}, s.refusal("a device could not be connected", err)
+		return apigen.JoinAnswer{}, s.counted(ctx, bound, s.refusal("a device could not be connected", err))
 	}
 	if err := s.stored(ctx, func(ctx context.Context) error {
 		return s.tokens.MarkJoined(ctx, bound.ID, req.PublicKey)
@@ -151,6 +160,28 @@ func (s *Service) stored(ctx context.Context, step func(context.Context) error) 
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// counted is refusal, unless the token had too many of its kind: then it is refused as one that ended, and the person asks
+// for a new one. A device that joined already learns nothing new, so nothing is counted.
+func (s *Service) counted(ctx context.Context, bound domain.Binding, refusal error) error {
+	if bound.Joined || !slices.Contains([]error{nameTaken, nameUnused, noEntrance}, refusal) {
+		return refusal
+	}
+	n := 0
+	if err := s.stored(ctx, func(ctx context.Context) (err error) {
+		n, err = s.tokens.CountRefusal(ctx, bound.ID)
+		return err
+	}); err != nil {
+		return s.refusal("a refusal could not be counted", err)
+	}
+	if n == maxRefusals {
+		s.log.Warn("a register token was refused too often for a name or a closed entrance; no new device can use it any more", "token", bound.ID, "user", bound.User, "refusals", n)
+	}
+	if n > maxRefusals { // others asked at the same time
+		return refusedToken
+	}
+	return refusal
 }
 
 // refusal is the answer to err. What is no refusal is logged, and the device asks again.
