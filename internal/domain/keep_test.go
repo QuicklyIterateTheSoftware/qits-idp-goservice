@@ -55,7 +55,7 @@ func TestEveryPublishedEventHasAKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if built == 0 {
-		t.Error("found no eventstream.Event; the test looks in the wrong place")
+	if built != len(published) {
+		t.Errorf("the service builds %d events, and published lists %d: list a new one there (allowedevents_test.go)", built, len(published))
 	}
 }
