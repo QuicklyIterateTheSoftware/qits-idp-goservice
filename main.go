@@ -235,6 +235,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 		log.Warn("no alarm for a removed device that stays at the nodes: its gauge could not be registered", "error", err)
 	}
 	sweeper := &connect.Sweeper{Tokens: registerTokens, Network: network, Log: log}
+	mover := &connect.Mover{Sessions: workstations, Old: networkAccess, Nodes: nodes, Log: log, Now: time.Now}
 	serverWatch := &connect.ServerWatch{Tokens: registerTokens, Log: log}
 
 	var plainBase atomic.Value
@@ -315,6 +316,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	bgWG.Go(func() { sweeper.Run(bgCtx) })
 	bgWG.Go(func() { nodes.Watch(bgCtx) })
 	bgWG.Go(func() { follower.Run(bgCtx) })
+	bgWG.Go(func() { mover.Run(bgCtx) })
 	bgWG.Go(func() { serverWatch.Run(bgCtx) })
 
 	log.Info("qits-idp-goservice listening",

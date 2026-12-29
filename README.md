@@ -24,13 +24,20 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 
 `qits-android` binds its code and refresh family to the qits-network-access peer the phone enrolled as (`peer_id`). A `PeerRevoked` event for that peer (durable listener `qits-idp-goservice.PeerRevoked`) revokes the family by the same path as `DELETE /idp/api/devices/{familyId}`, so the app's next refresh answers `invalid_grant`. `GET /idp/api/devices` shows each family's `clientId` and `peerId`.
 
-**While phones move to the nodes (qits-5348)** a phone registers at the service of the nodes with the same id and key, by itself, and its old entry ends 14 days later. The reason in `PeerRevoked` says which end it is:
+**While phones move to the nodes (qits-5348)** a phone registers at the service of the nodes with the same id and key, by itself, and its old entry ends once it uses the nodes for good. The reason in `PeerRevoked` says which end it is:
 
 | `reason` | What it means | The sign-in | The device at the nodes |
 | --- | --- | --- | --- |
 | `MOVED`, which only the clean-up after a move sets | the phone is at the nodes | stays, if the nodes have an active device with that id that belongs to the same person; else it ends | stays |
 | anything else, or none | somebody removed the phone, and may not know that it moved | ends at once, whatever the nodes say | is removed: the one with that id, if its key is the same or it belongs to somebody who signed in on that phone |
 
+- **The old entry ends by itself** (`connect.Mover`, every 2 minutes in each task). It ends as `MOVED`, never by a revoke, when all of this holds:
+  - somebody is signed in on the phone with the qits app. So the entry of a computer never ends this way;
+  - the nodes have an active device with the same id, key and owner, for 24 hours at least, and nobody else is signed in on the phone;
+  - the phone was seen there within the last 5 minutes, and at least 3 times, 10 minutes or more apart, without a pause of 23 hours. No service is told when a phone goes back to the old network. But the app that went back tries the nodes only once a day, so these times show that it stayed. They are kept in memory: after a restart of the idp they count from anew, and the end comes later;
+  - the entrance for devices is on and its node is fit.
+
+  While a service is silent or refuses, the entry stays, with one warning in the log until it works again.
 - The listener asks nobody. What is left to do at the nodes goes into `idp_ended_peer`, and `connect.Follower` does it, at once and then every 30 s until it worked, each entry on its own. So nodes that are away hold up no other event and no other phone.
 - A removed phone is looked for at the nodes for the life of an access token (`QITS_IDP_CLI_ACCESS_TOKEN_TTL_SECONDS`) and 5 minutes, at least 20 minutes: its last token outlives its sign-in, and it could register there with it.
 - Each access token of the app has the claim `peer_id`, the id of its phone, also after a token exchange. The nodes and qits-network-access refuse to add any other device with it (403 `other-device`). No other token has the claim.

@@ -123,7 +123,8 @@ type Peer struct {
 	PublicKey string    `json:"publicKey"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	Name string `json:"name"`
+	Name        string `json:"name"`
+	OwnerUserID string `json:"ownerUserId"`
 }
 
 // Open is nil: only the enrollment says whether there is an edge.
@@ -141,12 +142,19 @@ func (n *NetworkAccess) Entries(ctx context.Context, owner uuid.UUID) ([]Entry, 
 
 // Peers are the active devices of owner.
 func (n *NetworkAccess) Peers(ctx context.Context, owner uuid.UUID) ([]Peer, error) {
-	status, raw, err := n.send(ctx, http.MethodGet, "/api/peers?kind=DEVICE&status=ACTIVE&owner="+owner.String(), nil)
+	return n.peers(ctx, "&owner="+owner.String())
+}
+
+// AllPeers are the active devices of everybody.
+func (n *NetworkAccess) AllPeers(ctx context.Context) ([]Peer, error) { return n.peers(ctx, "") }
+
+func (n *NetworkAccess) peers(ctx context.Context, filter string) ([]Peer, error) {
+	status, raw, err := n.send(ctx, http.MethodGet, "/api/peers?kind=DEVICE&status=ACTIVE"+filter, nil)
 	if err != nil {
 		return nil, err
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("network-access answered %d when asked for the devices of %s", status, owner)
+		return nil, fmt.Errorf("network-access answered %d when asked for its devices", status)
 	}
 	var peers []Peer
 	if err := json.Unmarshal(raw, &peers); err != nil {
@@ -182,6 +190,15 @@ func (n *NetworkAccess) Revoke(ctx context.Context, peerID string) error {
 	status, _, err := n.send(ctx, http.MethodPost, "/api/peers/"+url.PathEscape(peerID)+"/revoke", nil)
 	if err == nil && status != http.StatusOK {
 		err = fmt.Errorf("network-access answered %d to the revoke of device %s", status, peerID)
+	}
+	return err
+}
+
+// Moved ends the entry of a phone that is at the nodes, which stays signed in. A version from before it answers 404.
+func (n *NetworkAccess) Moved(ctx context.Context, peerID string) error {
+	status, _, err := n.send(ctx, http.MethodPost, "/api/peers/"+url.PathEscape(peerID)+"/moved", nil)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("network-access answered %d when told that device %s moved", status, peerID)
 	}
 	return err
 }

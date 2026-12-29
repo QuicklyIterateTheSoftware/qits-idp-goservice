@@ -41,6 +41,7 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 	const registered, open = "a device of a person, asked by a service", "an entrance for devices, asked by a service"
 	sweep := contracts.OnSchedule("the clean-up of devices whose register token ended, every 30 s")
 	followed := contracts.OnSchedule("following devices that ended in qits-network-access to the nodes, every 30 s and at each end")
+	moved := contracts.OnSchedule("ending the old entries of phones that moved to the nodes, every 2 minutes")
 	redeem := contracts.OnOperation("connectDevice")
 	add := func(ctx context.Context, base string, op contracts.Operation) error {
 		// The connection is a call of its own, which has a row of its own: here it is not answered.
@@ -93,6 +94,22 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 					err = fmt.Errorf("the active device is %+v", d)
 				}
 				return err
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: moved, State: registered, OperationID: "getDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id", "owner", "publicKey", "createdAt", "lastSeenAt", "removedAt"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				d, err := client(base, op).Active(ctx, uuid.MustParse(op.Params["device"]))
+				if err == nil && (d == nil || d.Owner != op.Params["owner"] || d.PublicKey == "" || d.CreatedAt.IsZero()) {
+					err = fmt.Errorf("the active device is %+v", d)
+				}
+				return err
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: moved, State: entrance, OperationID: "getDeviceEntrance", Client: nodesClient, RequestHeaders: as, Consumes: []string{"node.id", "problem"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				return client(base, op).Open(ctx)
 			},
 		},
 		contracts.GoldenRow{

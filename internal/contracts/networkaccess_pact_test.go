@@ -26,7 +26,8 @@ type pactBearer string
 func (b pactBearer) Token(context.Context) (string, error) { return string(b), nil }
 
 // networkAccessPact is what connecting a device asks of qits-network-access (connect.NetworkAccess):
-// the enrollment with its two refusals that the device is told, and the way back.
+// the enrollment with its two refusals that the device is told, the way back, and the end of the entry of a
+// phone that moved to the nodes (connect.Mover).
 func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 	gm := contracts.MustReadGoldenMasters(t, networkaccessgoldenmasters.FS, "qits-network-access-service")
 	redeem := contracts.OnOperation("connectDevice")
@@ -63,6 +64,8 @@ func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 		}
 	}
 	const enrolled = "a device qits-idp enrolled behind an announced private edge"
+	const atTheNodes = "a device peer behind an announced private edge"
+	moved := contracts.OnSchedule("ending the old entries of phones that moved to the nodes, every 2 minutes")
 	return gm.Pact(t, "qits-idp-goservice", nil,
 		contracts.GoldenRow{
 			Trigger: redeem, State: "a device to enroll for qits-idp behind an announced private edge", OperationID: "enrollPeer",
@@ -121,6 +124,23 @@ func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 			Trigger: sweep, State: enrolled, OperationID: "revokePeer", Client: networkAccessClient,
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				return client(base).Revoke(ctx, op.Params["peerId"])
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: moved, State: atTheNodes, OperationID: "getPeers", Client: networkAccessClient, Query: map[string]string{"kind": "DEVICE", "status": "ACTIVE"},
+			Consumes: []string{"[].id", "[].name", "[].publicKey", "[].ownerUserId"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				peers, err := client(base).AllPeers(ctx)
+				if err == nil && (len(peers) != 1 || peers[0].ID != op.Params["peerId"] || peers[0].Name == "" || peers[0].PublicKey == "" || peers[0].OwnerUserID == "") {
+					err = fmt.Errorf("the devices read %+v", peers)
+				}
+				return err
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: moved, State: atTheNodes, OperationID: "endMovedPeer", Client: networkAccessClient,
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				return client(base).Moved(ctx, op.Params["peerId"])
 			},
 		},
 	)

@@ -8,6 +8,7 @@
 //     can reach of the idp.
 //   - Door: connects Public to the public ingress while a token is open.
 //   - Sweeper: disconnects the devices whose token ended for nothing.
+//   - Follower and Mover: the end of an old entry while phones move to the nodes.
 //
 // It must never import internal/httpapi: nothing of the sign-in service may get
 // into the public handler (TestThePublicSideKnowsNothingOfTheIdp).
