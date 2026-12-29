@@ -428,7 +428,7 @@ func TestTheIngressIsAway(t *testing.T) {
 	i.leave()
 	task := i.task(t, b.RegisterTokens, b.site())
 	b.invitation()
-	eventually(t, "a failed dial", func() bool { return strings.Contains(task.log.String(), "level=WARN") })
+	eventually(t, "a failed dial", func() bool { return strings.Contains(task.log.String(), "no claim on") })
 	i.away.Store(false)
 	eventually(t, "open once it is back", func() bool { return i.open() == 1 })
 	i.leave()
