@@ -562,6 +562,129 @@
         "references": {
           "qits-call": {
             "app": "qits-network-access-service",
+            "operationId": "getPeers"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "kind": "operation",
+            "operationId": "connectDevice"
+          }
+        }
+      },
+      "description": "connectDevice: getPeers",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a device qits-idp enrolled behind an announced private edge",
+          "params": {
+            "ownerUserId": "00000000-0000-4000-8000-000000000001",
+            "peerId": "00000000-0000-4000-8000-000000000002",
+            "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "query": {
+            "owner": {
+              "expression": "${ownerUserId}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "matchingRules": {
+          "query": {
+            "owner": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/network-access/api/peers",
+        "query": {
+          "kind": [
+            "DEVICE"
+          ],
+          "owner": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": [
+            "ACTIVE"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": [
+            {
+              "name": "phone",
+              "publicKey": "AAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc="
+            }
+          ],
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 1,
+                  "min": 1
+                }
+              ]
+            },
+            "$[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$[*].publicKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-network-access-service",
             "operationId": "getPeer"
           },
           "qits-trigger": {

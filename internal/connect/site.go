@@ -55,7 +55,7 @@ type Site struct {
 // Sites makes both sides. Each has a Service of its own, and with it its own turns at the database, so
 // that the internet cannot use up the private side's. On the public side the holders of a right download
 // key can still take each other's: all its streams, for as long as the ingress session lets a slow body.
-func Sites(tokens Tokens, network Network, privateOrigin, publicOrigin string, log *slog.Logger) (public, private *Site) {
+func Sites(tokens Tokens, network Placer, privateOrigin, publicOrigin string, log *slog.Logger) (public, private *Site) {
 	side := func() *Site {
 		return NewSite(NewService(tokens, network, privateOrigin, log), publicOrigin, log)
 	}

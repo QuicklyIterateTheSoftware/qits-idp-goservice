@@ -288,7 +288,7 @@ li { margin-bottom: 6px; }
   }
 
   // ---- one key pair for each token, kept over every repeat
-  var pair = null; // {token, keys}
+  var pair = null; // {token, keys, bound}: bound once the token may be this pair's
   function keysFor(token) {
     if (pair && pair.token === token) { return Promise.resolve(pair.keys); }
     return makeKeys().then(function (keys) {
@@ -317,7 +317,7 @@ li { margin-bottom: 6px; }
         credentials: "omit", cache: "no-store"
       }).then(function (res) {
         return res.json().catch(function () { return null; }).then(function (answer) {
-          if (res.status === 201 && answer && answer.connection && answer.connection.network !== "qits-private") {
+          if (res.status === 201 && answer && answer.connection && ["qits-private", "nodes"].indexOf(answer.connection.network) < 0) {
             fail("This page does not know the kind of network it got. Reload it and use a new link.");
           } else if (res.status === 201 && answer && answer.connection) {
             joined(answer, token, name, keys.privateKey);
@@ -326,10 +326,13 @@ li { margin-bottom: 6px; }
           } else if (answer && ["token-refused", "used-by-another-device", "revoked"].indexOf(answer.code) >= 0) {
             refused(answer.message);
           } else {
+            if (answer && ["no-entrance", "name-unused"].indexOf(answer.code) >= 0) { $("stay").hidden = !pair.bound; }
+            else { pair.bound = true; }
             fail((answer && answer.message) || "The platform cannot do this right now. Try again in a few seconds.");
           }
         });
       }, function () {
+        pair.bound = true;
         fail("The platform could not be reached. Check the connection and try again.");
       });
     }, function () {

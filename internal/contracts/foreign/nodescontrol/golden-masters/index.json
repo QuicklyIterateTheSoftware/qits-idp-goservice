@@ -150,6 +150,163 @@
       ]
     },
     {
+      "name": "an entrance for devices, asked by the person",
+      "slug": "an-entrance-for-devices-asked-by-the-person",
+      "params": {
+        "authorization": "Bearer contract-person",
+        "device": "00000000-0000-4000-8000-000000000001",
+        "node": "laptop",
+        "other": "platform",
+        "owner": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getDeviceEntrance",
+          "method": "GET",
+          "path": "/nodes/api/device-entrance",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-entrance-for-devices-asked-by-the-person/getDeviceEntrance.json",
+          "frozen": {
+            "ids": [
+              "$.node.id",
+              "$.setBy"
+            ],
+            "instants": [
+              "$.setAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getDeviceConnection",
+          "method": "GET",
+          "path": "/nodes/api/devices/{device}/connection",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-entrance-for-devices-asked-by-the-person/getDeviceConnection.json",
+          "frozen": {
+            "ids": [
+              "$.device"
+            ],
+            "instants": [],
+            "strings": [
+              "$.config"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "createDevice",
+          "method": "POST",
+          "path": "/nodes/api/devices",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "name": "tablet",
+            "publicKey": "dGFibGV0ICAgICAgICAgICAgICAgICAgICAgICAgICA="
+          },
+          "status": 201,
+          "file": "an-entrance-for-devices-asked-by-the-person/createDevice.json",
+          "frozen": {
+            "ids": [
+              "$.createdBy",
+              "$.id",
+              "$.owner"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "removeDevice",
+          "method": "DELETE",
+          "path": "/nodes/api/devices/{device}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-entrance-for-devices-asked-by-the-person/removeDevice.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.owner",
+              "$.createdBy",
+              "$.removedBy"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.removedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "DeviceRemoved"
+          ],
+          "events": [
+            {
+              "name": "DeviceRemoved",
+              "file": "an-entrance-for-devices-asked-by-the-person/removeDevice.DeviceRemoved.json",
+              "frozen": {
+                "ids": [
+                  "$.deviceId",
+                  "$.owner"
+                ],
+                "instants": [],
+                "strings": []
+              }
+            }
+          ]
+        },
+        {
+          "operationId": "putDeviceEntrance",
+          "method": "PUT",
+          "path": "/nodes/api/device-entrance",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "node": "{node}"
+          },
+          "status": 403,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "deleteDeviceEntrance",
+          "method": "DELETE",
+          "path": "/nodes/api/device-entrance",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "an entrance for devices, asked by a service",
       "slug": "an-entrance-for-devices-asked-by-a-service",
       "params": {

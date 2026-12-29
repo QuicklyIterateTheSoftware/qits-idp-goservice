@@ -118,6 +118,20 @@ func TestADeviceIsRevokedAtNetworkAccess(t *testing.T) {
 	}
 }
 
+func TestTheEntriesOfNetworkAccess(t *testing.T) {
+	owner := uuid.New()
+	n := networkAccess(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() != "/network-access/api/peers?kind=DEVICE&status=ACTIVE&owner="+owner.String() {
+			t.Errorf("asked %s", r.URL)
+		}
+		_, _ = io.WriteString(w, `[{"name":"a","publicKey":"A","status":"ACTIVE"}]`)
+	})
+	got, err := n.Entries(t.Context(), owner)
+	if want := []connect.Entry{{Name: "a", PublicKey: "A"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v %v", got, err)
+	}
+}
+
 func TestWhenADeviceJoinedNetworkAccess(t *testing.T) {
 	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	for what, c := range map[string]struct {

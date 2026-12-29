@@ -110,6 +110,40 @@ func TestWhatTheNodesRefuse(t *testing.T) {
 	}
 }
 
+// While no device can connect none is made: it would have a name, and no connection.
+func TestAClosedEntranceMakesNoDevice(t *testing.T) {
+	for body, says := range map[string]string{
+		`{"node":null,"problem":null}`:                       "the entrance is off",
+		`{"node":null,"problem":"box was removed"}`:          "box was removed",
+		`{"node":{"id":"n1"},"problem":"no public address"}`: "no public address",
+	} {
+		old := &testkit.FakeNetwork{}
+		nodes := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/nodes/api/device-entrance" {
+				t.Errorf("%s: asked for %s %s", body, r.Method, r.URL)
+			}
+			_, _ = io.WriteString(w, body)
+		})
+		_, err := connect.Both(old, nodes, quiet()).Place(t.Context(), connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"})
+		if !errors.Is(err, connect.ErrNoEntrance) || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+	// It closed after the device was made: the same answer, and the same key gets the device later.
+	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			_, _ = io.WriteString(w, `{"id":"d1"}`)
+		default:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"code":"no-entrance"}`)
+		}
+	})
+	if _, err := n.Connect(t.Context(), connect.Device{Owner: uuid.New()}); !errors.Is(err, connect.ErrNoEntrance) {
+		t.Error(err)
+	}
+}
+
 func TestADeviceIsRemovedAtTheNodes(t *testing.T) {
 	owner, since := uuid.New(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var calls []string
@@ -156,6 +190,16 @@ func TestADeviceIsRemovedAtTheNodes(t *testing.T) {
 	}
 }
 
+func TestTheEntriesOfTheNodes(t *testing.T) {
+	n := nodesAt(t, &memory{}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"devices":[{"name":"a","publicKey":"A","lastSeenAt":null},{"name":"b","publicKey":"B","lastSeenAt":"2026-12-02T00:00:00Z"}]}`)
+	})
+	got, err := n.Entries(t.Context(), uuid.New())
+	if want := []connect.Entry{{Name: "a", PublicKey: "A", NeverSeen: true}, {Name: "b", PublicKey: "B"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v %v", got, err)
+	}
+}
+
 // A platform without the nodes, or with older ones, has nothing to clean up there. Once they have answered, silence is a failure.
 func TestAMissingAnswerOfTheNodes(t *testing.T) {
 	owner := uuid.New()
@@ -199,14 +243,16 @@ func TestAMissingAnswerOfTheNodes(t *testing.T) {
 func TestBothNetworks(t *testing.T) {
 	old, nodes := &testkit.FakeNetwork{}, &testkit.FakeNetwork{}
 	d := connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"}
-	both := connect.Both(old, nodes)
-	if _, err := both.Connect(t.Context(), d); err != nil || len(old.Devices()) != 1 || len(nodes.Devices()) != 0 {
-		t.Errorf("a new device goes to the old network for now: %v %v", err, nodes.Devices())
+	both := connect.Both(old, nodes, quiet())
+	if to, err := both.Place(t.Context(), d); err != nil || to != connect.Network(nodes) {
+		t.Errorf("a new device goes to the nodes only: %v", err)
 	}
-	both.NewAtNodes = true
-	if _, err := both.Connect(t.Context(), d); err != nil || len(nodes.Devices()) != 1 {
-		t.Errorf("a new device goes to the nodes: %v", err)
+	both.NewAtNodes = false
+	if to, err := both.Place(t.Context(), d); err != nil || to != connect.Network(old) {
+		t.Errorf("the switch leads back: %v", err)
 	}
+	old.Has(d, time.Now())
+	nodes.Has(d, time.Now())
 	// A removal asks both, also when one fails, and is done only when both did it.
 	for _, failing := range []*testkit.FakeNetwork{old, nodes} {
 		failing.Fail(func(connect.Device) error { return errors.New("away") })
@@ -217,6 +263,27 @@ func TestBothNetworks(t *testing.T) {
 	}
 	if !old.Devices()[0].Gone || !nodes.Devices()[0].Gone {
 		t.Error("the device is still there")
+	}
+}
+
+// qits-bootstrap installs no nodes. The first person of such a platform gets in by the old network, and nobody of another one.
+func TestAPlatformWithoutNodesConnectsItsFirstDevice(t *testing.T) {
+	d := connect.Device{Owner: uuid.New(), Name: "a", PublicKey: "K"}
+	for what, h := range map[string]http.HandlerFunc{
+		"no such path": http.NotFound,
+		"a proxy":      func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+		"nobody":       func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+	} {
+		for _, c := range []struct {
+			memory memory
+			old    bool
+		}{{memory{}, true}, {memory{have: true}, false}, {memory{err: errors.New("no database")}, false}} {
+			old := &testkit.FakeNetwork{}
+			to, err := connect.Both(old, nodesAt(t, &c.memory, h), quiet()).Place(t.Context(), d)
+			if (to == connect.Network(old)) != c.old || (err == nil) != c.old || errors.Is(err, connect.ErrNoEntrance) {
+				t.Errorf("%s, memory %+v: %v, to the old network: want %v", what, c.memory, err, c.old)
+			}
+		}
 	}
 }
 

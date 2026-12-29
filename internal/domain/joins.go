@@ -154,6 +154,10 @@ type Binding struct {
 	ID      uuid.UUID
 	User    uuid.UUID // the reserved one, for an INVITATION
 	Purpose apigen.RegisterTokenPurpose
+	// Asked and Joined are of CheckDevice: the device asked with the token before, and got its connection.
+	Asked, Joined bool
+	// Refusals is of CheckDevice too: how often CountRefusal counted.
+	Refusals int
 }
 
 var (
@@ -163,6 +167,16 @@ var (
 	ErrAnotherDevice = errors.New("another device used the token")
 )
 
+// CheckDevice is BindDevice without the binding: its answer to this device now, which BindDevice alone makes certain.
+func (r *RegisterTokens) CheckDevice(ctx context.Context, token, publicKey string) (Binding, error) {
+	q, hash := store.New(r.pool), idpcrypto.HashSecret(token)
+	row, err := q.CheckDevice(ctx, store.CheckDeviceParams{TokenHash: hash, DeviceKey: publicKey})
+	if err != nil {
+		return Binding{}, whyNotBound(ctx, q, hash, publicKey, err)
+	}
+	return Binding{ID: fromPGUUID(row.ID), User: fromPGUUID(row.UserID), Purpose: purposeOf(row.Purpose), Asked: row.Asked, Joined: row.Joined, Refusals: int(row.Refusals)}, nil
+}
+
 // BindDevice makes the token the property of the device with publicKey, the first that asks. The same
 // device may ask again until the token ends.
 func (r *RegisterTokens) BindDevice(ctx context.Context, token, publicKey, name string) (Binding, error) {
@@ -171,17 +185,28 @@ func (r *RegisterTokens) BindDevice(ctx context.Context, token, publicKey, name 
 	if err == nil {
 		return Binding{ID: fromPGUUID(row.ID), User: fromPGUUID(row.UserID), Purpose: purposeOf(row.Purpose)}, nil
 	}
+	return Binding{}, whyNotBound(ctx, q, hash, publicKey, err)
+}
+
+// CountRefusal counts that a right token was refused for a name or a closed entrance, and answers how often it was.
+func (r *RegisterTokens) CountRefusal(ctx context.Context, id uuid.UUID) (int, error) {
+	n, err := store.New(r.pool).CountRefusal(ctx, toPGUUID(id))
+	return int(n), err
+}
+
+// whyNotBound is the refusal of a token that err says is not there for the device.
+func whyNotBound(ctx context.Context, q *store.Queries, hash, publicKey string, err error) error {
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return Binding{}, err
+		return err
 	}
 	another, err := q.BoundToAnother(ctx, store.BoundToAnotherParams{TokenHash: hash, DeviceKey: publicKey})
 	switch {
 	case err != nil:
-		return Binding{}, err
+		return err
 	case another:
-		return Binding{}, ErrAnotherDevice
+		return ErrAnotherDevice
 	}
-	return Binding{}, ErrTokenRefused
+	return ErrTokenRefused
 }
 
 // MarkJoined records that the device is connected. ErrTokenRefused when the token ended meanwhile: the

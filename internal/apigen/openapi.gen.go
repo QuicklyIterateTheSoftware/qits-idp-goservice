@@ -274,8 +274,8 @@ type JoinAnswer struct {
 
 // Connection: A WireGuard tunnel.
 type Connection struct {
-	// Which network keeps the device. A client that does not know the value stores nothing and
-	// says that it needs an update.
+	// Which network keeps the device: nodes, or qits-private on a platform without nodes. A
+	// client that does not know the value stores nothing and says that it needs an update.
 	Network string `json:"network"`
 	// The device in that network. qits-app sends it as peer_id when it signs in.
 	ID           string `json:"id"`
@@ -346,7 +346,7 @@ type NextStep struct {
 // JoinRefusal is the document's schema.
 type JoinRefusal struct {
 	// bad-request, token-refused, used-by-another-device, name-taken, revoked, too-many-devices,
-	// too-large or try-again
+	// name-unused, no-entrance, too-large or try-again
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }

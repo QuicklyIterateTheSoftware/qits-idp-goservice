@@ -219,7 +219,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 
 	// Connecting devices (qits-5479). Nothing waits for it, and no fault of it stops the sign-in. The
 	// door and the sweeper start once the listeners are there.
-	network := connect.Both(networkAccess, nodes)
+	network := connect.Both(networkAccess, nodes, log)
 	public, private := connect.Sites(registerTokens, network, cfg.CanonicalOrigin(), cfg.PublicOrigin, log)
 	door := &connect.Door{
 		Tokens:       registerTokens,

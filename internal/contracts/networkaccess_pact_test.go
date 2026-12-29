@@ -77,6 +77,21 @@ func networkAccessPact(t *testing.T) contracts.ConsumerPact {
 		refused("a device to enroll for qits-idp whose name its owner has already", connect.ErrNameTaken),
 		refused("a revoked device qits-idp enrolled behind an announced private edge", connect.ErrRevoked),
 		contracts.GoldenRow{
+			Trigger: redeem, State: enrolled, OperationID: "getPeers", Client: networkAccessClient,
+			Consumes: []string{"[].name", "[].publicKey"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				owner, err := uuid.Parse(op.Params["ownerUserId"])
+				if err != nil {
+					return err
+				}
+				entries, err := client(base).Entries(ctx, owner)
+				if err == nil && (len(entries) != 1 || entries[0].Name == "" || entries[0].PublicKey != op.Params["publicKey"]) {
+					err = fmt.Errorf("the entries read %+v", entries)
+				}
+				return err
+			},
+		},
+		contracts.GoldenRow{
 			Trigger: sweep, State: enrolled, OperationID: "getPeers", Client: networkAccessClient,
 			Consumes: []string{"[].id", "[].publicKey", "[].createdAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {

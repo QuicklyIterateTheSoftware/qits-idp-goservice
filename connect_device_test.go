@@ -41,6 +41,10 @@ func newLostEverything(t *testing.T) *lostEverything {
 	bootEnv(t)
 	l := &lostEverything{t: t}
 	network := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/network-access/api/peers" { // whether it has the name already
+			_, _ = io.WriteString(w, "[]")
+			return
+		}
 		if r.URL.Path != "/network-access/api/enrollments" {
 			t.Errorf("network-access is asked %s %s", r.Method, r.URL)
 		}

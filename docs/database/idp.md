@@ -89,6 +89,7 @@ erDiagram
     varchar minted_by "not null, length 128"
     uuid minted_for
     varchar purpose "not null, length 16"
+    integer refusals "not null"
     timestamptz revoked_at
     varchar revoked_by "length 128"
     timestamptz sweep_at

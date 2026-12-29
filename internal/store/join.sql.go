@@ -74,6 +74,49 @@ func (q *Queries) BoundToAnother(ctx context.Context, arg BoundToAnotherParams) 
 	return exists, err
 }
 
+const checkDevice = `-- name: CheckDevice :one
+SELECT t.id, t.user_id, t.purpose, (t.device_key IS NOT NULL)::boolean AS asked, (t.joined_at IS NOT NULL)::boolean AS joined, t.refusals
+FROM idp_register_token t
+WHERE t.token_hash = $1 AND t.key_id IS NOT NULL
+  AND LEAST(t.expires_at, t.revoked_at, t.consumed_at) > clock_timestamp()
+  AND (t.device_key IS NULL OR t.device_key = $2::varchar)
+  AND (t.minted_by NOT LIKE 'user:%'
+       OR (t.purpose = 'DEVICE' AND t.minted_by = 'user:' || t.user_id::text)
+       OR EXISTS (SELECT 1 FROM idp_user_role r WHERE t.minted_by = 'user:' || r.user_id::text AND r.role = 'qits:admin'))
+  AND (t.minted_for IS NULL OR EXISTS (SELECT 1 FROM idp_user_role r WHERE r.user_id = t.minted_for AND r.role = 'qits:admin'))
+  AND (t.purpose = 'INVITATION' OR EXISTS (SELECT 1 FROM idp_user u WHERE u.id = t.user_id))
+`
+
+type CheckDeviceParams struct {
+	TokenHash string
+	DeviceKey string
+}
+
+type CheckDeviceRow struct {
+	ID       pgtype.UUID
+	UserID   pgtype.UUID
+	Purpose  string
+	Asked    bool
+	Joined   bool
+	Refusals int32
+}
+
+// CheckDevice finds what BindDevice would bind, with the same conditions, and
+// writes nothing.
+func (q *Queries) CheckDevice(ctx context.Context, arg CheckDeviceParams) (CheckDeviceRow, error) {
+	row := q.db.QueryRow(ctx, checkDevice, arg.TokenHash, arg.DeviceKey)
+	var i CheckDeviceRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Purpose,
+		&i.Asked,
+		&i.Joined,
+		&i.Refusals,
+	)
+	return i, err
+}
+
 const claimDevicesToDisconnect = `-- name: ClaimDevicesToDisconnect :many
 UPDATE idp_register_token c
 SET sweep_at = clock_timestamp() + interval '2 minutes'
@@ -131,6 +174,18 @@ func (q *Queries) ClaimDevicesToDisconnect(ctx context.Context) ([]ClaimDevicesT
 		return nil, err
 	}
 	return items, nil
+}
+
+const countRefusal = `-- name: CountRefusal :one
+UPDATE idp_register_token SET refusals = refusals + 1 WHERE id = $1 RETURNING refusals
+`
+
+// CountRefusal counts one more refusal of a right token and answers how many.
+func (q *Queries) CountRefusal(ctx context.Context, id pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countRefusal, id)
+	var refusals int32
+	err := row.Scan(&refusals)
+	return refusals, err
 }
 
 const doorOpen = `-- name: DoorOpen :one

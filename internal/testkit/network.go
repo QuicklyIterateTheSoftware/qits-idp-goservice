@@ -55,6 +55,28 @@ func (n *FakeNetwork) Calls() []string {
 	return append([]string(nil), n.calls...)
 }
 
+// Place takes every device itself.
+func (n *FakeNetwork) Place(context.Context, connect.Device) (connect.Network, error) { return n, nil }
+
+// Open is nil.
+func (n *FakeNetwork) Open(context.Context) error { return nil }
+
+// Entries are the devices of owner. That they never connected is not known.
+func (n *FakeNetwork) Entries(_ context.Context, owner uuid.UUID) ([]connect.Entry, error) {
+	if err := n.refusal("list", connect.Device{Owner: owner}); err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []connect.Entry
+	for _, d := range n.devices {
+		if d.Owner == owner && !d.Gone {
+			out = append(out, connect.Entry{Name: d.Name, PublicKey: d.PublicKey})
+		}
+	}
+	return out, nil
+}
+
 func (n *FakeNetwork) refusal(call string, d connect.Device) error {
 	n.mu.Lock()
 	n.calls = append(n.calls, call+" "+d.PublicKey)

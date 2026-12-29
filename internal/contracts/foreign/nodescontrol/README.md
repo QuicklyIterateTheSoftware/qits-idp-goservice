@@ -1,6 +1,6 @@
 # Golden masters of nodes-control-goservice
 
-A copy of the two states of `golden-masters/` that the idp's pact is made from (`connect.Nodes` and the listener of `DeviceRemoved`).
+A copy of the three states of `golden-masters/` that the idp's pact is made from (`connect.Nodes` and the listener of `DeviceRemoved`).
 It is from the release **2026.1228.93200** of nodes-control-goservice (module version `v0.20261228.93200`).
 
 It is a copy because that service belongs to the project `nodes`. A repository of the project `qits` names no module of another project in

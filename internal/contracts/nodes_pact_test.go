@@ -37,6 +37,7 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 	client := func(base string, op contracts.Operation) *connect.Nodes {
 		return connect.NewNodes(base+"/nodes", pactBearer(strings.TrimPrefix(op.Params["authorization"], "Bearer ")), seenNodes{}, nil, slog.New(slog.DiscardHandler))
 	}
+	const entrance = "an entrance for devices, asked by the person"
 	const registered, open = "a device of a person, asked by a service", "an entrance for devices, asked by a service"
 	sweep := contracts.OnSchedule("the clean-up of devices whose register token ended, every 30 s")
 	followed := contracts.OnSchedule("following devices that ended in qits-network-access to the nodes, every 30 s and at each end")
@@ -54,6 +55,22 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 		t.Fatal(err)
 	}
 	return nodesGoldenMasters(t).Pact(t, "qits-idp-goservice", nil,
+		contracts.GoldenRow{
+			Trigger: redeem, State: entrance, OperationID: "getDeviceEntrance", Client: nodesClient, RequestHeaders: as, Consumes: []string{"node.id"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				return client(base, op).Open(ctx)
+			},
+		},
+		contracts.GoldenRow{
+			Trigger: redeem, State: registered, OperationID: "listDevices", Client: nodesClient, RequestHeaders: as, Consumes: []string{"devices[].name", "devices[].publicKey", "devices[].lastSeenAt"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				entries, err := client(base, op).Entries(ctx, uuid.MustParse(op.Params["owner"]))
+				if err == nil && (len(entries) != 1 || entries[0].Name == "" || entries[0].PublicKey == "" || !entries[0].NeverSeen) {
+					err = fmt.Errorf("the entries read %+v", entries)
+				}
+				return err
+			},
+		},
 		contracts.GoldenRow{
 			Trigger: redeem, State: open, OperationID: "createDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id"}, Body: body, BodyType: "application/json", Call: add,
 		},

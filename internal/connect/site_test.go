@@ -199,7 +199,11 @@ func (h hangingTokens) BindDevice(_ context.Context, token, _, _ string) (domain
 	}
 	return domain.Binding{}, domain.ErrTokenRefused
 }
-func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error { return nil }
+func (h hangingTokens) CheckDevice(ctx context.Context, token, key string) (domain.Binding, error) {
+	return h.BindDevice(ctx, token, key, "")
+}
+func (hangingTokens) CountRefusal(context.Context, uuid.UUID) (int, error) { return 0, nil }
+func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error  { return nil }
 
 // The internet cannot use up the private side's turns at the database.
 func TestThePrivateSideHasTurnsOfItsOwn(t *testing.T) {
@@ -338,6 +342,14 @@ func TestThePageKeepsItsKeyPair(t *testing.T) {
 	}
 }
 
+// The page refuses the config of a network that it does not know, so it has to know each that a join answers.
+func TestThePageKnowsEveryNetwork(t *testing.T) {
+	_, script := page(t, "")
+	if want := `["` + strings.Join(connect.NetworkNames, `", "`) + `"].indexOf(answer.connection.network) < 0) {`; !strings.Contains(script, want) {
+		t.Errorf("the script lacks %s", want)
+	}
+}
+
 func TestThePageTakesTheTokenOutOfTheAddress(t *testing.T) {
 	_, script := page(t, "")
 	if !strings.Contains(script, `history.replaceState(null, "", location.pathname);`) {
@@ -365,6 +377,22 @@ func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
 	}
 	if !regexp.MustCompile(`res\.status === 401\) \{[^\n]*\n\s*refused\(`).MatchString(script) {
 		t.Error("the ingress's refusal is not final")
+	}
+}
+
+// After no-entrance the link is as good elsewhere, so the page must not say that it needs a new one: unless an earlier
+// request may have bound the link to it, by an answer that got lost or a try-again.
+func TestAClosedEntranceLeavesTheLinkFree(t *testing.T) {
+	_, script := page(t, "")
+	for _, want := range []string{
+		`if (answer && ["no-entrance", "name-unused"].indexOf(answer.code) >= 0) { $("stay").hidden = !pair.bound; }
+            else { pair.bound = true; }`,
+		`pair.bound = true;
+        fail("The platform could not be reached.`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s", want)
+		}
 	}
 }
 
