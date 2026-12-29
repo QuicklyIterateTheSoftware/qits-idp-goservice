@@ -19,3 +19,7 @@ update_order: start-first
 memory: 256m
 
 resources: postgresql:db, postgresql:eventstream:qits_idp_goservice_eventstream, idp:client
+
+# To lower below 2026.1228.124203, run "qits devices entrance off" first and confirm every phone returned to the old VPN and no moved phone remains in "qits devices list".
+rollback_floor: 2026.1228.124203
+rollback_floor_reason: required for phones moved to the nodes network (qits-5348); also never below qits-5391 (2026.1226.135335)
