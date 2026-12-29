@@ -34,7 +34,7 @@ Every public client uses PKCE S256 and no secret. Refresh tokens rotate; a reuse
 - **The old entry ends by itself** (`connect.Mover`, every 2 minutes in each task). It ends as `MOVED`, never by a revoke, when all of this holds:
   - somebody is signed in on the phone with the qits app. So the entry of a computer never ends this way;
   - the nodes have an active device with the same id, key and owner, for 24 hours at least, and nobody else is signed in on the phone;
-  - the phone was seen there within the last 5 minutes, and at least 3 times, 10 minutes or more apart, without a pause of 23 hours. No service is told when a phone goes back to the old network. But the app that went back tries the nodes only once a day, so these times show that it stayed. They are kept in memory: after a restart of the idp they count from anew, and the end comes later;
+  - the phone was seen there within the last 5 minutes, and at least 3 times, 10 minutes or more apart, without a pause of 23 hours. **This does not prove that it never went back:** no service is told of that, and a phone that comes back to the nodes after days needs only 20 minutes there. That is accepted, as no phone gets an old entry any more and on 2026-12-29 one phone had one left. A phone that lost it too early stays signed in and reaches the platform through the nodes only. The times are kept in memory: after a restart of the idp they count from anew, and the end comes later;
   - the entrance for devices is on and its node is fit.
 
   While a service is silent or refuses, the entry stays, with one warning in the log until it works again.

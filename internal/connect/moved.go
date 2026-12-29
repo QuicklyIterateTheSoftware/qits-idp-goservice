@@ -43,6 +43,7 @@ const (
 	// inUse is how long ago its last handshake is at most. WireGuard makes one every 2 minutes, and the entrance reports late.
 	inUse = 5 * time.Minute
 	// wentBack is a pause in which it may have used the old network: the app that went back tries the nodes after 24 hours.
+	// It is no proof: the app also tries the nodes sooner when the old network is silent for 3 minutes.
 	wentBack = 23 * time.Hour
 	// apart is how far apart two uses are. The app goes back after 3 minutes without an answer.
 	apart = 10 * time.Minute
