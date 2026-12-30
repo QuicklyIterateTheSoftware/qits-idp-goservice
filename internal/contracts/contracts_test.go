@@ -25,6 +25,7 @@ import (
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
+	"qits.wohlben.eu/qits-integrations-golib/trust"
 )
 
 func TestMain(m *testing.M) {
@@ -98,7 +99,8 @@ func TestConsumerPacts(t *testing.T) {
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	return contracts.Merge(t,
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{
-			Fetch: tlscert.PactFetch,
+			Fetch:         tlscert.PactFetch,
+			IssueWorkload: trust.PactIssueWorkload,
 		}),
 		contracts.EventsPact(t, eventsgoldenmasters.FS, contracts.EventsCalls{
 			Publish:  eventstream.PactPublish,
