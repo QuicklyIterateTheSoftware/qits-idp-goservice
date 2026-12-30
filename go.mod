@@ -14,10 +14,11 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.46.0
 	golang.org/x/crypto v0.57.0
 	gopkg.in/yaml.v3 v3.0.1
+	qits.wohlben.eu/qits-artifacts-goservice-golden-masters v0.20261230.141740
 	qits.wohlben.eu/qits-certificates-golden-masters v0.20261225.61051
 	qits.wohlben.eu/qits-events-golden-masters v0.20261228.192007
 	qits.wohlben.eu/qits-eventstream-golib v0.20261229.91918
-	qits.wohlben.eu/qits-integrations-golib v0.20261230.144611
+	qits.wohlben.eu/qits-integrations-golib v0.20261230.173111
 )
 
 require (
@@ -60,5 +61,4 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260819154853-08b0e4226688 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-	qits.wohlben.eu/qits-artifacts-goservice-golden-masters v0.20261230.141740 // indirect
 )
