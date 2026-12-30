@@ -13,12 +13,3 @@ rules:
     aggregation: max
     window: 10m
     crit: 0
-
-  # A device that was removed or that moved, whose rest is not done at the nodes after an hour (qits-5348,
-  # internal/connect/follow.go): they do not answer, or refuse the idp. The log names each device.
-  - id: ended-device-unsettled
-    description: "A device that ended in qits-network-access is not settled at the nodes for an hour. A removed one may still be connected there: remove it at the nodes"
-    metric: qits.idp.nodes.unsettled.overdue
-    aggregation: max
-    window: 10m
-    crit: 0

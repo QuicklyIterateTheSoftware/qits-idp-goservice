@@ -417,7 +417,7 @@ func TestTheDownloadsAreOnThePublicHost(t *testing.T) {
 	if !strings.Contains(html, `<script id="cfg" type="application/json">{"downloads":"https://p.example.test:8443"}</script>`) {
 		t.Error("the page does not name the public host")
 	}
-	for _, want := range []string{`withKey(cfg.downloads + "/artifacts/public/cli/qits/latest", key)`, `withKey(cfg.downloads + "/artifacts/public/companion/latest", key)`,
+	for _, want := range []string{`withKey(cfg.downloads + "/artifacts/public/cli/qits/latest", key)`,
 		`if (!cfg.downloads) { return; }`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %s", want)

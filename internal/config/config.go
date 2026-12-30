@@ -120,9 +120,6 @@ type Config struct {
 	// what the deployer hands a service with an endpoints.yml
 	// (QITS_PUBLIC_ENDPOINT_HOST and _PORT); "" without one (qits-5479).
 	PublicOrigin string
-	// NetworkAccessURL is qits-network-access with its path (QITS_NETWORK_ACCESS_URL),
-	// which connects the devices; "" without a domain.
-	NetworkAccessURL string
 	// NodesURL is the service of the nodes with its path (QITS_NODES_URL), https://nodes.<domain>/nodes by default.
 	NodesURL string
 
@@ -239,11 +236,6 @@ func Load() (Config, error) {
 		eventsURL = "https://events.qits." + domain
 	}
 
-	networkAccessURL := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_NETWORK_ACCESS_URL")), "/")
-	if networkAccessURL == "" && rawDomain != "" {
-		networkAccessURL = "https://network-access.qits." + domain + "/network-access"
-	}
-
 	nodesURL := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_NODES_URL")), "/")
 	if nodesURL == "" && rawDomain != "" {
 		nodesURL = "https://nodes." + domain + "/nodes"
@@ -323,7 +315,6 @@ func Load() (Config, error) {
 		ShutdownDelay:            5 * time.Second,
 		DBRetryDeadline:          15 * time.Second,
 		PublicOrigin:             publicOrigin(os.Getenv("QITS_PUBLIC_ENDPOINT_HOST"), os.Getenv("QITS_PUBLIC_ENDPOINT_PORT")),
-		NetworkAccessURL:         networkAccessURL,
 		NodesURL:                 nodesURL,
 		EventstreamEnabled:       eventstreamEnabled,
 		EventsURL:                eventsURL,

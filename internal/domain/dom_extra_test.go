@@ -40,12 +40,12 @@ func TestAnAccountWithoutRolesHasAnEmptyList(t *testing.T) {
 	}
 }
 
-func TestPeerRevokedListenerSurfacesAFailedRevocation(t *testing.T) {
-	failing := func(context.Context, domain.EndedPeer) ([]domain.RevokedFamily, error) {
+func TestDeviceRemovedListenerSurfacesAFailedRevocation(t *testing.T) {
+	failing := func(context.Context, uuid.UUID, string) ([]domain.RevokedFamily, error) {
 		return nil, errors.New("store down")
 	}
-	l := domain.PeerRevokedListener(failing, domLog())
-	if err := l.Handle(context.Background(), nil, peerRevoked(uuid.NewString(), "REVOKED")); err == nil {
+	l := domain.DeviceRemovedListener(failing, domLog())
+	if err := l.Handle(context.Background(), nil, deviceRemoved(uuid.NewString(), uuid.NewString(), "REVOKED")); err == nil {
 		t.Fatal("a failed revocation was swallowed; the event would be lost")
 	}
 }

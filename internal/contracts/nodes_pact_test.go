@@ -18,11 +18,9 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 )
 
-// seenNodes is a memory in which the nodes have answered for devices.
-type seenNodes struct{}
+type pactBearer string
 
-func (seenNodes) HaveDevices(context.Context) (bool, error) { return true, nil }
-func (seenNodes) SetHaveDevices(context.Context) error      { return nil }
+func (b pactBearer) Token(context.Context) (string, error) { return string(b), nil }
 
 const nodesClient = "internal/connect.Nodes.send"
 
@@ -35,13 +33,11 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 	// The bearer is that of the state: the nodes' recordings turn it into a service's token.
 	as := map[string]string{"Authorization": "{authorization}"}
 	client := func(base string, op contracts.Operation) *connect.Nodes {
-		return connect.NewNodes(base+"/nodes", pactBearer(strings.TrimPrefix(op.Params["authorization"], "Bearer ")), seenNodes{}, nil, slog.New(slog.DiscardHandler))
+		return connect.NewNodes(base+"/nodes", pactBearer(strings.TrimPrefix(op.Params["authorization"], "Bearer ")), slog.New(slog.DiscardHandler))
 	}
 	const entrance = "an entrance for devices, asked by the person"
 	const registered, open = "a device of a person, asked by a service", "an entrance for devices, asked by a service"
 	sweep := contracts.OnSchedule("the clean-up of devices whose register token ended, every 30 s")
-	followed := contracts.OnSchedule("following devices that ended in qits-network-access to the nodes, every 30 s and at each end")
-	moved := contracts.OnSchedule("ending the old entries of phones that moved to the nodes, every 2 minutes")
 	redeem := contracts.OnOperation("connectDevice")
 	add := func(ctx context.Context, base string, op contracts.Operation) error {
 		// The connection is a call of its own, which has a row of its own: here it is not answered.
@@ -84,32 +80,6 @@ func nodesPact(t *testing.T) contracts.ConsumerPact {
 					err = fmt.Errorf("no connection read: %+v", c)
 				}
 				return err
-			},
-		},
-		contracts.GoldenRow{
-			Trigger: followed, State: registered, OperationID: "getDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id", "owner", "publicKey", "removedAt"},
-			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				d, err := client(base, op).Active(ctx, uuid.MustParse(op.Params["device"]))
-				if err == nil && (d == nil || d.Owner != op.Params["owner"] || d.PublicKey == "") {
-					err = fmt.Errorf("the active device is %+v", d)
-				}
-				return err
-			},
-		},
-		contracts.GoldenRow{
-			Trigger: moved, State: registered, OperationID: "getDevice", Client: nodesClient, RequestHeaders: as, Consumes: []string{"id", "owner", "publicKey", "createdAt", "lastSeenAt", "removedAt"},
-			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				d, err := client(base, op).Active(ctx, uuid.MustParse(op.Params["device"]))
-				if err == nil && (d == nil || d.Owner != op.Params["owner"] || d.PublicKey == "" || d.CreatedAt.IsZero()) {
-					err = fmt.Errorf("the active device is %+v", d)
-				}
-				return err
-			},
-		},
-		contracts.GoldenRow{
-			Trigger: moved, State: entrance, OperationID: "getDeviceEntrance", Client: nodesClient, RequestHeaders: as, Consumes: []string{"node.id", "problem"},
-			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				return client(base, op).Open(ctx)
 			},
 		},
 		contracts.GoldenRow{

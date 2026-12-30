@@ -41,23 +41,28 @@ func newLostEverything(t *testing.T) *lostEverything {
 	bootEnv(t)
 	l := &lostEverything{t: t}
 	network := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/network-access/api/peers" { // whether it has the name already
-			_, _ = io.WriteString(w, "[]")
-			return
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/nodes/api/device-entrance":
+			_, _ = io.WriteString(w, `{"node":{"id":"n1"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/nodes/api/devices":
+			_, _ = io.WriteString(w, `{"devices":[]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/nodes/api/devices":
+			l.enrolled.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"d1"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/nodes/api/devices/d1/connection":
+			_, _ = io.WriteString(w, `{"device":"d1","address":"100.99.0.1","addressRange":"100.99.0.0/24","dns":"10.231.0.1","domain":"example.test","mtu":1280,
+				"publicKey":"E","endpoint":"public.box.nodes.example.test:27812","allowedIps":["10.231.0.0/16"]}`)
+		default:
+			t.Errorf("nodes is asked %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
 		}
-		if r.URL.Path != "/network-access/api/enrollments" {
-			t.Errorf("network-access is asked %s %s", r.Method, r.URL)
-		}
-		l.enrolled.Add(1)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"peerId":"p1","tunnelIp":"10.9.0.7","edge":{"publicKey":"E","publicAddress":"192.0.2.1","listenPort":51820,
-			"dnsAddress":"10.9.0.1","tunnelCidr":"10.9.0.0/24","mtu":1420,"domain":"example.test","routedCidrs":["10.10.0.0/16"]}}`)
 	}))
 	t.Cleanup(network.Close)
 	t.Setenv("QITS_DOMAIN", bootDomain)
-	t.Setenv("QITS_NETWORK_ACCESS_URL", network.URL+"/network-access")
+	t.Setenv("QITS_NODES_URL", network.URL+"/nodes")
 	t.Setenv("QITS_EVENTSTREAM_ENABLED", "false")
-	// The service mints its own bearer for network-access as this client.
+	// The service mints its own bearer for nodes-control as this client.
 	t.Setenv("QITS_IDP_SEED_CLIENT_ID", "dev-qits-idp-goservice")
 	t.Setenv("QITS_IDP_SEED_CLIENT_SECRET", "s")
 	l.bootServer = bootStart(t, bootLoadConfig(t))

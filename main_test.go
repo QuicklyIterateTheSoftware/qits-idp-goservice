@@ -401,35 +401,35 @@ func TestBootRefusesToStart(t *testing.T) {
 // the outbound bearer is minted in process (no loopback self-call) as the
 // <environment>-qits-idp-goservice service client, and verifies against the
 // process's own published key set. Here the caller is the eventstream bus
-// (the optional branch): its durable PeerRevoked listener starts at the head
-// of an empty log, reads one PeerRevoked from qits-events and claims it.
+// (the optional branch): its durable DeviceRemoved listener starts at the head
+// of an empty log, reads one DeviceRemoved from qits-events and claims it.
 func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 	bootEnv(t)
 	var (
 		mu      sync.Mutex
 		bearers []string
 	)
-	revoked := `{"id":"00000000-0000-4000-8000-0000000000aa","name":"PeerRevoked",` +
-		`"occurredAt":"2026-12-18T00:00:00Z","publisher":"qits-network-access-goservice",` +
-		`"payload":"{\"peerId\":\"00000000-0000-4000-8000-0000000000bb\",\"kind\":\"DEVICE\",\"reason\":\"MOVED\"}"}`
+	removed := `{"id":"00000000-0000-4000-8000-0000000000aa","name":"DeviceRemoved",` +
+		`"occurredAt":"2026-12-18T00:00:00Z","publisher":"nodes-control-goservice",` +
+		`"payload":"{\"deviceId\":\"00000000-0000-4000-8000-0000000000bb\",\"owner\":\"00000000-0000-4000-8000-0000000000cc\",\"name\":\"pixel\",\"reason\":\"REVOKED\"}"}`
 	events := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		bearers = append(bearers, r.Header.Get("Authorization"))
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.URL.Path != "/events/api/events" || r.URL.Query().Get("name") != "PeerRevoked":
+		case r.URL.Path != "/events/api/events" || r.URL.Query().Get("name") != "DeviceRemoved":
 			http.NotFound(w, r)
 		case r.URL.Query().Get("limit") == "1": // the head of the log: empty
 			_, _ = io.WriteString(w, `{"events":[],"nextCursor":null}`)
 		case r.URL.Query().Get("cursor") == "": // the catch-up from the start
-			_, _ = io.WriteString(w, `{"events":[`+revoked+`],"nextCursor":null}`)
+			_, _ = io.WriteString(w, `{"events":[`+removed+`],"nextCursor":null}`)
 		default:
 			_, _ = io.WriteString(w, `{"events":[],"nextCursor":null}`)
 		}
 	}))
 	t.Cleanup(events.Close)
-	idpURL, idpSchema := bootSchemaNamed(t)
+	idpURL, _ := bootSchemaNamed(t)
 	t.Setenv("QITS_RESOURCE_DB_URL", idpURL)
 	esURL, esSchema := bootSchemaNamed(t)
 	t.Setenv("QITS_RESOURCE_EVENTSTREAM_URL", esURL)
@@ -462,21 +462,11 @@ func TestBootEventstreamCarriesTheSelfIssuedTokenAndListens(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(es.Close)
-	bootWaitFor(t, "the PeerRevoked claimed by the listener", func() bool {
+	bootWaitFor(t, "the DeviceRemoved claimed by the listener", func() bool {
 		var n int
 		err := es.QueryRow(context.Background(),
-			`select count(*) from consumed_event where listener_id = 'qits-idp-goservice.PeerRevoked' and event_id = '00000000-0000-4000-8000-0000000000aa'`).Scan(&n)
+			`select count(*) from consumed_event where listener_id = 'qits-idp-goservice.DeviceRemoved' and event_id = '00000000-0000-4000-8000-0000000000aa'`).Scan(&n)
 		return err == nil && n == 1
-	})
-	idp, err := pgxpool.New(context.Background(), pgtest.DSN(t)+"&search_path="+idpSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(idp.Close)
-	bootWaitFor(t, "the ended device followed to the nodes, which this platform does not have", func() bool {
-		var n int
-		err := idp.QueryRow(context.Background(), `select count(*) from idp_ended_peer`).Scan(&n)
-		return err == nil && n == 0
 	})
 	if status, _, body := bootGet(t, nil, s.url("/idp/q/health/ready"), nil); status != http.StatusOK {
 		t.Errorf("ready with the eventstream on = %d %s", status, body)
@@ -769,7 +759,7 @@ func TestBootCertificateEventFetchesTheNewCertificate(t *testing.T) {
 			_, _ = io.WriteString(w, `{"events":[],"nextCursor":null}`)
 		case strings.Contains(q.Get("name"), "CertificateIssued"):
 			_, _ = io.WriteString(w, `{"events":[`+issued+`],"nextCursor":null}`)
-		default: // PeerRevoked: nothing
+		default: // DeviceRemoved: nothing
 			_, _ = io.WriteString(w, `{"events":[],"nextCursor":null}`)
 		}
 	}))

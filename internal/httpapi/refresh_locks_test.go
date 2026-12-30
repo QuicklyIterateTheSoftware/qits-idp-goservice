@@ -12,7 +12,6 @@ import (
 
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
-	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
 )
 
 // A sign-in that is renewed or made while it is ended (qits-5348). Each test holds the open transaction of
@@ -73,10 +72,6 @@ func TestTheEndOfASignInBesideItsRefresh(t *testing.T) {
 		},
 		"the phone is removed at the nodes": func(r refreshing) error {
 			_, err := r.Workstations.RevokeByDevice(ctx, r.phone, r.alice.String())
-			return err
-		},
-		"the phone moved, but is not at the nodes": func(r refreshing) error {
-			_, err := r.Workstations.RevokeFamilies(ctx, []domain.RevokedFamily{{FamilyID: r.family, UserID: r.alice, Phone: r.phone}})
 			return err
 		},
 		"a sign-out": func(r refreshing) error {

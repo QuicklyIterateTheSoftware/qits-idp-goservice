@@ -120,9 +120,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	}()
 	serviceClients.LogAdminAgentsOfOthers(ctx, log)
 
-	networkAccess := connect.NewNetworkAccess(cfg.NetworkAccessURL, selfTokens)
-	nodes := connect.NewNodes(cfg.NodesURL, selfTokens, domain.NewNodesMemory(pool), networkAccess, log)
-	follower := connect.NewFollower(nodes, log) // of the listener of PeerRevoked; it gets its Sessions below
+	nodes := connect.NewNodes(cfg.NodesURL, selfTokens, log)
 
 	// The holder exists before the bus so its durable listener can be on it.
 	certificate, err := certificateFromEnv(cfg, selfTokens)
@@ -163,7 +161,6 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 			return fmt.Errorf("apply eventstream migrations: %w", err)
 		}
 		listeners := []eventstream.Listener{
-			domain.PeerRevokedListener(follower.PeerEnded, log),
 			domain.DeviceRemovedListener(func(ctx context.Context, id uuid.UUID, owner string) ([]domain.RevokedFamily, error) {
 				return workstations.RevokeByDevice(ctx, id, owner)
 			}, log),
@@ -202,7 +199,6 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	sessions := domain.NewSessions(pool, users, cfg.SessionTTL)
 	devices := domain.NewDevices(pool, users, cfg, log)
 	workstations = domain.NewWorkstationCredentials(pool, cfg, users, tokenSvc)
-	follower.Sessions = workstations
 
 	if bus != nil {
 		bgWG.Add(1)
@@ -219,8 +215,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 
 	// Connecting devices (qits-5479). Nothing waits for it, and no fault of it stops the sign-in. The
 	// door and the sweeper start once the listeners are there.
-	network := connect.Both(networkAccess, nodes, log)
-	public, private := connect.Sites(registerTokens, network, cfg.CanonicalOrigin(), cfg.PublicOrigin, log)
+	public, private := connect.Sites(registerTokens, nodes, cfg.CanonicalOrigin(), cfg.PublicOrigin, log)
 	door := &connect.Door{
 		Tokens:       registerTokens,
 		Handler:      public.Public(),
@@ -231,11 +226,7 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	if err := door.RegisterGauge(otel.Meter("qits-idp-goservice/connect")); err != nil {
 		log.Warn("no alarm for a public path that stays open: its gauge could not be registered", "error", err)
 	}
-	if err := follower.RegisterGauge(otel.Meter("qits-idp-goservice/connect")); err != nil {
-		log.Warn("no alarm for a removed device that stays at the nodes: its gauge could not be registered", "error", err)
-	}
-	sweeper := &connect.Sweeper{Tokens: registerTokens, Network: network, Log: log}
-	mover := &connect.Mover{Sessions: workstations, Old: networkAccess, Nodes: nodes, Log: log, Now: time.Now}
+	sweeper := &connect.Sweeper{Tokens: registerTokens, Network: nodes, Log: log}
 	serverWatch := &connect.ServerWatch{Tokens: registerTokens, Log: log}
 
 	var plainBase atomic.Value
@@ -314,9 +305,6 @@ func serve(ctx context.Context, cfg config.Config, stderr io.Writer, listening f
 	// They end with ctx, as the listeners do, so both drain at the same time.
 	bgWG.Go(func() { door.Run(bgCtx) })
 	bgWG.Go(func() { sweeper.Run(bgCtx) })
-	bgWG.Go(func() { nodes.Watch(bgCtx) })
-	bgWG.Go(func() { follower.Run(bgCtx) })
-	bgWG.Go(func() { mover.Run(bgCtx) })
 	bgWG.Go(func() { serverWatch.Run(bgCtx) })
 
 	log.Info("qits-idp-goservice listening",

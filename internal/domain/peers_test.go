@@ -46,16 +46,16 @@ func signIn(t *testing.T, env *testkit.Env, pc config.PublicClient, name, redire
 	return g.RefreshToken
 }
 
-func peerRevoked(peer, reason string) eventstream.Frame {
+func deviceRemoved(device, owner, reason string) eventstream.Frame {
 	return eventstream.Frame{
 		ID:   uuid.NewString(),
-		Name: domain.PeerRevokedName,
-		Payload: fmt.Sprintf(`{"eventId":%q,"peerId":%q,"kind":"DEVICE","peerName":"pixel","publicKey":"pk","tunnelIp":"100.64.0.9","reason":%q,"occurredAt":"2026-12-18T00:00:00Z"}`,
-			uuid.NewString(), peer, reason),
+		Name: domain.DeviceRemovedName,
+		Payload: fmt.Sprintf(`{"eventId":%q,"deviceId":%q,"owner":%q,"name":"pixel","reason":%q,"occurredAt":"2026-12-18T00:00:00Z"}`,
+			uuid.NewString(), device, owner, reason),
 	}
 }
 
-func TestPeerRevokedRevokesTheBoundFamilyOnly(t *testing.T) {
+func TestDeviceRemovedRevokesTheBoundFamilyOnly(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{})
 	ctx := context.Background()
 	android := env.Cfg.AndroidClient
@@ -64,33 +64,37 @@ func TestPeerRevokedRevokesTheBoundFamilyOnly(t *testing.T) {
 	bound := signIn(t, env, android, "phone-a", config.AndroidRedirectURI, &revokedPeer)
 	other := signIn(t, env, android, "phone-b", config.AndroidRedirectURI, &otherPeer)
 	cli := signIn(t, env, env.Cfg.CLIClient, "laptop", "http://127.0.0.1:9999/cb", nil)
+	phoneA, _, err := env.Users.ByUsername(ctx, "phone-a")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	listener := domain.PeerRevokedListener(env.Workstations.PeerEnded, nil)
-	if listener.ConsumerID != domain.PeerRevokedListenerID || len(listener.Names) != 1 || listener.Names[0] != "PeerRevoked" {
+	listener := domain.DeviceRemovedListener(env.Workstations.RevokeByDevice, nil)
+	if listener.ConsumerID != domain.DeviceRemovedListenerID || len(listener.Names) != 1 || listener.Names[0] != "DeviceRemoved" {
 		t.Fatalf("listener = %+v", listener)
 	}
-	if err := listener.Handle(ctx, nil, peerRevoked(revokedPeer.String(), "REVOKED")); err != nil {
-		t.Fatalf("handle PeerRevoked: %v", err)
+	if err := listener.Handle(ctx, nil, deviceRemoved(revokedPeer.String(), phoneA.UserID.String(), "REVOKED")); err != nil {
+		t.Fatalf("handle DeviceRemoved: %v", err)
 	}
 
-	_, _, err := env.Workstations.Refresh(ctx, android, bound)
+	_, _, err = env.Workstations.Refresh(ctx, android, bound)
 	var oerr *idpcrypto.OAuthError
 	if !errors.As(err, &oerr) || oerr.Code != "invalid_grant" {
-		t.Fatalf("refresh of the revoked peer's family: %v, want invalid_grant", err)
+		t.Fatalf("refresh of the removed device's family: %v, want invalid_grant", err)
 	}
 	if _, _, err := env.Workstations.Refresh(ctx, android, other); err != nil {
-		t.Fatalf("another peer's family was touched: %v", err)
+		t.Fatalf("another device's family was touched: %v", err)
 	}
 	if _, _, err := env.Workstations.Refresh(ctx, env.Cfg.CLIClient, cli); err != nil {
 		t.Fatalf("the CLI family was touched: %v", err)
 	}
 
-	// A redelivery, an unknown peer and an unreadable payload are no failures.
+	// A redelivery, an unknown device and an unreadable payload are no failures.
 	for _, f := range []eventstream.Frame{
-		peerRevoked(revokedPeer.String(), "REVOKED"),
-		peerRevoked(uuid.NewString(), "USER_DELETED"),
-		peerRevoked("", "REVOKED"),
-		{ID: uuid.NewString(), Name: domain.PeerRevokedName, Payload: "not json"},
+		deviceRemoved(revokedPeer.String(), phoneA.UserID.String(), "REVOKED"),
+		deviceRemoved(uuid.NewString(), phoneA.UserID.String(), "USER_DELETED"),
+		deviceRemoved("", phoneA.UserID.String(), "REVOKED"),
+		{ID: uuid.NewString(), Name: domain.DeviceRemovedName, Payload: "not json"},
 	} {
 		if err := listener.Handle(ctx, nil, f); err != nil {
 			t.Fatalf("handle %s: %v", f.Payload, err)

@@ -8,9 +8,44 @@ import (
 
 	"github.com/google/uuid"
 
+	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-idp-goservice/internal/config"
 	"qits.wohlben.eu/qits-idp-goservice/internal/domain"
+	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
+
+type moving struct {
+	*testkit.Env
+	t       *testing.T
+	phone   uuid.UUID
+	person  string
+	removed eventstream.Listener
+}
+
+func newMoving(t *testing.T) *moving {
+	t.Helper()
+	env := testkit.Start(t, testkit.Options{})
+	phone := uuid.New()
+	signIn(t, env, env.Cfg.AndroidClient, "alice", config.AndroidRedirectURI, &phone)
+	alice, _, err := env.Users.ByUsername(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &moving{
+		Env:     env,
+		t:       t,
+		phone:   phone,
+		person:  alice.UserID.String(),
+		removed: domain.DeviceRemovedListener(env.Workstations.RevokeByDevice, domLog()),
+	}
+}
+
+func (m *moving) removedAtNodes(owner string) {
+	m.t.Helper()
+	if err := m.removed.Handle(m.t.Context(), nil, deviceRemoved(m.phone.String(), owner, "REVOKED")); err != nil {
+		m.t.Fatalf("handle DeviceRemoved: %v", err)
+	}
+}
 
 // link is a register token, by what the tests need of it.
 type link struct {
@@ -49,12 +84,7 @@ func (m *moving) onPhone() *domain.RegisterTokens {
 // Whoever has a lost phone can have made links on it, to let another device in.
 func TestTheLinksOfARemovedPhoneEndWithIt(t *testing.T) {
 	for how, remove := range map[string]func(m *moving){
-		"in the old network": func(m *moving) { m.oldEntryEnds("REVOKED") },
-		"at the nodes":       func(m *moving) { m.removedAtNodes(m.person) },
-		"moved, but is not at the nodes": func(m *moving) {
-			m.oldEntryEnds("MOVED")
-			m.follow()
-		},
+		"at the nodes": func(m *moving) { m.removedAtNodes(m.person) },
 	} {
 		t.Run(how, func(t *testing.T) {
 			m := newMoving(t)
@@ -107,8 +137,7 @@ func TestTheLinksOfARemovedPhoneEndWithIt(t *testing.T) {
 // Whoever signs a lost phone out first and then removes it is safe as well.
 func TestTheLinksOfASignedOutPhoneEndWithItsRemoval(t *testing.T) {
 	for how, remove := range map[string]func(m *moving){
-		"in the old network": func(m *moving) { m.oldEntryEnds("REVOKED") },
-		"at the nodes":       func(m *moving) { m.removedAtNodes(m.person) },
+		"at the nodes": func(m *moving) { m.removedAtNodes(m.person) },
 	} {
 		t.Run(how, func(t *testing.T) {
 			m := newMoving(t)
@@ -130,26 +159,6 @@ func TestTheLinksOfASignedOutPhoneEndWithItsRemoval(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The move is no removal.
-func TestAPhoneThatMovedKeepsItsLinks(t *testing.T) {
-	m := newMoving(t)
-	m.device = &atNodes{owner: m.person, key: "pk"}
-	made, err := m.mintAll(m.onPhone())
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.oldEntryEnds("MOVED")
-	m.follow()
-	for what, l := range made {
-		if by := m.revokedBy(l); by != "" {
-			t.Errorf("%s: revoked by %q", what, by)
-		}
-	}
-	if _, err := m.mintAll(m.onPhone()); err != nil {
-		t.Errorf("the phone makes no new links: %v", err)
 	}
 }
 

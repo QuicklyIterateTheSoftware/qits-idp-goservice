@@ -5,7 +5,7 @@
 //   - TestGoldenEvents: the events those requests publish, recorded beside the answers
 //   - TestConsumerPacts: every deployed consumer pact against qits-idp-service
 //   - TestOwnPacts: pacts/ for qits-certificates-service, qits-events-service and
-//     qits-network-access-service, the calls and the events the listeners read
+//     nodes-control-goservice, the calls and the events the listeners read
 //   - TestEveryCallHasAPact: call guard ensuring no unpacted outbound HTTP call
 //   - TestEntityDiagram & TestEntityExposure: docs/database/ and docs/entities.json
 package contracts_test
@@ -107,14 +107,11 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			After:    eventstream.PactAfter,
 			PageSize: eventstream.PactPageSize,
 			Listeners: []contracts.CatchUpListener{
-				{ConsumerID: domain.PeerRevokedListenerID, Names: []string{domain.PeerRevokedName}},
 				{ConsumerID: domain.DeviceRemovedListenerID, Names: []string{domain.DeviceRemovedName}},
 				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
 			},
 		}),
 		certificateEventsPact(t),
-		peerRevokedPact(t),
-		networkAccessPact(t),
 		nodesPact(t),
 		deviceRemovedPact(t),
 	)

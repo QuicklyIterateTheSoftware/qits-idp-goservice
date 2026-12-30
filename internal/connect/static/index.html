@@ -128,8 +128,7 @@ li { margin-bottom: 6px; }
     <h2>Apps and tools</h2>
     <p>The qits app for Android: <a id="apk-link" href="#" rel="noreferrer">download the APK</a></p>
     <p>The qits CLI for Linux: <a id="cli-link" href="#" rel="noreferrer">download qits</a></p>
-    <p>The network companion, a Docker image: <a id="companion-link" href="#" rel="noreferrer">download it</a></p>
-    <p class="hint">The CLI and the companion need the token of your link. If a download does not start from this
+    <p class="hint">The CLI needs the token of your link. If a download does not start from this
       page, open its link in a new tab.</p>
   </section>
 </main>
@@ -163,7 +162,6 @@ li { margin-bottom: 6px; }
     $("downloads").hidden = false;
     $("apk-link").href = cfg.downloads + "/artifacts/public/apk/qits-landing-kotlinapp/latest";
     $("cli-link").href = withKey(cfg.downloads + "/artifacts/public/cli/qits/latest", key);
-    $("companion-link").href = withKey(cfg.downloads + "/artifacts/public/companion/latest", key);
   }
 
   // ---- the token from the address: #t=<token>. It and the key come out of the address bar, so that
@@ -317,7 +315,7 @@ li { margin-bottom: 6px; }
         credentials: "omit", cache: "no-store"
       }).then(function (res) {
         return res.json().catch(function () { return null; }).then(function (answer) {
-          if (res.status === 201 && answer && answer.connection && ["qits-private", "nodes"].indexOf(answer.connection.network) < 0) {
+          if (res.status === 201 && answer && answer.connection && ["nodes"].indexOf(answer.connection.network) < 0) {
             fail("This page does not know the kind of network it got. Reload it and use a new link.");
           } else if (res.status === 201 && answer && answer.connection) {
             joined(answer, token, name, keys.privateKey);
