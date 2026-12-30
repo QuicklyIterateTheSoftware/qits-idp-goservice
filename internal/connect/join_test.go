@@ -290,7 +290,7 @@ func TestAClosedEntranceIsSaidInWords(t *testing.T) {
 	b := newBench(t)
 	b.Network.Fail(func(connect.Device) error { return fmt.Errorf("%w: box was removed", connect.ErrNoEntrance) })
 	raw, _ := json.Marshal(ask(b.invitation().Token, wgKey()))
-	w := request(connect.NewSite(b.join, "", quiet()).Public(), "POST", "/connect/redeem", string(raw))
+	w := request(connect.NewSite(b.join, nil, quiet()).Public(), "POST", "/connect/redeem", string(raw))
 	if w.Code != 400 || !strings.Contains(w.Body.String(), "entrance for devices is off or not ready. Ask an admin") || strings.Contains(w.Body.String(), "box") {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}

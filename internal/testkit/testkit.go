@@ -46,6 +46,8 @@ type Options struct {
 	ServiceClientCollectors []string
 	// PublicOrigin is the public host of the links; none by default. The door does not run.
 	PublicOrigin string
+	// Downloads is the optional onboarding file downloader (qits-artifacts client or fake).
+	Downloads connect.Downloader
 }
 
 func idSet(more []string, platform ...string) map[string]bool {
@@ -258,7 +260,7 @@ func Start(t testing.TB, opts Options) *Env {
 	}))
 
 	network := &FakeNetwork{}
-	_, private := connect.Sites(regTokens, network, cfg.CanonicalOrigin(), opts.PublicOrigin, log)
+	_, private := connect.Sites(regTokens, network, cfg.CanonicalOrigin(), opts.Downloads, log)
 
 	h := &httpapi.Handler{
 		Cfg:                cfg,
@@ -276,6 +278,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Workstations:       workstations,
 		WebAuthn:           wa,
 		Join:               private,
+		Artifacts:          opts.Downloads,
 		Door:               &connect.Door{Tokens: regTokens, PublicOrigin: opts.PublicOrigin, Log: log},
 		Probes:             &probes,
 		Log:                log,

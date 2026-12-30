@@ -108,7 +108,37 @@ func connectDevice(ctx context.Context, username string, stdout, stderr io.Write
   To connect a phone, scan the code on that page with its WireGuard app.
 
 `, private)
+	if cli := connectDeviceCLIInfo(ctx, cfg, pool); len(cli) > 0 {
+		fmt.Fprintln(stdout, "CLI download SHA-256:")
+		for _, d := range cli {
+			fmt.Fprintf(stdout, "  %s  %s  %s\n", d.Platform, d.Version, d.SHA256)
+		}
+		fmt.Fprintln(stdout)
+	}
 	return nil
+}
+
+// connectDeviceCLIInfo fetches the newest CLI SHA-256 hashes from qits-artifacts on a best-effort basis.
+// It returns nil on any error so connect-device never fails when qits-artifacts is unavailable.
+func connectDeviceCLIInfo(ctx context.Context, cfg config.Config, pool *db.Pool) []connect.CLIDownloadInfo {
+	if cfg.ArtifactsURL == "" {
+		return nil
+	}
+	discard := slog.New(slog.DiscardHandler)
+	keys := domain.NewSigningKeys(pool, cfg, discard)
+	if err := keys.EnsureLoaded(ctx); err != nil {
+		return nil
+	}
+	serviceClients := domain.NewServiceClients(pool, cfg, discard)
+	if err := serviceClients.Start(ctx); err != nil {
+		return nil
+	}
+	selfClientID := cfg.SelfClientID
+	if selfClientID == "" {
+		selfClientID = cfg.Environment + "-qits-idp-goservice"
+	}
+	selfTokens := domain.NewSelfTokenSource(domain.NewTokenService(keys, serviceClients, cfg), selfClientID)
+	return connect.NewArtifacts(cfg.ArtifactsURL, selfTokens, discard).CLIInfo(ctx)
 }
 
 // noSuchUser names those there are: whoever lost everything has no page to look them up.

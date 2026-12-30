@@ -122,6 +122,8 @@ type Config struct {
 	PublicOrigin string
 	// NodesURL is the service of the nodes with its path (QITS_NODES_URL), https://nodes.<domain>/nodes by default.
 	NodesURL string
+	// ArtifactsURL is qits-artifacts (QITS_ARTIFACTS_URL), https://registry.qits.<domain> by default when non-local.
+	ArtifactsURL string
 
 	// Eventstream & Frontend
 	EventstreamEnabled bool
@@ -241,6 +243,11 @@ func Load() (Config, error) {
 		nodesURL = "https://nodes." + domain + "/nodes"
 	}
 
+	artifactsURL := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL")), "/")
+	if artifactsURL == "" && rawDomain != "" && strings.Contains(domain, ".") {
+		artifactsURL = "https://registry.qits." + domain
+	}
+
 	challengeKey := os.Getenv("QITS_IDP_WEBAUTHN_CHALLENGE_KEY")
 	if challengeKey == "" {
 		challengeKey = os.Getenv("QUARKUS_HTTP_AUTH_SESSION_ENCRYPTION_KEY")
@@ -316,6 +323,7 @@ func Load() (Config, error) {
 		DBRetryDeadline:          15 * time.Second,
 		PublicOrigin:             publicOrigin(os.Getenv("QITS_PUBLIC_ENDPOINT_HOST"), os.Getenv("QITS_PUBLIC_ENDPOINT_PORT")),
 		NodesURL:                 nodesURL,
+		ArtifactsURL:             artifactsURL,
 		EventstreamEnabled:       eventstreamEnabled,
 		EventsURL:                eventsURL,
 		WebUIDir:                 envOr("QITS_IDP_WEBUI_DIR", "/work/webui"),

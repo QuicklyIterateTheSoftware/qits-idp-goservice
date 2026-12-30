@@ -116,6 +116,7 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		certificateEventsPact(t),
 		nodesPact(t),
 		deviceRemovedPact(t),
+		artifactsPact(t),
 	)
 }
 

@@ -62,7 +62,7 @@ var bootEnvKeys = []string{
 	"QITS_TLS_CERT_FILE", "QITS_TLS_KEY_FILE", "QITS_RESOURCE_CERTIFICATE_SERIAL",
 	"QITS_CERTIFICATES_CLIENT_URL", "QITS_CERTIFICATES_CLIENT_ALLOWED_HOSTS", "QITS_TRUST_ANCHORS",
 	"QITS_RESOURCE_IDP_CLIENT_ID", "QITS_IDP_CLIENTS", "QITS_IDP_SEED_CLIENT_ID",
-	"QITS_PUBLIC_ENDPOINT_HOST", "QITS_PUBLIC_ENDPOINT_PORT", "QITS_NETWORK_ACCESS_URL", "QITS_NODES_URL",
+	"QITS_PUBLIC_ENDPOINT_HOST", "QITS_PUBLIC_ENDPOINT_PORT", "QITS_NETWORK_ACCESS_URL", "QITS_NODES_URL", "QITS_ARTIFACTS_URL",
 }
 
 // bootEnv clears every variable run reads, points the database at a fresh
@@ -324,7 +324,7 @@ func TestBootWithThePublicIngressAway(t *testing.T) {
 	}
 	s.stop(t)
 	s = bootStart(t, bootLoadConfig(t)) // it looks at once
-	if status, _, body := bootGet(t, http.DefaultClient, s.url("/idp/join/"), nil); status != 200 || !strings.Contains(body, `"downloads":"https://nobody.invalid:8443"`) {
+	if status, _, body := bootGet(t, http.DefaultClient, s.url("/idp/join/"), nil); status != 200 || strings.Contains(body, "nobody.invalid") || !strings.Contains(body, `"downloads":false`) {
 		t.Errorf("the page: %d", status)
 	}
 	bootWaitFor(t, "the door to try", func() bool { return strings.Contains(s.logs.String(), "opening the public path") })

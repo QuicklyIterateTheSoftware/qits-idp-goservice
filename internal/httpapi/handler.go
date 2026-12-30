@@ -47,6 +47,7 @@ type Handler struct {
 	Workstations       *domain.WorkstationCredentials
 	WebAuthn           *webauthn.Service
 	Join               *connect.Site // the private side of the join
+	Artifacts          connect.Downloader
 	Door               *connect.Door
 	Probes             *health.Registry
 	WellProbes         *health.Registry
@@ -110,6 +111,9 @@ func (h *Handler) Build() http.Handler {
 	mux := http.NewServeMux()
 	h.RegisterDocumented(mux)
 	mux.HandleFunc("GET "+connect.PrivatePage+"{$}", h.Join.Page)
+	mux.HandleFunc("GET "+connect.PrivatePage+"apk", h.Join.APK)
+	mux.HandleFunc("GET "+connect.PrivatePage+"cli", h.Join.CLI)
+	mux.HandleFunc("GET "+connect.PrivatePage+"cli/{platform}", h.Join.CLIVariant)
 
 	// SPA frontend at /idp/ with strict protocol-prefix isolation
 	webFS := h.WebUIFS

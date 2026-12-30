@@ -284,7 +284,7 @@ func never(t *testing.T, what string, bad func() bool) {
 }
 
 func (b *bench) site() http.Handler {
-	return connect.NewSite(b.join, "https://"+publicHost, quiet()).Public()
+	return connect.NewSite(b.join, nil, quiet()).Public()
 }
 
 // Criterion 3, over the whole life of a token, with a crash and two tasks.

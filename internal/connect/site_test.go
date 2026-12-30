@@ -47,16 +47,17 @@ func request(h http.Handler, method, path, body string) *httptest.ResponseRecord
 	return w
 }
 
-// Criterion 8: the page and the redeem are all that the public handler answers.
+// Criterion 8: the page, the redeem, and the allowlisted downloads are all that the public handler answers.
 func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 	var redeemed int
-	h := connect.NewSite(redeems(func(r apigen.JoinRequest) (apigen.JoinAnswer, error) { redeemed++; return joined(r) }), "https://p.example.test", quiet()).Public()
+	h := connect.NewSite(redeems(func(r apigen.JoinRequest) (apigen.JoinAnswer, error) { redeemed++; return joined(r) }), nil, quiet()).Public()
 
 	paths := []string{"/", "", "/idp", "/idp/", "/idp/login", "/idp/register", "/idp/join/", "/idp/join/redeem", "/idp/jwks", "/idp/token",
 		"/idp/authorize", "/idp/connect/cli", "/.well-known/openid-configuration", "/idp/.well-known/openid-configuration", "/idp/q/health/ready",
 		"/q/health/live", "/idp/api/users", "/connect/../idp/", "/connect/../idp/api/users", "/connect/..", "/connect//", "//connect/", "/connect//redeem",
 		"/connect/redeem/", "/connect/./redeem", "/connect/%72edeem", "/connect%2Fredeem", "/connect/..%2fidp", "/connect/idp/api/users", "/connect/index.html",
-		"/connect/cli", "/Connect/", "/CONNECT/redeem", "/connect;a/", "/connect/ ", "/connect/redeem\x00", "/connectx", "/connect.", "/artifacts/public/cli"}
+		"/connect/apk/", "/connect/apk/latest", "/connect/cli/", "/connect/cli/unknown", "/connect/cli/linux-amd64/", "/connect/cli/linux-amd64/latest",
+		"/connect/cli/..%2fapk", "/Connect/", "/CONNECT/redeem", "/connect;a/", "/connect/ ", "/connect/redeem\x00", "/connectx", "/connect.", "/artifacts/public/cli"}
 	var doc struct {
 		Paths map[string]any `yaml:"paths"`
 	}
@@ -76,10 +77,19 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 				t.Errorf("%s %q: %d %q, want an empty 404", method, p, w.Code, w.Body)
 			}
 		}
-		want := map[string]int{"/connect": 405, "/connect/": 405, "/connect/redeem": 405}
+		want := map[string]int{
+			"/connect":                 405,
+			"/connect/":                405,
+			"/connect/redeem":          405,
+			"/connect/apk":             405,
+			"/connect/cli":             405,
+			"/connect/cli/linux-amd64": 405,
+		}
 		switch method {
 		case "GET", "HEAD":
 			want["/connect"], want["/connect/"] = 200, 200
+			// nil downloader -> 503 for allowlisted download paths
+			want["/connect/apk"], want["/connect/cli"], want["/connect/cli/linux-amd64"] = 503, 503, 503
 		case "POST":
 			want["/connect/redeem"] = 201
 		case "OPTIONS":
@@ -99,18 +109,18 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 // The ingress takes the key out of the request, so a redirect to the slash would lose it. The page is the
 // same without the slash, and finds its redeem from there (var redeem in the page).
 func TestThePageWithoutItsSlash(t *testing.T) {
-	h := connect.NewSite(redeems(joined), "", quiet()).Public()
+	h := connect.NewSite(redeems(joined), nil, quiet()).Public()
 	with, without := request(h, "GET", "/connect/", ""), request(h, "GET", "/connect", "")
 	if without.Code != 200 || without.Header().Get("Location") != "" || without.Body.String() != with.Body.String() {
 		t.Errorf("%d %v", without.Code, without.Header())
 	}
-	if _, script := page(t, ""); !strings.Contains(script, `var redeem = location.pathname.replace(/\/?$/, "/redeem");`) {
+	if _, script := page(t, nil); !strings.Contains(script, `var base = location.pathname.replace(/\/?$/, "/");`) || !strings.Contains(script, `var redeem = base + "redeem";`) {
 		t.Error("the page asks for a redeem beside itself")
 	}
 }
 
 func TestTheHeadersOfThePublicSide(t *testing.T) {
-	site := connect.NewSite(redeems(joined), "", quiet())
+	site := connect.NewSite(redeems(joined), nil, quiet())
 	for path, method := range map[string]string{"/connect/": "GET", "/connect/redeem": "POST", "/nope": "GET"} {
 		w := request(site.Public(), method, path, "{}")
 		for k, v := range map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
@@ -131,7 +141,7 @@ func TestTheHeadersOfThePublicSide(t *testing.T) {
 }
 
 func TestWhatARedeemMayCarry(t *testing.T) {
-	h := connect.NewSite(redeems(joined), "", quiet()).Public()
+	h := connect.NewSite(redeems(joined), nil, quiet()).Public()
 	for body, want := range map[string]int{`{`: 400, ``: 400, `[]`: 400, `{"token":7}`: 400, `{"token":"` + strings.Repeat("a", 5000) + `"}`: 413, `{}`: 201} {
 		if w := request(h, "POST", "/connect/redeem", body); w.Code != want {
 			t.Errorf("%.20s: %d, want %d", body, w.Code, want)
@@ -149,7 +159,7 @@ func TestWhatARedeemMayCarry(t *testing.T) {
 // A flood of wrong tokens gets 429; a right token never does.
 func TestWrongTokensAreLimitedAndRightOnesAreNot(t *testing.T) {
 	b := newBench(t)
-	h := connect.NewSite(b.join, "", quiet()).Public()
+	h := connect.NewSite(b.join, nil, quiet()).Public()
 	body := func(token string) string {
 		raw, _ := json.Marshal(ask(token, wgKey()))
 		return string(raw)
@@ -169,7 +179,7 @@ func TestWrongTokensAreLimitedAndRightOnesAreNot(t *testing.T) {
 
 func TestFourJoinsAtATime(t *testing.T) {
 	inside, leave := make(chan struct{}), make(chan struct{})
-	h := connect.NewSite(redeems(func(r apigen.JoinRequest) (apigen.JoinAnswer, error) { inside <- struct{}{}; <-leave; return joined(r) }), "", quiet()).Public()
+	h := connect.NewSite(redeems(func(r apigen.JoinRequest) (apigen.JoinAnswer, error) { inside <- struct{}{}; <-leave; return joined(r) }), nil, quiet()).Public()
 	done := make(chan int)
 	for range 4 {
 		go func() { done <- request(h, "POST", "/connect/redeem", "{}").Code }()
@@ -208,7 +218,7 @@ func (hangingTokens) MarkJoined(context.Context, uuid.UUID, string) error  { ret
 // The internet cannot use up the private side's turns at the database.
 func TestThePrivateSideHasTurnsOfItsOwn(t *testing.T) {
 	tokens := hangingTokens{make(chan struct{}), make(chan struct{})}
-	public, private := connect.Sites(tokens, &testkit.FakeNetwork{}, origin, "", quiet())
+	public, private := connect.Sites(tokens, &testkit.FakeNetwork{}, origin, nil, quiet())
 	key := newBench(t).invitation().Key
 	body := func(secret string) string {
 		raw, _ := json.Marshal(ask(domain.ConnectingTokenPrefix+key+"~"+secret, wgKey()))
@@ -228,7 +238,7 @@ func TestThePrivateSideHasTurnsOfItsOwn(t *testing.T) {
 }
 
 func TestAPanicIsAnAnswer(t *testing.T) {
-	h := connect.NewSite(redeems(func(apigen.JoinRequest) (apigen.JoinAnswer, error) { panic("the secret") }), "", quiet()).Public()
+	h := connect.NewSite(redeems(func(apigen.JoinRequest) (apigen.JoinAnswer, error) { panic("the secret") }), nil, quiet()).Public()
 	if w := request(h, "POST", "/connect/redeem", "{}"); w.Code != 503 || strings.Contains(w.Body.String(), "secret") {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
@@ -297,7 +307,7 @@ func TestTheDeclaredPathIsTheOneServed(t *testing.T) {
 
 // ---- the page
 
-func page(t *testing.T, downloads string) (html, script string) {
+func page(t *testing.T, downloads connect.Downloader) (html, script string) {
 	t.Helper()
 	html = request(connect.NewSite(redeems(joined), downloads, quiet()).Public(), "GET", "/connect/", "").Body.String()
 	i, j := strings.LastIndex(html, "<script>"), strings.LastIndex(html, "</script>")
@@ -308,7 +318,7 @@ func page(t *testing.T, downloads string) (html, script string) {
 }
 
 func TestThePageNeverSendsThePrivateKey(t *testing.T) {
-	html, script := page(t, "https://p.example.test")
+	html, script := page(t, connect.NewArtifacts("https://registry.example.test", nil, quiet()))
 	if n := strings.Count(html, "fetch("); n != 1 {
 		t.Errorf("the page calls fetch %d times, want once", n)
 	}
@@ -336,7 +346,7 @@ func TestThePageNeverSendsThePrivateKey(t *testing.T) {
 
 // A lost answer is asked for again with the same key pair: the token is bound to it.
 func TestThePageKeepsItsKeyPair(t *testing.T) {
-	_, script := page(t, "")
+	_, script := page(t, nil)
 	if strings.Count(script, "makeKeys()") != 2 || !strings.Contains(script, `if (pair && pair.token === token) { return Promise.resolve(pair.keys); }`) {
 		t.Error("makeKeys is used outside keysFor")
 	}
@@ -344,14 +354,14 @@ func TestThePageKeepsItsKeyPair(t *testing.T) {
 
 // The page refuses the config of a network that it does not know, so it has to know each that a join answers.
 func TestThePageKnowsEveryNetwork(t *testing.T) {
-	_, script := page(t, "")
+	_, script := page(t, nil)
 	if want := `["` + strings.Join(connect.NetworkNames, `", "`) + `"].indexOf(answer.connection.network) < 0) {`; !strings.Contains(script, want) {
 		t.Errorf("the script lacks %s", want)
 	}
 }
 
 func TestThePageTakesTheTokenOutOfTheAddress(t *testing.T) {
-	_, script := page(t, "")
+	_, script := page(t, nil)
 	if !strings.Contains(script, `history.replaceState(null, "", location.pathname);`) {
 		t.Error("the token stays in the address bar")
 	}
@@ -361,7 +371,7 @@ func TestThePageTakesTheTokenOutOfTheAddress(t *testing.T) {
 // not the link for the app, no downloads (qits-5480). A name that is taken or a 503 keeps all: the
 // token is this device's.
 func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
-	_, script := page(t, "https://p.example.test")
+	_, script := page(t, connect.NewArtifacts("https://registry.example.test", nil, quiet()))
 	refused := regexp.MustCompile(`(?s)function refused\(text\) \{(.*?)\n  \}`).FindStringSubmatch(script)
 	if refused == nil {
 		t.Fatal("no refused in the script")
@@ -383,7 +393,7 @@ func TestARefusedTokenLeavesNothingToUse(t *testing.T) {
 // After no-entrance the link is as good elsewhere, so the page must not say that it needs a new one: unless an earlier
 // request may have bound the link to it, by an answer that got lost or a try-again.
 func TestAClosedEntranceLeavesTheLinkFree(t *testing.T) {
-	_, script := page(t, "")
+	_, script := page(t, nil)
 	for _, want := range []string{
 		`if (answer && ["no-entrance", "name-unused"].indexOf(answer.code) >= 0) { $("stay").hidden = !pair.bound; }
             else { pair.bound = true; }`,
@@ -398,7 +408,7 @@ func TestAClosedEntranceLeavesTheLinkFree(t *testing.T) {
 
 // No server sees the token: the page hands it on behind the # only, to the app and to the registration.
 func TestThePageHandsTheTokenOnBehindTheHash(t *testing.T) {
-	_, script := page(t, "")
+	_, script := page(t, nil)
 	for _, want := range []string{
 		`location.origin + withKey(location.pathname, key) + "#t=" + token`,
 		`next.url + "#token=" + encodeURIComponent(token)`,
@@ -412,18 +422,24 @@ func TestThePageHandsTheTokenOnBehindTheHash(t *testing.T) {
 	}
 }
 
-func TestTheDownloadsAreOnThePublicHost(t *testing.T) {
-	html, script := page(t, "https://p.example.test:8443")
-	if !strings.Contains(html, `<script id="cfg" type="application/json">{"downloads":"https://p.example.test:8443"}</script>`) {
-		t.Error("the page does not name the public host")
+func TestTheDownloadsAreRelativeBelowThePage(t *testing.T) {
+	html, script := page(t, connect.NewArtifacts("https://registry.example.test", nil, quiet()))
+	if !strings.Contains(html, `"downloads":true`) || !strings.Contains(html, `"platform":"linux-amd64"`) {
+		t.Errorf("the page config lacks downloads or CLI variant: %s", html)
 	}
-	for _, want := range []string{`withKey(cfg.downloads + "/artifacts/public/cli/qits/latest", key)`,
-		`if (!cfg.downloads) { return; }`} {
+	if strings.Contains(html, "/artifacts/public") || strings.Contains(strings.ToLower(html), "sha-256") || strings.Contains(strings.ToLower(html), "sha256") {
+		t.Error("the page must not link to /artifacts/public or show CLI SHA-256")
+	}
+	for _, want := range []string{
+		`withKey(base + "apk", key)`,
+		`withKey(base + "cli/" + encodeURIComponent(v.platform), key)`,
+		`if (!cfg.downloads) { return; }`,
+	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %s", want)
 		}
 	}
-	if html, _ := page(t, ""); !strings.Contains(html, `{"downloads":""}`) || strings.Contains(html, "{{") {
-		t.Error("the page without a public host")
+	if html, _ := page(t, nil); !strings.Contains(html, `"downloads":false`) || strings.Contains(html, "{{") {
+		t.Error("the page without downloads")
 	}
 }

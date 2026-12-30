@@ -417,6 +417,24 @@ components:
         publicOpen:
           type: boolean
           description: "Whether publicUrl answered already. If not, show the private link."
+        cliDownloads:
+          type: array
+          description: "Newest CLI binaries and their SHA-256 hashes, when available."
+          items:
+            $ref: "#/components/schemas/CLIDownload"
+    CLIDownload:
+      type: object
+      required: [platform, version, sha256]
+      properties:
+        platform:
+          type: string
+          description: "The CLI platform/architecture segment offered on the connect page, such as linux-amd64."
+        version:
+          type: string
+          description: "The newest published version of that CLI binary."
+        sha256:
+          type: string
+          description: "Lower-case hex SHA-256 of that CLI binary."
     JoinRequest:
       type: object
       required: [token, publicKey, name]
@@ -518,6 +536,11 @@ components:
         publicOpen:
           type: boolean
           description: "Whether publicUrl answered already. If not, show the private link. Only with connect."
+        cliDownloads:
+          type: array
+          description: "Newest CLI binaries and their SHA-256 hashes, when available. Only with connect."
+          items:
+            $ref: "#/components/schemas/CLIDownload"
     Passkey:
       type: object
       required: [credentialId, aaguid, createdAt]

@@ -56,6 +56,27 @@ func (h *Handler) noKey(ctx context.Context, err error) error {
 	return err
 }
 
+// cliDownloads performs a best-effort lookup of the newest CLI SHA-256 hashes.
+// It returns nil when qits-artifacts is unconfigured or unreachable so minting never fails.
+func (h *Handler) cliDownloads(ctx context.Context) []apigen.CLIDownload {
+	if h.Artifacts == nil {
+		return nil
+	}
+	info := h.Artifacts.CLIInfo(ctx)
+	if len(info) == 0 {
+		return nil
+	}
+	out := make([]apigen.CLIDownload, len(info))
+	for i, d := range info {
+		out[i] = apigen.CLIDownload{
+			Platform: d.Platform,
+			Version:  d.Version,
+			Sha256:   d.SHA256,
+		}
+	}
+	return out
+}
+
 // mintConnecting mints an invitation that also connects a device.
 func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused refusals[apigen.MintRegisterTokenAnswer]) (apigen.MintRegisterTokenAnswer, error) {
 	caller := callerOf(ctx)
@@ -66,7 +87,7 @@ func (h *Handler) mintConnecting(ctx context.Context, ttl time.Duration, refused
 	private, public, open := h.links(ctx, mint)
 	return noStore(apigen.MintRegisterToken201(apigen.MintResponse{
 		ID: mint.ID.String(), Token: mint.Token, CreatedAt: formatInstant(mint.CreatedAt), ExpiresAt: formatInstant(mint.ExpiresAt),
-		PrivateURL: private, PublicURL: public, PublicOpen: &open,
+		PrivateURL: private, PublicURL: public, PublicOpen: &open, CliDownloads: h.cliDownloads(ctx),
 	})), nil
 }
 
@@ -120,7 +141,7 @@ func (h *Handler) MintDeviceToken(ctx context.Context, call apigen.MintDeviceTok
 	}
 	return noStore(apigen.MintDeviceToken201(apigen.DeviceToken{
 		ID: mint.ID.String(), Token: mint.Token, UserID: user.String(), CreatedAt: formatInstant(mint.CreatedAt), ExpiresAt: formatInstant(mint.ExpiresAt),
-		PrivateURL: private, PublicURL: outside, PublicOpen: open,
+		PrivateURL: private, PublicURL: outside, PublicOpen: open, CliDownloads: h.cliDownloads(ctx),
 	})), nil
 }
 

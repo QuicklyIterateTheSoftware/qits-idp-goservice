@@ -18,3 +18,4 @@ contracts:
     qits-events-service: { packages: [maven] }
     qits-certificates-service: { packages: [maven] }
     nodes-control-goservice: { packages: [maven] }
+    qits-artifacts-goservice: { packages: [maven] }

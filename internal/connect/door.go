@@ -226,7 +226,7 @@ func (d *Door) open(ctx context.Context, st *doorState, key *downloadkeys.Key) {
 			// Never another handler and never another prefix: this is the only call.
 			if err := d.serve(ctx, publicclaim.Options{
 				Prefixes: []string{PublicPrefix}, Handler: d.Handler, Workload: d.Workload, Issuer: issuer, Roots: d.Roots, Log: d.Log,
-				MaxBodyBytes: maxRedeemBytes, BodyTimeout: 10 * time.Second, MaxStreams: 8, MaxRequestDuration: 45 * time.Second,
+				MaxBodyBytes: maxRedeemBytes, BodyTimeout: 10 * time.Second, MaxStreams: 8, MaxRequestDuration: 10 * time.Minute,
 				DrainTimeout: d.DrainTimeout,
 			}); err != nil {
 				d.Log.Error("the public path could not be opened; the private side serves without it", "error", err)

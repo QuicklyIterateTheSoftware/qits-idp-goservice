@@ -251,6 +251,18 @@ type DeviceToken struct {
 	PublicURL *string `json:"publicUrl"`
 	// Whether publicUrl answered already. If not, show the private link.
 	PublicOpen bool `json:"publicOpen"`
+	// Newest CLI binaries and their SHA-256 hashes, when available.
+	CliDownloads []CLIDownload `json:"cliDownloads,omitempty"`
+}
+
+// CLIDownload is the document's schema.
+type CLIDownload struct {
+	// The CLI platform/architecture segment offered on the connect page, such as linux-amd64.
+	Platform string `json:"platform"`
+	// The newest published version of that CLI binary.
+	Version string `json:"version"`
+	// Lower-case hex SHA-256 of that CLI binary.
+	Sha256 string `json:"sha256"`
 }
 
 // JoinRequest is the document's schema.
@@ -365,6 +377,8 @@ type MintResponse struct {
 	PublicURL string `json:"publicUrl,omitempty"`
 	// Whether publicUrl answered already. If not, show the private link. Only with connect.
 	PublicOpen *bool `json:"publicOpen,omitempty"`
+	// Newest CLI binaries and their SHA-256 hashes, when available. Only with connect.
+	CliDownloads []CLIDownload `json:"cliDownloads,omitempty"`
 }
 
 // Passkey is the document's schema.

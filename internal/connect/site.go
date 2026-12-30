@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -27,6 +28,7 @@ const PrivatePage = "/idp/join/"
 const (
 	maxRedeemBytes = 4 << 10
 	redeemSlots    = 4
+	downloadSlots  = 4
 	refusalsPerSec = 5
 	refusalBurst   = 20
 )
@@ -43,36 +45,55 @@ type Redeemer interface {
 	Redeem(ctx context.Context, req apigen.JoinRequest) (apigen.JoinAnswer, error)
 }
 
-// Site is the page and its redeem. The public and the private side each have one (Sites).
+// Site is the page, its redeem, and its onboarding downloads. The public and the private side each have one (Sites).
 type Site struct {
-	join    Redeemer
-	page    []byte
-	log     *slog.Logger
-	slots   chan struct{}
-	refused bucket
+	join          Redeemer
+	downloads     Downloader
+	page          []byte
+	log           *slog.Logger
+	slots         chan struct{}
+	downloadSlots chan struct{}
+	refused       bucket
 }
 
 // Sites makes both sides. Each has a Service of its own, and with it its own turns at the database, so
-// that the internet cannot use up the private side's. On the public side the holders of a right download
-// key can still take each other's: all its streams, for as long as the ingress session lets a slow body.
-func Sites(tokens Tokens, network Placer, privateOrigin, publicOrigin string, log *slog.Logger) (public, private *Site) {
+// that the internet cannot use up the private side's. Each side also has its own download concurrency
+// semaphore, separate from redeemSlots so downloads never slow down joining or signing in.
+func Sites(tokens Tokens, network Placer, privateOrigin string, downloads Downloader, log *slog.Logger) (public, private *Site) {
 	side := func() *Site {
-		return NewSite(NewService(tokens, network, privateOrigin, log), publicOrigin, log)
+		return NewSite(NewService(tokens, network, privateOrigin, log), downloads, log)
 	}
 	return side(), side()
 }
 
-// NewSite makes a side. publicOrigin is where the downloads are, https://<public host>, or "" without
-// a public host: the page then offers none.
-func NewSite(join Redeemer, publicOrigin string, log *slog.Logger) *Site {
-	cfg, _ := json.Marshal(map[string]string{"downloads": publicOrigin})
+// NewSite makes a side. When downloads is non-nil, the page offers relative APK and CLI downloads below itself.
+func NewSite(join Redeemer, downloads Downloader, log *slog.Logger) *Site {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	pageCfg := struct {
+		Downloads bool         `json:"downloads"`
+		CLI       []CLIVariant `json:"cli"`
+	}{
+		Downloads: downloads != nil,
+		CLI:       CLIVariants,
+	}
+	cfg, _ := json.Marshal(pageCfg)
 	page := strings.NewReplacer("{{CONFIG}}", string(cfg), "{{QRCODE}}", qrcodeJS).Replace(pageTemplate)
-	return &Site{join: join, page: []byte(page), log: log, slots: make(chan struct{}, redeemSlots),
-		refused: bucket{rate: refusalsPerSec, burst: refusalBurst}}
+	return &Site{
+		join:          join,
+		downloads:     downloads,
+		page:          []byte(page),
+		log:           log,
+		slots:         make(chan struct{}, redeemSlots),
+		downloadSlots: make(chan struct{}, downloadSlots),
+		refused:       bucket{rate: refusalsPerSec, burst: refusalBurst},
+	}
 }
 
-// Public is everything that the internet reaches of the idp: the page and its redeem. It is a switch
-// and not a mux, so that nothing can be registered here and no pattern matches more than it says.
+// Public is everything that the internet reaches of the idp: the page, its redeem, and the allowlisted
+// onboarding downloads. It is a switch and not a mux, so that nothing can be registered here and no pattern
+// matches more than it says.
 func (s *Site) Public() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer s.recovered(w, r)
@@ -102,7 +123,33 @@ func (s *Site) Public() http.Handler {
 			default:
 				notAllowed(w, "POST, OPTIONS")
 			}
+		case PublicPrefix + "/apk":
+			if !read {
+				notAllowed(w, "GET, HEAD")
+				return
+			}
+			s.serveDownload(w, r, s.openAPK)
+		case PublicPrefix + "/cli":
+			if !read {
+				notAllowed(w, "GET, HEAD")
+				return
+			}
+			s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+				return s.openCLI(ctx, method, CLIVariants[0])
+			})
 		default:
+			if platform, ok := strings.CutPrefix(r.URL.Path, PublicPrefix+"/cli/"); ok {
+				if v, allowed := CLIVariantByPlatform(platform); allowed {
+					if !read {
+						notAllowed(w, "GET, HEAD")
+						return
+					}
+					s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+						return s.openCLI(ctx, method, v)
+					})
+					return
+				}
+			}
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
@@ -124,6 +171,93 @@ func (s *Site) Redeem(w http.ResponseWriter, r *http.Request) {
 	defer s.recovered(w, r)
 	headers(w)
 	s.redeem(w, r)
+}
+
+// APK serves the newest Android APK on the private side (/idp/join/apk).
+func (s *Site) APK(w http.ResponseWriter, r *http.Request) {
+	defer s.recovered(w, r)
+	headers(w)
+	s.serveDownload(w, r, s.openAPK)
+}
+
+// CLI serves the default allowlisted CLI binary on the private side (/idp/join/cli).
+func (s *Site) CLI(w http.ResponseWriter, r *http.Request) {
+	defer s.recovered(w, r)
+	headers(w)
+	s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+		return s.openCLI(ctx, method, CLIVariants[0])
+	})
+}
+
+// CLIVariant serves an allowlisted platform CLI binary on the private side (/idp/join/cli/{platform}).
+func (s *Site) CLIVariant(w http.ResponseWriter, r *http.Request) {
+	defer s.recovered(w, r)
+	headers(w)
+	v, ok := CLIVariantByPlatform(r.PathValue("platform"))
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+		return s.openCLI(ctx, method, v)
+	})
+}
+
+func (s *Site) openAPK(ctx context.Context, method string) (Download, error) {
+	if s.downloads == nil {
+		return Download{}, ErrArtifactsUnavailable
+	}
+	return s.downloads.OpenAPK(ctx, method)
+}
+
+func (s *Site) openCLI(ctx context.Context, method string, v CLIVariant) (Download, error) {
+	if s.downloads == nil {
+		return Download{}, ErrArtifactsUnavailable
+	}
+	return s.downloads.OpenCLI(ctx, method, v)
+}
+
+// serveDownload streams an allowlisted file directly from qits-artifacts without buffering in memory.
+func (s *Site) serveDownload(w http.ResponseWriter, r *http.Request, open func(context.Context, string) (Download, error)) {
+	if s.downloads == nil {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "Downloads are currently unavailable. You can still connect your device and try the download again later.", http.StatusServiceUnavailable)
+		return
+	}
+	select {
+	case s.downloadSlots <- struct{}{}:
+		defer func() { <-s.downloadSlots }()
+	default:
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "Too many downloads are in progress. Try again in a few seconds.", http.StatusServiceUnavailable)
+		return
+	}
+	dl, err := open(r.Context(), r.Method)
+	if err != nil {
+		if errors.Is(err, ErrArtifactNotFound) {
+			http.Error(w, "The requested download is not published yet.", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "The download service is temporarily unavailable. You can still connect your device and try the download again later.", http.StatusServiceUnavailable)
+		return
+	}
+	if dl.Body != nil {
+		defer dl.Body.Close()
+	}
+	// Clear the server write deadline so streaming a 30–60 MB APK over mobile data is not cut short.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	w.Header().Set("Content-Disposition", `attachment; filename="`+dl.Filename+`"`)
+	if dl.ContentType != "" {
+		w.Header().Set("Content-Type", dl.ContentType)
+	}
+	if dl.ContentLength >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(dl.ContentLength, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead && dl.Body != nil {
+		_, _ = io.Copy(w, dl.Body)
+	}
 }
 
 func (s *Site) servePage(w http.ResponseWriter, r *http.Request) {

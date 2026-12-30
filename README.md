@@ -202,10 +202,12 @@ A register token of its own form (qits-5479) also connects one device to the pri
 
 **The clean-up.** When a token ends and no user let its device in, the device is disconnected, a minute later at the earliest. A `DEVICE` token's join lets it in, and so does `keepDevice`. Each task looks every 30 s, and one that fails is tried again until it works. A device that was connected before it asked with the token stays: the token did not bring it.
 
-**The public side** is the page and the redeem below `/connect`, and nothing else of the idp.
+**The public side** is the page, the redeem, and the allowlisted onboarding downloads (`/connect/apk`, `/connect/cli`, `/connect/cli/<platform>`) below `/connect`, and nothing else of the idp.
 
 - The service holds a connection to the public ingress only while a token with a download key is open, and for 15 minutes after the last one, for running downloads. The key of a used invitation ends after 10 of them, while the ingress can still be told. The open token of somebody who lost `qits:admin` does not count. Each task asks the database every 15 s, so nothing has to be repaired after a crash.
-- The ingress lets a request through only with a download key. The key in a token opens the downloads of the CLI and the companion too. It is no secret and connects nobody by itself. The seed that signs the keys is in `idp_download_signing_key`.
+- The ingress lets a request through only with a download key. The key in a token opens the page, the redeem, and the APK/CLI downloads. It is no secret and connects nobody by itself. The seed that signs the keys is in `idp_download_signing_key`.
+- Onboarding downloads stream directly from `qits-artifacts` over internal TLS with `selfTokens` (`qits:system`), without buffering in memory, using a fixed in-code allowlist (APK `qits-landing-kotlinapp` and allowlisted CLI variants). The private connect page (`/idp/join/`) serves the same downloads at `/idp/join/apk`, `/idp/join/cli`, and `/idp/join/cli/<platform>` without touching the public host. Downloads use a dedicated concurrency semaphore (separate from redeem and sign-in), extend the HTTP write deadline, and send `Content-Disposition: attachment`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`. When `qits-artifacts` is unreachable, joining still works and downloads answer `503`.
+- Invitation mint responses (`POST /idp/api/register-tokens` with `connect: true`, `POST /idp/api/device-tokens`) and `qits-idp-goservice connect-device` include best-effort `cliDownloads` (`platform`, `version`, `sha256`); `/connect` never displays the CLI SHA-256.
 - `.config/qits/endpoints.yml` declares the path to the deployer, with `on_demand`. Without that file the deployer names no public host, and there is no door: devices are connected on the private network only.
 - When the database cannot be read, the door stays as it is for 5 minutes and then closes.
 - A session that is still open 7 minutes after a token was last seen open is a fault: a WARN and the gauge `qits.idp.public.door.overdue`, on which `.config/qits/observability.yml` has a rule.
@@ -216,6 +218,7 @@ A register token of its own form (qits-5479) also connects one device to the pri
 | `QITS_PUBLIC_ENDPOINT_HOST`, `QITS_PUBLIC_ENDPOINT_PORT` | set by the deployer | the public host |
 | `QITS_NETWORK_ACCESS_URL` | `https://network-access.qits.<QITS_DOMAIN>/network-access` | qits-network-access |
 | `QITS_NODES_URL` | `https://nodes.<QITS_DOMAIN>/nodes` | the service of the nodes; for tests, a deployment sets nothing |
+| `QITS_ARTIFACTS_URL` | `https://registry.qits.<QITS_DOMAIN>` (non-local) | `qits-artifacts` for onboarding APK/CLI downloads and CLI SHA-256 lookups |
 
 ## Development
 

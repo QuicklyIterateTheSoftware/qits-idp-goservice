@@ -239,3 +239,36 @@ func TestConnectDeviceShowsThePublicPageWhenItAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectDevicePrintsCLISha256WhenArtifactsAnswers(t *testing.T) {
+	l := newLostEverything(t)
+	const sha = "a5d7dd70867a55a0ff5a50214d5688e5598b07268b2597a651dc7b1de1ba371e"
+	art := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/artifacts/api/repositories/daemons/daemons/qits-platform-access-cli/versions" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"versions":[{"version":"2026.1230.1","digest":"sha256:`+sha+`"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(art.Close)
+	t.Setenv("QITS_ARTIFACTS_URL", art.URL)
+
+	code, out, errs := l.runs("connect-device")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if !strings.Contains(out, "CLI download SHA-256:") || !strings.Contains(out, "linux-amd64  2026.1230.1  "+sha) {
+		t.Errorf("missing CLI SHA-256 in output:\n%s", out)
+	}
+
+	// Still succeeds when qits-artifacts is unreachable
+	art.Close()
+	code, out, errs = l.runs("connect-device")
+	if code != 0 {
+		t.Fatalf("exit %d when artifacts down: %s", code, errs)
+	}
+	if strings.Contains(out, "CLI download SHA-256:") {
+		t.Errorf("unexpected CLI SHA-256 when artifacts down:\n%s", out)
+	}
+}

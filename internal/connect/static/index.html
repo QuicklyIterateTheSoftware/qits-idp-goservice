@@ -127,9 +127,9 @@ li { margin-bottom: 6px; }
   <section id="downloads" hidden>
     <h2>Apps and tools</h2>
     <p>The qits app for Android: <a id="apk-link" href="#" rel="noreferrer">download the APK</a></p>
-    <p>The qits CLI for Linux: <a id="cli-link" href="#" rel="noreferrer">download qits</a></p>
-    <p class="hint">The CLI needs the token of your link. If a download does not start from this
-      page, open its link in a new tab.</p>
+    <div id="cli-links"></div>
+    <p class="hint">The CLI needs the token of your link. If a download is unavailable or interrupted by an update,
+      try again — connecting your device still works. If a download does not start from this page, open its link in a new tab.</p>
   </section>
 </main>
 
@@ -150,7 +150,8 @@ li { margin-bottom: 6px; }
     return m ? m[1] : "";
   }
   // The page may be open without its last slash.
-  var redeem = location.pathname.replace(/\/?$/, "/redeem");
+  var base = location.pathname.replace(/\/?$/, "/");
+  var redeem = base + "redeem";
   function withKey(address, key) { return key ? address + "?k=" + encodeURIComponent(key) : address; }
 
   // What the token in the field is good for: its link for the app, and the downloads.
@@ -160,8 +161,21 @@ li { margin-bottom: 6px; }
     $("link").value = key ? location.origin + withKey(location.pathname, key) + "#t=" + token : "";
     if (!cfg.downloads) { return; }
     $("downloads").hidden = false;
-    $("apk-link").href = cfg.downloads + "/artifacts/public/apk/qits-landing-kotlinapp/latest";
-    $("cli-link").href = withKey(cfg.downloads + "/artifacts/public/cli/qits/latest", key);
+    $("apk-link").href = withKey(base + "apk", key);
+    var cliBox = $("cli-links");
+    while (cliBox.firstChild) { cliBox.removeChild(cliBox.firstChild); }
+    var variants = cfg.cli || [];
+    for (var i = 0; i < variants.length; i++) {
+      var v = variants[i];
+      var p = document.createElement("p");
+      p.appendChild(document.createTextNode("The qits CLI for " + v.label + ": "));
+      var a = document.createElement("a");
+      a.href = withKey(base + "cli/" + encodeURIComponent(v.platform), key);
+      a.rel = "noreferrer";
+      a.textContent = "download qits (" + v.platform + ")";
+      p.appendChild(a);
+      cliBox.appendChild(p);
+    }
   }
 
   // ---- the token from the address: #t=<token>. It and the key come out of the address bar, so that

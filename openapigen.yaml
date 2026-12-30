@@ -5,5 +5,11 @@ exceptions:
     reason: the web pages, the sign-in page among them
   - route: GET /idp/join/{$}
     reason: the page that connects a device
+  - route: GET /idp/join/apk
+    reason: the Android app download on the private connect page
+  - route: GET /idp/join/cli
+    reason: the default CLI download on the private connect page
+  - route: GET /idp/join/cli/{platform}
+    reason: a platform CLI download on the private connect page
   - route: GET /idp
     reason: sends the browser to /idp/

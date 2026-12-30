@@ -1,8 +1,11 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -301,5 +304,105 @@ func TestSignInWhileNetworkAccessHangs(t *testing.T) {
 		if status := <-done; status != http.StatusServiceUnavailable {
 			t.Errorf("a join: %d, want 503", status)
 		}
+	}
+}
+
+type stubDownloads struct {
+	apkBytes []byte
+	cliBytes []byte
+	cliInfo  []connect.CLIDownloadInfo
+	err      error
+}
+
+func (s stubDownloads) OpenAPK(_ context.Context, _ string) (connect.Download, error) {
+	if s.err != nil {
+		return connect.Download{}, s.err
+	}
+	return connect.Download{
+		Body:          io.NopCloser(bytes.NewReader(s.apkBytes)),
+		ContentType:   "application/vnd.android.package-archive",
+		ContentLength: int64(len(s.apkBytes)),
+		Filename:      "qits-landing-kotlinapp.apk",
+	}, nil
+}
+
+func (s stubDownloads) OpenCLI(_ context.Context, _ string, v connect.CLIVariant) (connect.Download, error) {
+	if s.err != nil {
+		return connect.Download{}, s.err
+	}
+	return connect.Download{
+		Body:          io.NopCloser(bytes.NewReader(s.cliBytes)),
+		ContentType:   "application/octet-stream",
+		ContentLength: int64(len(s.cliBytes)),
+		Filename:      v.Filename,
+	}, nil
+}
+
+func (s stubDownloads) CLIInfo(_ context.Context) []connect.CLIDownloadInfo {
+	return s.cliInfo
+}
+
+// Private /idp/join/ downloads and CLI SHA-256 on invitation & device-token mint responses (qits-6004).
+func TestPrivateDownloadsAndCLISha256OnMint(t *testing.T) {
+	const sha = "a5d7dd70867a55a0ff5a50214d5688e5598b07268b2597a651dc7b1de1ba371e"
+	dl := stubDownloads{
+		apkBytes: []byte("apk-content"),
+		cliBytes: []byte("cli-content"),
+		cliInfo:  []connect.CLIDownloadInfo{{Platform: "linux-amd64", Version: "2026.1230.1", SHA256: sha}},
+	}
+	e := &admEnv{Env: testkit.Start(t, testkit.Options{Downloads: dl}), t: t}
+	admin, _ := e.person("admin-", idpcrypto.RoleAdmin)
+	by := admBearer(e.cliBearer(admin))
+
+	// Private download routes work without any ingress key
+	for path, wantBody := range map[string]string{
+		"/idp/join/apk":             "apk-content",
+		"/idp/join/cli":             "cli-content",
+		"/idp/join/cli/linux-amd64": "cli-content",
+	} {
+		res := e.do(http.MethodGet, path, "")
+		if res.status != http.StatusOK || string(res.raw) != wantBody {
+			t.Errorf("GET %s: status %d body %q, want 200 %q", path, res.status, string(res.raw), wantBody)
+		}
+		if res.header.Get("Cache-Control") != "no-store" || res.header.Get("Referrer-Policy") != "no-referrer" || res.header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("GET %s headers: %v", path, res.header)
+		}
+	}
+	if res := e.do(http.MethodGet, "/idp/join/cli/unknown", ""); res.status != http.StatusNotFound {
+		t.Errorf("GET /idp/join/cli/unknown: %d, want 404", res.status)
+	}
+
+	// MintResponse (connect: true) and DeviceToken include cliDownloads
+	for _, tc := range []struct {
+		name, path, body string
+	}{
+		{"connecting invitation", registerTokensDoor, `{"connect":true}`},
+		{"device token", deviceTokensDoor, ""},
+	} {
+		res := e.do(http.MethodPost, tc.path, tc.body, by)
+		admExpect(t, tc.name, res, http.StatusCreated)
+		var parsed struct {
+			CLIDownloads []struct {
+				Platform string `json:"platform"`
+				Version  string `json:"version"`
+				SHA256   string `json:"sha256"`
+			} `json:"cliDownloads"`
+		}
+		if err := json.Unmarshal(res.raw, &parsed); err != nil {
+			t.Fatalf("%s: unmarshal: %v", tc.name, err)
+		}
+		if len(parsed.CLIDownloads) != 1 || parsed.CLIDownloads[0].Platform != "linux-amd64" || parsed.CLIDownloads[0].Version != "2026.1230.1" || parsed.CLIDownloads[0].SHA256 != sha {
+			t.Errorf("%s: cliDownloads = %+v", tc.name, parsed.CLIDownloads)
+		}
+	}
+
+	// When qits-artifacts is unavailable, minting still succeeds and omits cliDownloads
+	eDown := &admEnv{Env: testkit.Start(t, testkit.Options{Downloads: stubDownloads{err: connect.ErrArtifactsUnavailable}}), t: t}
+	adminDown, _ := eDown.person("admin-", idpcrypto.RoleAdmin)
+	byDown := admBearer(eDown.cliBearer(adminDown))
+	res := eDown.do(http.MethodPost, registerTokensDoor, `{"connect":true}`, byDown)
+	admExpect(t, "connecting invitation without artifacts", res, http.StatusCreated)
+	if _, has := res.obj()["cliDownloads"]; has {
+		t.Errorf("cliDownloads should be omitted when unavailable: %s", string(res.raw))
 	}
 }
