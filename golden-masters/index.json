@@ -985,6 +985,38 @@
       "dependsOn": [],
       "operations": [
         {
+          "operationId": "listRegisterTokens",
+          "method": "GET",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-person-without-the-admin-role-signed-in-to-the-cli/listRegisterTokens.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listServiceClients",
+          "method": "GET",
+          "path": "/idp/api/service-clients",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-person-without-the-admin-role-signed-in-to-the-cli/listServiceClients.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "listUserSubjects",
           "method": "GET",
           "path": "/idp/api/user-subjects",
@@ -993,6 +1025,38 @@
           },
           "status": 403,
           "file": "a-person-without-the-admin-role-signed-in-to-the-cli/listUserSubjects.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listUsers",
+          "method": "GET",
+          "path": "/idp/api/users",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-person-without-the-admin-role-signed-in-to-the-cli/listUsers.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "mintRegisterToken",
+          "method": "POST",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "a-person-without-the-admin-role-signed-in-to-the-cli/mintRegisterToken.json",
           "frozen": {
             "ids": [],
             "instants": [],
@@ -1155,6 +1219,22 @@
               "$.createdAt",
               "$.consumedAt"
             ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "revokeRegisterToken",
+          "method": "DELETE",
+          "path": "/idp/api/register-tokens/{id}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 409,
+          "file": "a-register-token-a-person-registered-with-read-by-an-admin-signed-in-to-the-cli/revokeRegisterToken.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
             "strings": [],
             "listFilteredTo": null
           }
@@ -3753,6 +3833,226 @@
               "$.username",
               "$.password"
             ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an admin signed in to the CLI making an invitation that connects a device",
+      "slug": "an-admin-signed-in-to-the-cli-making-an-invitation-that-connects-a-device",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "username": "contract-00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mintRegisterToken",
+          "method": "POST",
+          "path": "/idp/api/register-tokens",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "contentType": "application/json",
+          "body": {
+            "connect": true
+          },
+          "status": 201,
+          "file": "an-admin-signed-in-to-the-cli-making-an-invitation-that-connects-a-device/mintRegisterToken.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.expiresAt"
+            ],
+            "strings": [
+              "$.token",
+              "$.privateUrl",
+              "$.publicUrl"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a person signed in to the CLI and to git, read with a bearer",
+      "slug": "a-person-signed-in-to-the-cli-and-to-git-read-with-a-bearer",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "familyId": "00000000-0000-4000-8000-000000000001",
+        "otherFamilyId": "00000000-0000-4000-8000-000000000002",
+        "userId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listDevices",
+          "method": "GET",
+          "path": "/idp/api/devices",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-person-signed-in-to-the-cli-and-to-git-read-with-a-bearer/listDevices.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].expiresAt"
+            ],
+            "strings": [],
+            "listFilteredTo": "$"
+          }
+        },
+        {
+          "operationId": "revokeDevice",
+          "method": "DELETE",
+          "path": "/idp/api/devices/{familyId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a remembered device, read with a bearer",
+      "slug": "a-remembered-device-read-with-a-bearer",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "deviceId": "00000000-0000-4000-8000-000000000001",
+        "userId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listRememberedDevices",
+          "method": "GET",
+          "path": "/idp/api/remembered-devices",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-remembered-device-read-with-a-bearer/listRememberedDevices.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].lastUsedAt",
+              "$[*].expiresAt",
+              "$[*].absoluteExpiresAt"
+            ],
+            "strings": [],
+            "listFilteredTo": "$"
+          }
+        },
+        {
+          "operationId": "revokeRememberedDevice",
+          "method": "DELETE",
+          "path": "/idp/api/remembered-devices/{deviceId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a registered passkey, read with a bearer",
+      "slug": "a-registered-passkey-read-with-a-bearer",
+      "params": {
+        "authorization": "Bearer 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "credentialId": "00000000-0000-4000-8000-000000000001",
+        "otherCredentialId": "00000000-0000-4000-8000-000000000002",
+        "userId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deletePasskey",
+          "method": "DELETE",
+          "path": "/idp/api/passkeys/{credentialId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listPasskeys",
+          "method": "GET",
+          "path": "/idp/api/passkeys",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-registered-passkey-read-with-a-bearer/listPasskeys.json",
+          "frozen": {
+            "ids": [
+              "$[*].credentialId",
+              "$[*].aaguid"
+            ],
+            "instants": [
+              "$[*].createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": "$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a person whose only sign-in is one passkey, calling with a bearer",
+      "slug": "a-person-whose-only-sign-in-is-one-passkey-calling-with-a-bearer",
+      "params": {
+        "authorization": "Bearer 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "credentialId": "00000000-0000-4000-8000-000000000001",
+        "userId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deletePasskey",
+          "method": "DELETE",
+          "path": "/idp/api/passkeys/{credentialId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 409,
+          "file": "a-person-whose-only-sign-in-is-one-passkey-calling-with-a-bearer/deletePasskey.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
             "listFilteredTo": null
           }
         }

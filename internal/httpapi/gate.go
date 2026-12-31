@@ -69,14 +69,6 @@ func browserSession(h *Handler, ctx context.Context, r *http.Request) callerResu
 	return h.requireBrowserSession(ctx, r)
 }
 
-// sessionAlone also refuses a session beside an Authorization header.
-func sessionAlone(h *Handler, ctx context.Context, r *http.Request) callerResult {
-	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
-		return callerResult{err: idpcrypto.AccessDenied("browser session required")}
-	}
-	return h.requireBrowserSession(ctx, r)
-}
-
 func sessionOrCLIBearer(h *Handler, ctx context.Context, r *http.Request) callerResult {
 	return h.requireSessionOrCLIBearer(ctx, r)
 }
@@ -187,13 +179,13 @@ func liveServiceClient(h *Handler, ctx context.Context, r *http.Request) callerR
 // callers are who may call the operations.
 var callers = map[apicall.Operation]caller{
 	apigen.OpSetPassword:   browserSession,
-	apigen.OpListPasskeys:  sessionAlone,
-	apigen.OpDeletePasskey: sessionAlone,
+	apigen.OpListPasskeys:  person,
+	apigen.OpDeletePasskey: person,
 
 	apigen.OpListRememberedDevices:  sessionOrCLIBearer,
 	apigen.OpRevokeRememberedDevice: sessionOrCLIBearer,
-	apigen.OpListDevices:            browserSession,
-	apigen.OpRevokeDevice:           browserSession,
+	apigen.OpListDevices:            person,
+	apigen.OpRevokeDevice:           person,
 	apigen.OpListWorkstations:       browserSession,
 	apigen.OpRevokeWorkstation:      browserSession,
 

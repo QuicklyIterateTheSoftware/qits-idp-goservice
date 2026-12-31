@@ -12,6 +12,7 @@ package contracts_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/pact-foundation/pact-go/v2/models"
@@ -50,7 +51,11 @@ func start(t *testing.T) (*testkit.Env, *states) {
 	if err != nil {
 		t.Fatalf("let %s commission admin agents: %v", stateCaller, err)
 	}
-	return env, newStates(t, env)
+	doorSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(doorSrv.Close)
+	return env, newStates(t, env, doorSrv.URL)
 }
 
 func TestOpenAPI(t *testing.T) {

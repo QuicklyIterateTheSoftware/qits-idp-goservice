@@ -111,12 +111,13 @@ type stateResult struct {
 }
 
 type states struct {
-	t   *testing.T
-	env *testkit.Env
+	t             *testing.T
+	env           *testkit.Env
+	publicDoorURL string
 }
 
-func newStates(t *testing.T, env *testkit.Env) *states {
-	return &states{t: t, env: env}
+func newStates(t *testing.T, env *testkit.Env, publicDoorURL string) *states {
+	return &states{t: t, env: env, publicDoorURL: publicDoorURL}
 }
 
 func (s *states) ctx() context.Context { return context.Background() }
@@ -380,6 +381,26 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				uniqueTokens: []string{rem.Session.Token, rem.Secret, tok.AccessToken},
 			}
 		},
+		"a remembered device, read with a bearer": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			acct := s.person(true)
+			rem, err := s.env.Devices.Remember(s.ctx(), acct, "contract-browser/1.0")
+			if err != nil {
+				s.t.Fatalf("remember device: %v", err)
+			}
+			tok, err := s.env.Tokens.ForPublicClient(s.env.Cfg.CLIClient, acct.UserID, acct.Roles)
+			if err != nil {
+				s.t.Fatalf("mint cli token: %v", err)
+			}
+			return stateResult{
+				params: map[string]string{
+					"authorization": "Bearer " + tok.AccessToken,
+					"deviceId":      rem.DeviceID.String(),
+					"userId":        acct.UserID.String(),
+				},
+				uniqueTokens: []string{tok.AccessToken},
+			}
+		},
 		"a registered passkey": func(_ map[string]any) stateResult {
 			acct := s.person(true)
 			older := uuid.New().String()
@@ -409,6 +430,64 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 					"userId":            acct.UserID.String(),
 				},
 				uniqueTokens: []string{opened.Token},
+			}
+		},
+		"a registered passkey, read with a bearer": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			acct := s.person(true)
+			older := uuid.New().String()
+			newer := uuid.New().String()
+			for _, cid := range []string{older, newer} {
+				if err := s.env.Users.AddPasskey(s.ctx(), acct.UserID, domain.NewPasskey{
+					CredentialID:       cid,
+					AAGUID:             uuid.Nil,
+					PublicKeySPKI:      []byte{1, 2, 3, 4},
+					PublicKeyAlgorithm: -7,
+					Counter:            0,
+				}); err != nil {
+					s.t.Fatalf("add passkey: %v", err)
+				}
+			}
+			backdated := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+			_, _ = s.env.Pool.Exec(s.ctx(), "UPDATE idp_webauthn_credential SET created_at = $1 WHERE credential_id = $2", backdated, older)
+			tok, err := s.env.Tokens.ForPublicClient(s.env.Cfg.CLIClient, acct.UserID, acct.Roles)
+			if err != nil {
+				s.t.Fatalf("mint cli token: %v", err)
+			}
+			return stateResult{
+				params: map[string]string{
+					"authorization":     "Bearer " + tok.AccessToken,
+					"credentialId":      newer,
+					"otherCredentialId": older,
+					"userId":            acct.UserID.String(),
+				},
+				uniqueTokens: []string{tok.AccessToken},
+			}
+		},
+		"a person whose only sign-in is one passkey, calling with a bearer": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			acct := s.person(true)
+			cid := uuid.New().String()
+			if err := s.env.Users.AddPasskey(s.ctx(), acct.UserID, domain.NewPasskey{
+				CredentialID:       cid,
+				AAGUID:             uuid.Nil,
+				PublicKeySPKI:      []byte{1, 2, 3, 4},
+				PublicKeyAlgorithm: -7,
+				Counter:            0,
+			}); err != nil {
+				s.t.Fatalf("add passkey: %v", err)
+			}
+			tok, err := s.env.Tokens.ForPublicClient(s.env.Cfg.CLIClient, acct.UserID, acct.Roles)
+			if err != nil {
+				s.t.Fatalf("mint cli token: %v", err)
+			}
+			return stateResult{
+				params: map[string]string{
+					"authorization": "Bearer " + tok.AccessToken,
+					"credentialId":  cid,
+					"userId":        acct.UserID.String(),
+				},
+				uniqueTokens: []string{tok.AccessToken},
 			}
 		},
 		"a database service client": func(_ map[string]any) stateResult {
@@ -533,6 +612,10 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				params:       cloneWith(adm.params, "username", other.Username),
 				uniqueTokens: adm.uniqueTokens,
 			}
+		},
+		"an admin signed in to the CLI making an invitation that connects a device": func(_ map[string]any) stateResult {
+			s.env.Handler.Door.PublicOrigin = s.publicDoorURL
+			return s.adminBearer()
 		},
 		"a person without the admin role signed in to the CLI": func(_ map[string]any) stateResult {
 			s.installContractKey()
@@ -703,6 +786,27 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 				uniqueTokens: []string{opened.Token},
 			}
 		},
+		"a person signed in to the CLI and to git, read with a bearer": func(_ map[string]any) stateResult {
+			s.installContractKey()
+			acct := s.person(true)
+			older := s.signInPublic(s.env.Cfg.CLIClient, acct.UserID)
+			newer := s.signInPublic(s.env.Cfg.WorkstationClient, acct.UserID)
+			backdated := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+			_, _ = s.env.Pool.Exec(s.ctx(), "UPDATE idp_workstation_refresh_token SET created_at = $1 WHERE family_id = $2", backdated, older)
+			tok, err := s.env.Tokens.ForPublicClient(s.env.Cfg.CLIClient, acct.UserID, acct.Roles)
+			if err != nil {
+				s.t.Fatalf("mint cli token: %v", err)
+			}
+			return stateResult{
+				params: map[string]string{
+					"authorization": "Bearer " + tok.AccessToken,
+					"familyId":      newer.String(),
+					"otherFamilyId": older.String(),
+					"userId":        acct.UserID.String(),
+				},
+				uniqueTokens: []string{tok.AccessToken},
+			}
+		},
 		"a token-exchange actor exchanging a person's token": func(_ map[string]any) stateResult {
 			auth := s.ensureExchangeActor()
 			sub := s.personsToken()
@@ -836,7 +940,15 @@ func (s *states) all() map[string]func(stated map[string]any) stateResult {
 			return s.commissioning("contextId", stateProjectAgentCtx, "projectId", uuid.New().String())
 		},
 	}
-	return m
+	out := make(map[string]func(map[string]any) stateResult, len(m))
+	for name, fn := range m {
+		fn := fn
+		out[name] = func(stated map[string]any) stateResult {
+			s.env.Handler.Door.PublicOrigin = ""
+			return fn(stated)
+		}
+	}
+	return out
 }
 
 func (s *states) pactHandlers() map[string]func(map[string]any) map[string]string {

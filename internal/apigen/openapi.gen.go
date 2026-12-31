@@ -968,8 +968,12 @@ func ListDevices200(body []Device) ListDevicesAnswer {
 	return ListDevicesAnswer{apicall.JSON(200, body)}
 }
 
-// ListDevices401 answers 401. No live session cookie. A bearer is not read here.
+// ListDevices401 answers 401. No live session cookie and no bearer, or an invalid bearer.
 func ListDevices401() ListDevicesAnswer { return ListDevicesAnswer{apicall.Empty(401)} }
+
+// ListDevices403 answers 403. Not a person. Every service client, commissioned token,
+// workstation token, and exchanged token is refused.
+func ListDevices403() ListDevicesAnswer { return ListDevicesAnswer{apicall.Empty(403)} }
 
 // ListDevices500 answers 500. The idp could not answer
 func ListDevices500(body OAuthError) ListDevicesAnswer {
@@ -996,11 +1000,12 @@ func (a RevokeDeviceAnswer) With(name, value string) RevokeDeviceAnswer {
 // RevokeDevice204 answers 204. No Content
 func RevokeDevice204() RevokeDeviceAnswer { return RevokeDeviceAnswer{apicall.Empty(204)} }
 
-// RevokeDevice401 answers 401. No live session cookie. A bearer is not read here.
+// RevokeDevice401 answers 401. No live session cookie and no bearer, or an invalid bearer.
 func RevokeDevice401() RevokeDeviceAnswer { return RevokeDeviceAnswer{apicall.Empty(401)} }
 
-// RevokeDevice403 answers 403. A request that changes something and does not come from a page
-// of the platform.
+// RevokeDevice403 answers 403. Not a person (every service client, commissioned token,
+// workstation token, and exchanged token is refused), or a cookie request that does not come
+// from a page of the platform.
 func RevokeDevice403() RevokeDeviceAnswer { return RevokeDeviceAnswer{apicall.Empty(403)} }
 
 // RevokeDevice404 answers 404. Nothing of the caller has this id or value
@@ -1088,11 +1093,11 @@ func ListPasskeys200(body []Passkey) ListPasskeysAnswer {
 	return ListPasskeysAnswer{apicall.JSON(200, body)}
 }
 
-// ListPasskeys401 answers 401. No live session cookie.
+// ListPasskeys401 answers 401. No live session cookie and no bearer, or an invalid bearer.
 func ListPasskeys401() ListPasskeysAnswer { return ListPasskeysAnswer{apicall.Empty(401)} }
 
-// ListPasskeys403 answers 403. The request carries an Authorization header. Only the browser
-// session is taken here.
+// ListPasskeys403 answers 403. Not a person. Every service client, commissioned token,
+// workstation token, and exchanged token is refused.
 func ListPasskeys403() ListPasskeysAnswer { return ListPasskeysAnswer{apicall.Empty(403)} }
 
 // ListPasskeys500 answers 500. The idp could not answer
@@ -1122,11 +1127,12 @@ func (a DeletePasskeyAnswer) With(name, value string) DeletePasskeyAnswer {
 // DeletePasskey204 answers 204. No Content
 func DeletePasskey204() DeletePasskeyAnswer { return DeletePasskeyAnswer{apicall.Empty(204)} }
 
-// DeletePasskey401 answers 401. No live session cookie.
+// DeletePasskey401 answers 401. No live session cookie and no bearer, or an invalid bearer.
 func DeletePasskey401() DeletePasskeyAnswer { return DeletePasskeyAnswer{apicall.Empty(401)} }
 
-// DeletePasskey403 answers 403. The request carries an Authorization header. Only the browser
-// session is taken here.
+// DeletePasskey403 answers 403. Not a person (every service client, commissioned token,
+// workstation token, and exchanged token is refused), or a cookie request that does not come
+// from a page of the platform.
 func DeletePasskey403() DeletePasskeyAnswer { return DeletePasskeyAnswer{apicall.Empty(403)} }
 
 // DeletePasskey404 answers 404. Nothing of the caller has this id or value

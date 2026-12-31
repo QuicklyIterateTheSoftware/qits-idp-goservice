@@ -1208,8 +1208,9 @@ paths:
     get:
       operationId: listDevices
       security:
+      - SecurityScheme: []
       - Session: []
-      x-qits-any-caller: "Any person by the browser session. It lists the person's own sign-ins."
+      x-qits-any-caller: "Any person, by their own bearer or browser session. It lists the person's own sign-ins."
       responses:
         "200":
           description: OK
@@ -1220,7 +1221,9 @@ paths:
                 items:
                   $ref: "#/components/schemas/Device"
         "401":
-          description: "No live session cookie. A bearer is not read here."
+          description: "No live session cookie and no bearer, or an invalid bearer."
+        "403":
+          description: "Not a person. Every service client, commissioned token, workstation token, and exchanged token is refused."
         "500":
           description: "The idp could not answer"
           content:
@@ -1234,8 +1237,9 @@ paths:
     delete:
       operationId: revokeDevice
       security:
+      - SecurityScheme: []
       - Session: []
-      x-qits-any-caller: "Any person by the browser session. It ends one of the person's own sign-ins."
+      x-qits-any-caller: "Any person, by their own bearer or browser session. It ends one of the person's own sign-ins."
       parameters:
       - name: familyId
         in: path
@@ -1246,9 +1250,9 @@ paths:
         "204":
           description: No Content
         "401":
-          description: "No live session cookie. A bearer is not read here."
+          description: "No live session cookie and no bearer, or an invalid bearer."
         "403":
-          description: "A request that changes something and does not come from a page of the platform."
+          description: "Not a person (every service client, commissioned token, workstation token, and exchanged token is refused), or a cookie request that does not come from a page of the platform."
         "404":
           description: "Nothing of the caller has this id or value"
           content:
@@ -1312,8 +1316,9 @@ paths:
     get:
       operationId: listPasskeys
       security:
+      - SecurityScheme: []
       - Session: []
-      x-qits-any-caller: "Any person by the browser session. It lists the person's own passkeys."
+      x-qits-any-caller: "Any person, by their own bearer or browser session. It lists the person's own passkeys."
       responses:
         "200":
           description: OK
@@ -1324,9 +1329,9 @@ paths:
                 items:
                   $ref: "#/components/schemas/Passkey"
         "401":
-          description: "No live session cookie."
+          description: "No live session cookie and no bearer, or an invalid bearer."
         "403":
-          description: "The request carries an Authorization header. Only the browser session is taken here."
+          description: "Not a person. Every service client, commissioned token, workstation token, and exchanged token is refused."
         "500":
           description: "The idp could not answer"
           content:
@@ -1340,8 +1345,9 @@ paths:
     delete:
       operationId: deletePasskey
       security:
+      - SecurityScheme: []
       - Session: []
-      x-qits-any-caller: "Any person by the browser session. It removes one of the person's own passkeys."
+      x-qits-any-caller: "Any person, by their own bearer or browser session. It removes one of the person's own passkeys."
       parameters:
       - name: credentialId
         in: path
@@ -1352,9 +1358,9 @@ paths:
         "204":
           description: No Content
         "401":
-          description: "No live session cookie."
+          description: "No live session cookie and no bearer, or an invalid bearer."
         "403":
-          description: "The request carries an Authorization header. Only the browser session is taken here."
+          description: "Not a person (every service client, commissioned token, workstation token, and exchanged token is refused), or a cookie request that does not come from a page of the platform."
         "404":
           description: "Nothing of the caller has this id or value"
           content:

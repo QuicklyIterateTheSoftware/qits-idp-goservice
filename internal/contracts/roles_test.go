@@ -38,8 +38,8 @@ func TestRoles(t *testing.T) {
 		exceptions[op+" any token"] = basicOnly
 	}
 	for _, op := range []string{
-		"logout", "setPassword", "listPasskeys", "deletePasskey",
-		"listDevices", "revokeDevice", "listWorkstations", "revokeWorkstation",
+		"logout", "setPassword",
+		"listWorkstations", "revokeWorkstation",
 	} {
 		exceptions[op+" any token"] = sessionOnly
 	}

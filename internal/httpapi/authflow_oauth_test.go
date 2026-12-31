@@ -438,6 +438,102 @@ func TestAuthflowDevicesListNamesEveryFamilyAndRevokesOne(t *testing.T) {
 	}
 }
 
+func TestAuthflowDevicesPersonBearer(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{
+		Adopt: map[string]string{
+			"dev-qits-egress": "egress-secret",
+		},
+	})
+	acct, session := signedIn(t, env, "devices-bearer")
+	_, otherSession := signedIn(t, env, "devices-other")
+	page := authflowCLIPage(env)
+	authflowExpect(t, authflowToken(t, env, authflowCodeGrant("qits-cli", page, authflowCode(t, env, session, "qits-cli", page, ""), authflowVerifier), nil), http.StatusOK, "")
+	git := authflowToken(t, env, authflowCodeGrant("qits-git-workstation", authflowGitRedirect, authflowCode(t, env, session, "qits-git-workstation", authflowGitRedirect, ""), authflowVerifier), nil)
+	authflowExpect(t, git, http.StatusOK, "")
+	authflowExpect(t, authflowToken(t, env, authflowCodeGrant("qits-cli", page, authflowCode(t, env, otherSession, "qits-cli", page, ""), authflowVerifier), nil), http.StatusOK, "")
+
+	cli, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, acct.UserID, acct.Roles)
+	if err != nil {
+		t.Fatalf("cli token: %v", err)
+	}
+	spa, err := env.Tokens.ForPublicClient(env.Cfg.SPAClient, acct.UserID, acct.Roles)
+	if err != nil {
+		t.Fatalf("spa token: %v", err)
+	}
+	workstation, err := env.Tokens.ForPublicClient(env.Cfg.WorkstationClient, acct.UserID, acct.Roles)
+	if err != nil {
+		t.Fatalf("workstation token: %v", err)
+	}
+	egress, _, ok, err := env.ServiceClients.Authenticate(context.Background(), "dev-qits-egress", "egress-secret")
+	if err != nil || !ok {
+		t.Fatalf("auth egress: ok=%v err=%v", ok, err)
+	}
+	svcTok, err := env.Tokens.ForClient(context.Background(), egress)
+	if err != nil {
+		t.Fatalf("service token: %v", err)
+	}
+	exchanged, _, err := env.Tokens.Exchanged(context.Background(), egress, cli.AccessToken, env.CommissionedTokens)
+	if err != nil {
+		t.Fatalf("exchanged token: %v", err)
+	}
+	commissioned, err := env.CommissionedTokens.Commission(context.Background(), "dev-qits-egress", "ci-run", "run-1", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("commission token: %v", err)
+	}
+
+	// Person CLI and SPA bearers list own devices without a session cookie.
+	var families []map[string]any
+	for _, tok := range []string{cli.AccessToken, spa.AccessToken} {
+		r := authflowCall(t, env, http.MethodGet, "/idp/api/devices", map[string]string{"Authorization": "Bearer " + tok}, "")
+		authflowExpect(t, r, http.StatusOK, "")
+		authflowDecode(t, r.Raw, &families)
+		if len(families) != 2 {
+			t.Fatalf("listed %s, want 2 families", r.Raw)
+		}
+	}
+	var gitFamily string
+	for _, f := range families {
+		if f["clientId"] == "qits-git-workstation" {
+			gitFamily = f["id"].(string)
+		}
+	}
+
+	// Invalid bearer is 401.
+	authflowExpect(t, authflowCall(t, env, http.MethodGet, "/idp/api/devices", map[string]string{"Authorization": "Bearer not-a-jwt"}, ""), http.StatusUnauthorized, "invalid_token")
+	authflowExpect(t, authflowCall(t, env, http.MethodDelete, "/idp/api/devices/"+gitFamily, map[string]string{"Authorization": "Bearer not-a-jwt"}, ""), http.StatusUnauthorized, "invalid_token")
+
+	// Exchanged, workstation, service, commissioned, and Basic credentials are refused (403).
+	for _, tc := range []struct {
+		name string
+		auth string
+	}{
+		{"exchanged token", "Bearer " + exchanged.AccessToken},
+		{"workstation token", "Bearer " + workstation.AccessToken},
+		{"service client jwt", "Bearer " + svcTok.AccessToken},
+		{"commissioned token", "Bearer " + commissioned.Token},
+		{"basic auth", basicHeader("someone", "secret")},
+	} {
+		if r := authflowCall(t, env, http.MethodGet, "/idp/api/devices", map[string]string{"Authorization": tc.auth}, ""); r.Status != http.StatusForbidden || r.str("error") != "access_denied" {
+			t.Fatalf("%s GET: status=%d body=%s", tc.name, r.Status, r.Raw)
+		}
+		if r := authflowCall(t, env, http.MethodDelete, "/idp/api/devices/"+gitFamily, map[string]string{"Authorization": tc.auth}, ""); r.Status != http.StatusForbidden || r.str("error") != "access_denied" {
+			t.Fatalf("%s DELETE: status=%d body=%s", tc.name, r.Status, r.Raw)
+		}
+	}
+
+	// Foreign family ID is 404 via bearer.
+	otherBrowser := authflowNewBrowser(t, env)
+	otherBrowser.cookies["qits-session"] = otherSession
+	var otherFamilies []map[string]any
+	authflowDecode(t, otherBrowser.do(http.MethodGet, "/idp/api/devices", nil).Raw, &otherFamilies)
+	foreignFamily := otherFamilies[0]["id"].(string)
+	authflowExpect(t, authflowCall(t, env, http.MethodDelete, "/idp/api/devices/"+foreignFamily, map[string]string{"Authorization": "Bearer " + spa.AccessToken}, ""), http.StatusNotFound, "not_found")
+
+	// Person bearer revokes own family (204) and invalidates its refresh token.
+	authflowExpect(t, authflowCall(t, env, http.MethodDelete, "/idp/api/devices/"+gitFamily, map[string]string{"Authorization": "Bearer " + spa.AccessToken}, ""), http.StatusNoContent, "")
+	authflowExpect(t, authflowToken(t, env, authflowRefreshGrant("qits-git-workstation", git.str("refresh_token")), nil), http.StatusBadRequest, "invalid_grant")
+}
+
 // SpaOAuthTest: the platform SPA's https callbacks on a public installation.
 func TestAuthflowSPAOAuth(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{Domain: "wohlben.eu"})

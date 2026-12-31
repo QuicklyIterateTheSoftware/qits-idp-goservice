@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	idpcrypto "qits.wohlben.eu/qits-idp-goservice/internal/crypto"
 	"qits.wohlben.eu/qits-idp-goservice/internal/testkit"
 )
 
@@ -129,14 +130,50 @@ func TestAuthflowPasskeyRemoval(t *testing.T) {
 	authflowExpect(t, authflowNewBrowser(t, env).do(http.MethodPost, "/idp/api/auth/login", map[string]any{"username": acct.username, "password": "a password"}), http.StatusOK, "")
 }
 
-// PasskeysTest#noSessionIs401OnBothDoors and #aBearerIs403OnBothDoorsEvenBesideALiveSession
-func TestAuthflowPasskeyDoorsNeedABrowserSession(t *testing.T) {
-	env := testkit.Start(t, testkit.Options{})
+// PasskeysTest: unauthenticated callers get 401, a person's CLI/SPA bearer works on both doors
+// (still refusing foreign IDs with 404 and the last passkey with 409), and exchanged, workstation,
+// service, commissioned, and Basic credentials are refused.
+func TestAuthflowPasskeyDoorsNeedAPerson(t *testing.T) {
+	env := testkit.Start(t, testkit.Options{
+		Adopt: map[string]string{
+			"dev-qits-egress": "egress-secret",
+		},
+	})
 	acct := authflowPasskeyAccount(t, env)
-	id := acct.key.credentialID()
-	cli, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, acct.userID, []string{"qits:admin"})
+	second := authflowNewAuthenticator(t, env, "none")
+	acct.addPasskey(t, second)
+	firstID := acct.key.credentialID()
+	secondID := second.credentialID()
+	theirs := authflowPasskeyAccount(t, env)
+	foreignID := theirs.key.credentialID()
+
+	cli, err := env.Tokens.ForPublicClient(env.Cfg.CLIClient, acct.userID, []string{idpcrypto.RoleAdmin})
 	if err != nil {
 		t.Fatalf("cli token: %v", err)
+	}
+	spa, err := env.Tokens.ForPublicClient(env.Cfg.SPAClient, acct.userID, []string{idpcrypto.RoleAdmin})
+	if err != nil {
+		t.Fatalf("spa token: %v", err)
+	}
+	workstation, err := env.Tokens.ForPublicClient(env.Cfg.WorkstationClient, acct.userID, []string{idpcrypto.RoleAdmin})
+	if err != nil {
+		t.Fatalf("workstation token: %v", err)
+	}
+	egress, _, ok, err := env.ServiceClients.Authenticate(context.Background(), "dev-qits-egress", "egress-secret")
+	if err != nil || !ok {
+		t.Fatalf("auth egress: ok=%v err=%v", ok, err)
+	}
+	svcTok, err := env.Tokens.ForClient(context.Background(), egress)
+	if err != nil {
+		t.Fatalf("service token: %v", err)
+	}
+	exchanged, _, err := env.Tokens.Exchanged(context.Background(), egress, cli.AccessToken, env.CommissionedTokens)
+	if err != nil {
+		t.Fatalf("exchanged token: %v", err)
+	}
+	commissioned, err := env.CommissionedTokens.Commission(context.Background(), "dev-qits-egress", "ci-run", "run-1", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("commission token: %v", err)
 	}
 
 	for _, session := range []string{"", "not-a-session"} {
@@ -149,17 +186,64 @@ func TestAuthflowPasskeyDoorsNeedABrowserSession(t *testing.T) {
 		if r.Header.Get("WWW-Authenticate") != "" {
 			t.Fatalf("no Basic challenge on the user surface: %q", r.Header.Get("WWW-Authenticate"))
 		}
-		authflowExpect(t, b.do(http.MethodDelete, "/idp/api/passkeys/"+id, nil), http.StatusUnauthorized, "invalid_credentials")
+		authflowExpect(t, b.do(http.MethodDelete, "/idp/api/passkeys/"+firstID, nil), http.StatusUnauthorized, "invalid_credentials")
 	}
 
-	for _, auth := range []string{"Bearer " + cli.AccessToken, "Bearer anything", basicHeader("someone", "secret")} {
+	// Invalid bearer is 401.
+	bad := authflowCall(t, env, http.MethodGet, "/idp/api/passkeys", map[string]string{"Authorization": "Bearer anything"}, "")
+	authflowExpect(t, bad, http.StatusUnauthorized, "invalid_token")
+	badDel := authflowCall(t, env, http.MethodDelete, "/idp/api/passkeys/"+firstID, map[string]string{"Authorization": "Bearer anything"}, "")
+	authflowExpect(t, badDel, http.StatusUnauthorized, "invalid_token")
+
+	// Non-person and exchanged credentials are 403 even beside a live session cookie.
+	for _, tc := range []struct {
+		name string
+		auth string
+	}{
+		{"exchanged token", "Bearer " + exchanged.AccessToken},
+		{"workstation token", "Bearer " + workstation.AccessToken},
+		{"service client jwt", "Bearer " + svcTok.AccessToken},
+		{"commissioned token", "Bearer " + commissioned.Token},
+		{"basic auth", basicHeader("someone", "secret")},
+	} {
 		b := authflowNewBrowser(t, env)
 		b.cookies["qits-session"] = acct.browser.cookies["qits-session"]
-		b.headers["Authorization"] = auth
-		authflowExpect(t, b.do(http.MethodGet, "/idp/api/passkeys", nil), http.StatusForbidden, "access_denied")
-		authflowExpect(t, b.do(http.MethodDelete, "/idp/api/passkeys/"+id, nil), http.StatusForbidden, "access_denied")
+		b.headers["Authorization"] = tc.auth
+		if r := b.do(http.MethodGet, "/idp/api/passkeys", nil); r.Status != http.StatusForbidden || r.str("error") != "access_denied" {
+			t.Fatalf("%s GET: status=%d body=%s", tc.name, r.Status, r.Raw)
+		}
+		if r := b.do(http.MethodDelete, "/idp/api/passkeys/"+firstID, nil); r.Status != http.StatusForbidden || r.str("error") != "access_denied" {
+			t.Fatalf("%s DELETE: status=%d body=%s", tc.name, r.Status, r.Raw)
+		}
 	}
-	if got := authflowCredentialIDs(t, env, acct.userID); len(got) != 1 {
-		t.Fatalf("a refused delete removed the passkey: %v", got)
+
+	// Person CLI and SPA bearers succeed without cookies.
+	for _, tok := range []string{cli.AccessToken, spa.AccessToken} {
+		r := authflowCall(t, env, http.MethodGet, "/idp/api/passkeys", map[string]string{"Authorization": "Bearer " + tok}, "")
+		authflowExpect(t, r, http.StatusOK, "")
+		var listed []map[string]any
+		authflowDecode(t, r.Raw, &listed)
+		if len(listed) != 2 {
+			t.Fatalf("listed %s, want 2 passkeys", r.Raw)
+		}
+	}
+
+	// Foreign credential ID is 404 via bearer.
+	authflowExpect(t, authflowCall(t, env, http.MethodDelete, "/idp/api/passkeys/"+foreignID, map[string]string{"Authorization": "Bearer " + spa.AccessToken}, ""), http.StatusNotFound, "not_found")
+	if got := authflowCredentialIDs(t, env, theirs.userID); len(got) != 1 || got[0] != foreignID {
+		t.Fatalf("foreign passkey removed: %v", got)
+	}
+
+	// Removing one of two passkeys via person bearer succeeds (204).
+	authflowExpect(t, authflowCall(t, env, http.MethodDelete, "/idp/api/passkeys/"+secondID, map[string]string{"Authorization": "Bearer " + spa.AccessToken}, ""), http.StatusNoContent, "")
+	if got := authflowCredentialIDs(t, env, acct.userID); len(got) != 1 || got[0] != firstID {
+		t.Fatalf("remaining = %v, want [%s]", got, firstID)
+	}
+
+	// Deleting the last passkey without a password still returns 409 via person bearer.
+	last := authflowCall(t, env, http.MethodDelete, "/idp/api/passkeys/"+firstID, map[string]string{"Authorization": "Bearer " + cli.AccessToken}, "")
+	authflowExpect(t, last, http.StatusConflict, "conflict")
+	if got := authflowCredentialIDs(t, env, acct.userID); len(got) != 1 || got[0] != firstID {
+		t.Fatalf("last passkey removed: %v", got)
 	}
 }
