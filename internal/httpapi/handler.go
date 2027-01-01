@@ -112,6 +112,7 @@ func (h *Handler) Build() http.Handler {
 	h.RegisterDocumented(mux)
 	mux.HandleFunc("GET "+connect.PrivatePage+"{$}", h.Join.Page)
 	mux.HandleFunc("GET "+connect.PrivatePage+"apk", h.Join.APK)
+	mux.HandleFunc("GET "+connect.PrivatePage+"apk/manifest", h.Join.APKManifest)
 	mux.HandleFunc("GET "+connect.PrivatePage+"cli", h.Join.CLI)
 	mux.HandleFunc("GET "+connect.PrivatePage+"cli/{platform}", h.Join.CLIVariant)
 

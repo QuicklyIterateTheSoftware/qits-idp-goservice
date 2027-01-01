@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect a device to qits</title>
 <!--
-  The page that connects a device (qits-5479). It is served at https://<public host>/connect/ and at https://idp.qits.<domain>/idp/join/, so every address in it is relative. Everything it needs is inline, and it sends one request: its own redeem. The public
-  ingress sandboxes it, so that request comes from the origin "null".
+  The page that connects a device (qits-5479). It is served at https://<public host>/connect/ and at https://idp.qits.<domain>/idp/join/, so every address in it is relative. Everything it needs is inline, and it only calls its own redeem and onboarding APK download endpoints. The public
+  ingress sandboxes it, so those requests come from the origin "null".
 
   THE PRIVATE KEY NEVER LEAVES THIS PAGE. It is made here with WebCrypto, kept in one variable, written
   into the config shown below, and nowhere else (internal/connect's test holds the script to that).
@@ -21,12 +21,12 @@
 <style>
 :root {
   --bg: #f6f7f9; --fg: #16181d; --muted: #5b6270; --card: #ffffff; --line: #d9dde4;
-  --accent: #2557d6; --accent-fg: #ffffff; --bad: #b42318; --good: #12783d; --code: #f0f2f5;
+  --accent: #2557d6; --accent-fg: #ffffff; --bad: #b42318; --good: #12783d; --warn: #b45309; --code: #f0f2f5;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111318; --fg: #e8eaee; --muted: #9aa1ad; --card: #1a1d24; --line: #2c313b;
-    --accent: #7aa2ff; --accent-fg: #0b0d12; --bad: #ff8a80; --good: #6fd49a; --code: #22262e;
+    --accent: #7aa2ff; --accent-fg: #0b0d12; --bad: #ff8a80; --good: #6fd49a; --warn: #f59e0b; --code: #22262e;
   }
 }
 * { box-sizing: border-box; }
@@ -61,6 +61,20 @@ code, .addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 a { color: var(--accent); }
 ol { padding-left: 1.25rem; margin: 0 0 12px; }
 li { margin-bottom: 6px; }
+.apk-dl { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0 14px; }
+.apk-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 0.9rem; margin-bottom: 8px; }
+.apk-bar { height: 10px; background: var(--code); border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
+.apk-bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 120ms linear; }
+.apk-bar-fill.done { background: var(--good); }
+.apk-segs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.apk-seg { font-size: 0.75rem; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--card); }
+.apk-seg.active { border-color: var(--accent); color: var(--accent); }
+.apk-seg.ok { border-color: var(--good); color: var(--good); }
+.apk-seg.retry { border-color: var(--warn); color: var(--warn); }
+.apk-seg.failed { border-color: var(--bad); color: var(--bad); }
+.apk-dl button { margin-top: 8px; padding: 6px 12px; font-size: 0.875rem; }
+.apk-dl .error { margin-top: 6px; margin-bottom: 4px; font-size: 0.875rem; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -127,6 +141,23 @@ li { margin-bottom: 6px; }
   <section id="downloads" hidden>
     <h2>Apps and tools</h2>
     <p>The qits app for Android: <a id="apk-link" href="#" rel="noreferrer">download the APK</a></p>
+    <div id="apk-dl" class="apk-dl" hidden>
+      <div class="apk-head">
+        <span id="apk-status" aria-live="polite"></span>
+        <span id="apk-meta" class="hint"></span>
+      </div>
+      <div id="apk-bar" class="apk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="apk-bar-fill" class="apk-bar-fill"></div>
+      </div>
+      <div id="apk-segs" class="apk-segs" aria-label="Segment verification status"></div>
+      <p id="apk-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button id="apk-save" type="button" hidden>Save APK</button>
+        <button id="apk-retry" type="button" class="quiet" hidden>Retry</button>
+        <button id="apk-cancel" type="button" class="quiet" hidden>Cancel</button>
+        <a id="apk-direct" class="hint" href="#" rel="noreferrer" hidden>Direct download</a>
+      </div>
+    </div>
     <div id="cli-links"></div>
     <p class="hint">The CLI needs the token of your link. If a download is unavailable or interrupted by an update,
       try again — connecting your device still works. If a download does not start from this page, open its link in a new tab.</p>
@@ -153,15 +184,84 @@ li { margin-bottom: 6px; }
   var base = location.pathname.replace(/\/?$/, "/");
   var redeem = base + "redeem";
   function withKey(address, key) { return key ? address + "?k=" + encodeURIComponent(key) : address; }
+  var fromQuery = /(?:^\?|&)k=([^&]+)/.exec(location.search || "");
+  var queryKey = fromQuery ? decodeURIComponent(fromQuery[1]) : "";
+  function downloadKey() { return keyOf($("token").value.trim()) || queryKey; }
+
+  // ---- segmented APK downloader state
+  var APK_FILENAME = "qits-landing-kotlinapp.apk";
+  var APK_MIME = "application/vnd.android.package-archive";
+  var APK_READ_TIMEOUT_MS = 30000;
+  var APK_MAX_ATTEMPTS = 5;
+  var APK_BACKOFF_MS = [1000, 2000, 4000, 8000];
+  var APK_MAX_RESTARTS = 2;
+
+  var apkState = {
+    gen: 0,
+    running: false,
+    key: "",
+    controller: null,
+    manifest: null,
+    chunks: [],
+    segState: [],
+    segBytes: [],
+    segEls: [],
+    restarts: 0,
+    blobUrl: null,
+    samples: [],
+    totalReceived: 0,
+    lastRender: 0
+  };
+
+  function resetApkDownload(hidePanel) {
+    apkState.gen++;
+    apkState.running = false;
+    if (apkState.controller) {
+      try { apkState.controller.abort(); } catch (e) { /* ignore */ }
+      apkState.controller = null;
+    }
+    if (apkState.blobUrl) {
+      try { URL.revokeObjectURL(apkState.blobUrl); } catch (e) { /* ignore */ }
+      apkState.blobUrl = null;
+    }
+    apkState.manifest = null;
+    apkState.chunks = [];
+    apkState.segState = [];
+    apkState.segBytes = [];
+    apkState.segEls = [];
+    apkState.restarts = 0;
+    apkState.samples = [];
+    apkState.totalReceived = 0;
+    apkState.lastRender = 0;
+    apkState.key = "";
+    var segBox = $("apk-segs");
+    while (segBox.firstChild) { segBox.removeChild(segBox.firstChild); }
+    $("apk-bar-fill").style.width = "0%";
+    $("apk-bar-fill").className = "apk-bar-fill";
+    $("apk-bar").setAttribute("aria-valuenow", "0");
+    $("apk-status").textContent = "";
+    $("apk-meta").textContent = "";
+    $("apk-error").hidden = true;
+    $("apk-error").textContent = "";
+    $("apk-save").hidden = true;
+    $("apk-retry").hidden = true;
+    $("apk-cancel").hidden = true;
+    $("apk-direct").hidden = true;
+    if (hidePanel) { $("apk-dl").hidden = true; }
+  }
 
   // What the token in the field is good for: its link for the app, and the downloads.
   function showLinks() {
-    var token = $("token").value.trim(), key = keyOf(token);
+    var token = $("token").value.trim(), key = keyOf(token), dlKey = key || queryKey;
     $("app-step").hidden = !key;
     $("link").value = key ? location.origin + withKey(location.pathname, key) + "#t=" + token : "";
     if (!cfg.downloads) { return; }
     $("downloads").hidden = false;
-    $("apk-link").href = withKey(base + "apk", key);
+    $("apk-link").href = withKey(base + "apk", dlKey);
+    $("apk-direct").href = withKey(base + "apk", dlKey);
+    if (apkState.key && apkState.key !== dlKey) {
+      resetApkDownload(true);
+    }
     var cliBox = $("cli-links");
     while (cliBox.firstChild) { cliBox.removeChild(cliBox.firstChild); }
     var variants = cfg.cli || [];
@@ -170,7 +270,7 @@ li { margin-bottom: 6px; }
       var p = document.createElement("p");
       p.appendChild(document.createTextNode("The qits CLI for " + v.label + ": "));
       var a = document.createElement("a");
-      a.href = withKey(base + "cli/" + encodeURIComponent(v.platform), key);
+      a.href = withKey(base + "cli/" + encodeURIComponent(v.platform), dlKey);
       a.rel = "noreferrer";
       a.textContent = "download qits (" + v.platform + ")";
       p.appendChild(a);
@@ -293,6 +393,8 @@ li { margin-bottom: 6px; }
 
   // The link is not this page's, or is over: nothing here may still offer it.
   function refused(text) {
+    queryKey = "";
+    resetApkDownload(true);
     $("stay").hidden = true;
     $("app-step").hidden = true;
     $("downloads").hidden = true;
@@ -386,6 +488,525 @@ li { margin-bottom: 6px; }
   }
   $("copy-button").addEventListener("click", function () { copy($("config"), $("copy-note")); });
   $("link-button").addEventListener("click", function () { copy($("link"), $("link-note")); });
+
+  // ---- in-page segmented APK downloader with per-segment SHA-256 verification and selective retry
+  function canSegmentDownload() {
+    return !!(window.fetch && window.ReadableStream && window.AbortController &&
+      window.crypto && window.crypto.subtle && window.Blob && window.URL && window.URL.createObjectURL);
+  }
+
+  function formatMB(bytes) {
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function formatSpeed(bytesPerSec) {
+    if (!bytesPerSec || bytesPerSec <= 0) { return ""; }
+    if (bytesPerSec >= 1024 * 1024) { return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s"; }
+    return Math.max(1, Math.round(bytesPerSec / 1024)) + " KB/s";
+  }
+
+  function sha256Hex(data) {
+    return window.crypto.subtle.digest("SHA-256", data).then(function (buf) {
+      var view = new Uint8Array(buf), out = "";
+      for (var i = 0; i < view.length; i++) {
+        var h = view[i].toString(16);
+        out += h.length === 1 ? "0" + h : h;
+      }
+      return out;
+    });
+  }
+
+  function triggerApkSave(url) {
+    if (!url) { return; }
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = APK_FILENAME;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function recordSample(deltaBytes) {
+    var now = Date.now();
+    apkState.totalReceived += deltaBytes;
+    apkState.samples.push({ t: now, bytes: apkState.totalReceived });
+    var cutoff = now - 3000;
+    while (apkState.samples.length > 2 && apkState.samples[0].t < cutoff) {
+      apkState.samples.shift();
+    }
+  }
+
+  function currentSpeed() {
+    var s = apkState.samples;
+    if (s.length < 2) { return 0; }
+    var dt = (s[s.length - 1].t - s[0].t) / 1000;
+    if (dt < 0.15) { return 0; }
+    var db = s[s.length - 1].bytes - s[0].bytes;
+    return db > 0 ? db / dt : 0;
+  }
+
+  function segLabel(index, state) {
+    var num = String(index + 1);
+    if (state === "ok") { return num + " ok"; }
+    if (state === "active") { return num + " ..."; }
+    if (state === "retry") { return num + " retry"; }
+    if (state === "failed") { return num + " err"; }
+    return num;
+  }
+
+  function buildSegmentPills(count) {
+    var box = $("apk-segs");
+    while (box.firstChild) { box.removeChild(box.firstChild); }
+    apkState.segEls = [];
+    for (var i = 0; i < count; i++) {
+      var pill = document.createElement("span");
+      pill.className = "apk-seg";
+      pill.textContent = segLabel(i, "pending");
+      pill.title = "Segment " + (i + 1) + ": pending";
+      box.appendChild(pill);
+      apkState.segEls.push(pill);
+    }
+  }
+
+  function updateSegmentPill(index) {
+    var pill = apkState.segEls[index];
+    if (!pill) { return; }
+    var st = apkState.segState[index] || "pending";
+    pill.className = "apk-seg" + (st === "pending" ? "" : " " + st);
+    pill.textContent = segLabel(index, st);
+    pill.title = "Segment " + (index + 1) + ": " + st;
+  }
+
+  function renderApkProgress(force) {
+    var now = Date.now();
+    if (!force && now - apkState.lastRender < 100) { return; }
+    apkState.lastRender = now;
+    var manifest = apkState.manifest;
+    if (!manifest || !manifest.size) { return; }
+    var doneBytes = 0, verifiedCount = 0;
+    for (var i = 0; i < manifest.segments.length; i++) {
+      doneBytes += apkState.segBytes[i] || 0;
+      if (apkState.segState[i] === "ok") { verifiedCount++; }
+    }
+    if (doneBytes > manifest.size) { doneBytes = manifest.size; }
+    var pct = Math.min(100, Math.round((doneBytes / manifest.size) * 100));
+    $("apk-bar-fill").style.width = pct + "%";
+    $("apk-bar").setAttribute("aria-valuenow", String(pct));
+    var meta = pct + "% · " + formatMB(doneBytes) + " / " + formatMB(manifest.size) +
+      " · " + verifiedCount + "/" + manifest.segments.length + " verified";
+    var spd = apkState.running ? formatSpeed(currentSpeed()) : "";
+    if (spd) { meta += " · " + spd; }
+    $("apk-meta").textContent = meta;
+  }
+
+  function setApkError(msg, showRetry, showDirect) {
+    var el = $("apk-error");
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = "";
+      el.hidden = true;
+    }
+    $("apk-retry").hidden = !showRetry;
+    $("apk-direct").hidden = !showDirect;
+  }
+
+  function sleepAbortable(ms, signal) {
+    return new Promise(function (resolve, reject) {
+      if (signal && signal.aborted) { reject(new Error("aborted")); return; }
+      var timer = setTimeout(function () {
+        if (signal) { signal.removeEventListener("abort", onAbort); }
+        resolve();
+      }, ms);
+      function onAbort() {
+        clearTimeout(timer);
+        reject(new Error("aborted"));
+      }
+      if (signal) { signal.addEventListener("abort", onAbort, { once: true }); }
+    });
+  }
+
+  function readChunkWithTimeout(reader, ms, onTimeout) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) { return; }
+        settled = true;
+        onTimeout();
+        reject(new Error("read timed out"));
+      }, ms);
+      reader.read().then(function (res) {
+        if (settled) { return; }
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      }, function (err) {
+        if (settled) { return; }
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function fetchApkManifest(key, signal) {
+    return fetch(withKey(base + "apk/manifest", key), {
+      headers: { Accept: "application/json" },
+      credentials: "omit",
+      cache: "no-store",
+      signal: signal
+    }).then(function (res) {
+      if (res.status === 401) {
+        var e401 = new Error("refused");
+        e401.kind = "refused";
+        throw e401;
+      }
+      if (!res.ok) {
+        throw new Error("manifest HTTP " + res.status);
+      }
+      return res.json();
+    }).then(function (m) {
+      if (!m || !m.version || !m.size || !m.sha256 || !m.etag || !m.segments || !m.segments.length) {
+        throw new Error("incomplete manifest");
+      }
+      return m;
+    });
+  }
+
+  function downloadSegment(gen, segIndex, key, manifest, parentSignal) {
+    var seg = manifest.segments[segIndex];
+    var segCtrl = new AbortController();
+    function onParentAbort() { segCtrl.abort(); }
+    if (parentSignal) {
+      if (parentSignal.aborted) { segCtrl.abort(); }
+      else { parentSignal.addEventListener("abort", onParentAbort, { once: true }); }
+    }
+    var cleanup = function () {
+      if (parentSignal) { parentSignal.removeEventListener("abort", onParentAbort); }
+    };
+    var rangeHeader = "bytes=" + seg.offset + "-" + (seg.offset + seg.length - 1);
+    return fetch(withKey(base + "apk", key), {
+      headers: { Range: rangeHeader, "If-Range": manifest.etag },
+      credentials: "omit",
+      cache: "no-store",
+      signal: segCtrl.signal
+    }).then(function (res) {
+      if (res.status === 401) {
+        var e401 = new Error("refused");
+        e401.kind = "refused";
+        throw e401;
+      }
+      if (res.status === 200 || res.status === 416) {
+        if (res.body && res.body.cancel) { try { res.body.cancel(); } catch (e) { /* ignore */ } }
+        var changed = new Error("APK updated on server");
+        changed.kind = "version-changed";
+        throw changed;
+      }
+      if (res.status !== 206) {
+        if (res.body && res.body.cancel) { try { res.body.cancel(); } catch (e) { /* ignore */ } }
+        throw new Error("HTTP " + res.status);
+      }
+      if (!res.body || !res.body.getReader) {
+        throw new Error("streaming unsupported");
+      }
+      var reader = res.body.getReader();
+      var buf = new Uint8Array(seg.length);
+      var received = 0;
+      function pump() {
+        return readChunkWithTimeout(reader, APK_READ_TIMEOUT_MS, function () {
+          segCtrl.abort();
+        }).then(function (step) {
+          if (gen !== apkState.gen) {
+            try { reader.cancel(); } catch (e) { /* ignore */ }
+            throw new Error("aborted");
+          }
+          if (step.done) {
+            if (received !== seg.length) {
+              throw new Error("truncated (" + received + "/" + seg.length + " bytes)");
+            }
+            return buf;
+          }
+          var val = step.value;
+          if (received + val.byteLength > seg.length) {
+            try { reader.cancel(); } catch (e) { /* ignore */ }
+            throw new Error("segment overflow");
+          }
+          buf.set(val, received);
+          received += val.byteLength;
+          apkState.segBytes[segIndex] = received;
+          recordSample(val.byteLength);
+          renderApkProgress(false);
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function (buf) {
+      return sha256Hex(buf).then(function (digest) {
+        if (digest !== String(seg.sha256).toLowerCase()) {
+          throw new Error("checksum mismatch");
+        }
+        return buf;
+      });
+    }).then(function (buf) {
+      cleanup();
+      return buf;
+    }, function (err) {
+      cleanup();
+      throw err;
+    });
+  }
+
+  function runApkSegments(gen, key) {
+    var manifest = apkState.manifest;
+    var signal = apkState.controller.signal;
+    var idx = 0;
+
+    function nextSegment() {
+      if (gen !== apkState.gen || signal.aborted) { return Promise.resolve(); }
+      while (idx < manifest.segments.length && apkState.chunks[idx]) {
+        idx++;
+      }
+      if (idx >= manifest.segments.length) {
+        return finalizeApk(gen, manifest);
+      }
+      var current = idx;
+      var attempt = 0;
+
+      function tryAttempt() {
+        if (gen !== apkState.gen || signal.aborted) { return Promise.resolve(); }
+        apkState.segState[current] = attempt === 0 ? "active" : "retry";
+        apkState.segBytes[current] = 0;
+        updateSegmentPill(current);
+        $("apk-status").textContent = "Downloading segment " + (current + 1) + " of " + manifest.segments.length +
+          (attempt > 0 ? " (attempt " + (attempt + 1) + "/" + APK_MAX_ATTEMPTS + ")" : "") + "...";
+        renderApkProgress(true);
+
+        return downloadSegment(gen, current, key, manifest, signal).then(function (buf) {
+          if (gen !== apkState.gen || signal.aborted) { return; }
+          apkState.chunks[current] = buf;
+          apkState.segBytes[current] = manifest.segments[current].length;
+          apkState.segState[current] = "ok";
+          updateSegmentPill(current);
+          renderApkProgress(true);
+          idx++;
+          return nextSegment();
+        }, function (err) {
+          if (gen !== apkState.gen || signal.aborted) { return; }
+          if (err && err.kind === "refused") {
+            refused("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");
+            return;
+          }
+          if (err && err.kind === "version-changed") {
+            if (apkState.restarts < APK_MAX_RESTARTS) {
+              apkState.restarts++;
+              $("apk-status").textContent = "A newer APK was published — restarting download...";
+              return restartForNewVersion(gen, key);
+            }
+            apkState.segState[current] = "failed";
+            apkState.segBytes[current] = 0;
+            updateSegmentPill(current);
+            apkState.running = false;
+            $("apk-cancel").hidden = true;
+            setApkError("The APK changed repeatedly during download. Try again or use Direct download.", true, true);
+            renderApkProgress(true);
+            return;
+          }
+          apkState.chunks[current] = null;
+          apkState.segBytes[current] = 0;
+          attempt++;
+          if (attempt < APK_MAX_ATTEMPTS) {
+            apkState.segState[current] = "retry";
+            updateSegmentPill(current);
+            var delay = APK_BACKOFF_MS[Math.min(attempt - 1, APK_BACKOFF_MS.length - 1)];
+            $("apk-status").textContent = "Segment " + (current + 1) + " failed (" +
+              (err && err.message ? err.message : "network error") + ") — retrying in " + (delay / 1000) + "s...";
+            renderApkProgress(true);
+            return sleepAbortable(delay, signal).then(tryAttempt, function () { /* aborted */ });
+          }
+          apkState.segState[current] = "failed";
+          updateSegmentPill(current);
+          apkState.running = false;
+          $("apk-cancel").hidden = true;
+          $("apk-status").textContent = "Download paused after segment " + (current + 1) + " failed.";
+          setApkError("Segment " + (current + 1) + " could not be verified (" +
+            (err && err.message ? err.message : "network error") + "). Press Retry to resume remaining segments.", true, true);
+          renderApkProgress(true);
+        });
+      }
+
+      return tryAttempt();
+    }
+
+    return nextSegment();
+  }
+
+  function restartForNewVersion(gen, key) {
+    if (gen !== apkState.gen) { return Promise.resolve(); }
+    var signal = apkState.controller.signal;
+    apkState.manifest = null;
+    apkState.chunks = [];
+    apkState.segState = [];
+    apkState.segBytes = [];
+    apkState.samples = [];
+    apkState.totalReceived = 0;
+    return fetchApkManifest(key, signal).then(function (m) {
+      if (gen !== apkState.gen || signal.aborted) { return; }
+      apkState.manifest = m;
+      apkState.chunks = new Array(m.segments.length);
+      apkState.segState = new Array(m.segments.length);
+      apkState.segBytes = new Array(m.segments.length);
+      for (var i = 0; i < m.segments.length; i++) {
+        apkState.chunks[i] = null;
+        apkState.segState[i] = "pending";
+        apkState.segBytes[i] = 0;
+      }
+      buildSegmentPills(m.segments.length);
+      renderApkProgress(true);
+      return runApkSegments(gen, key);
+    }, function (err) {
+      if (gen !== apkState.gen || signal.aborted) { return; }
+      if (err && err.kind === "refused") {
+        refused("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");
+        return;
+      }
+      apkState.running = false;
+      $("apk-cancel").hidden = true;
+      $("apk-status").textContent = "Could not load the updated APK manifest.";
+      setApkError("Could not restart download (" + (err && err.message ? err.message : "unavailable") + ").", true, true);
+    });
+  }
+
+  function finalizeApk(gen, manifest) {
+    if (gen !== apkState.gen) { return Promise.resolve(); }
+    $("apk-status").textContent = "Verifying complete APK (" + manifest.version + ")...";
+    $("apk-cancel").hidden = true;
+    renderApkProgress(true);
+    var blob = new Blob(apkState.chunks, { type: APK_MIME });
+    apkState.chunks = [];
+    return blob.arrayBuffer().then(function (fullBuf) {
+      return sha256Hex(fullBuf);
+    }).then(function (fullDigest) {
+      if (gen !== apkState.gen) { return; }
+      if (fullDigest !== String(manifest.sha256).toLowerCase()) {
+        apkState.running = false;
+        apkState.manifest = null;
+        $("apk-status").textContent = "Final APK verification failed.";
+        setApkError("The assembled APK did not match its expected checksum. Press Retry or use Direct download.", true, true);
+        return;
+      }
+      if (apkState.blobUrl) {
+        try { URL.revokeObjectURL(apkState.blobUrl); } catch (e) { /* ignore */ }
+      }
+      apkState.blobUrl = URL.createObjectURL(blob);
+      apkState.running = false;
+      $("apk-bar-fill").style.width = "100%";
+      $("apk-bar-fill").className = "apk-bar-fill done";
+      $("apk-bar").setAttribute("aria-valuenow", "100");
+      $("apk-status").textContent = "APK verified (" + manifest.version + ") — ready to save.";
+      $("apk-save").hidden = false;
+      setApkError("", false, false);
+      renderApkProgress(true);
+      triggerApkSave(apkState.blobUrl);
+    }, function (err) {
+      if (gen !== apkState.gen) { return; }
+      apkState.running = false;
+      $("apk-status").textContent = "Could not verify the assembled APK.";
+      setApkError("Verification failed (" + (err && err.message ? err.message : "error") + ").", true, true);
+    });
+  }
+
+  function startApkDownload(resumeExisting) {
+    var key = downloadKey();
+    $("apk-direct").href = withKey(base + "apk", key);
+    if (!resumeExisting && apkState.blobUrl && apkState.key === key) {
+      $("apk-dl").hidden = false;
+      triggerApkSave(apkState.blobUrl);
+      return;
+    }
+    if (apkState.running) { return; }
+    var canResume = resumeExisting && apkState.manifest && apkState.key === key &&
+      apkState.chunks.length === apkState.manifest.segments.length;
+    if (!canResume) {
+      resetApkDownload(false);
+    } else {
+      apkState.gen++;
+      apkState.samples = [];
+      apkState.totalReceived = 0;
+    }
+    var gen = apkState.gen;
+    apkState.key = key;
+    apkState.running = true;
+    apkState.controller = new AbortController();
+    $("apk-dl").hidden = false;
+    $("apk-save").hidden = true;
+    $("apk-cancel").hidden = false;
+    setApkError("", false, false);
+
+    if (canResume) {
+      $("apk-status").textContent = "Resuming remaining segments...";
+      renderApkProgress(true);
+      runApkSegments(gen, key);
+      return;
+    }
+    $("apk-status").textContent = "Loading APK manifest...";
+    $("apk-meta").textContent = "";
+    fetchApkManifest(key, apkState.controller.signal).then(function (m) {
+      if (gen !== apkState.gen || apkState.controller.signal.aborted) { return; }
+      apkState.manifest = m;
+      apkState.chunks = new Array(m.segments.length);
+      apkState.segState = new Array(m.segments.length);
+      apkState.segBytes = new Array(m.segments.length);
+      for (var i = 0; i < m.segments.length; i++) {
+        apkState.chunks[i] = null;
+        apkState.segState[i] = "pending";
+        apkState.segBytes[i] = 0;
+      }
+      buildSegmentPills(m.segments.length);
+      renderApkProgress(true);
+      return runApkSegments(gen, key);
+    }, function (err) {
+      if (gen !== apkState.gen || (apkState.controller && apkState.controller.signal.aborted)) { return; }
+      if (err && err.kind === "refused") {
+        refused("The token was refused: it is unknown, used, expired or revoked. Ask for a new one.");
+        return;
+      }
+      apkState.running = false;
+      $("apk-cancel").hidden = true;
+      $("apk-status").textContent = "Segmented download is unavailable right now.";
+      setApkError("Could not start segmented download (" + (err && err.message ? err.message : "unavailable") +
+        "). Press Retry or use Direct download.", true, true);
+    });
+  }
+
+  $("apk-link").addEventListener("click", function (ev) {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) { return; }
+    if (!canSegmentDownload()) { return; }
+    ev.preventDefault();
+    startApkDownload(false);
+  });
+  $("apk-save").addEventListener("click", function () { triggerApkSave(apkState.blobUrl); });
+  $("apk-retry").addEventListener("click", function () { startApkDownload(true); });
+  $("apk-cancel").addEventListener("click", function () {
+    if (!apkState.running) { return; }
+    apkState.gen++;
+    apkState.running = false;
+    if (apkState.controller) {
+      try { apkState.controller.abort(); } catch (e) { /* ignore */ }
+      apkState.controller = null;
+    }
+    for (var i = 0; i < apkState.segState.length; i++) {
+      if (apkState.segState[i] === "active" || apkState.segState[i] === "retry") {
+        apkState.segState[i] = "pending";
+        apkState.segBytes[i] = 0;
+        updateSegmentPill(i);
+      }
+    }
+    $("apk-cancel").hidden = true;
+    $("apk-status").textContent = "Download cancelled.";
+    setApkError("", true, true);
+    renderApkProgress(true);
+  });
 })();
 </script>
 </body>

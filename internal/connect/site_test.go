@@ -82,6 +82,7 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 			"/connect/":                405,
 			"/connect/redeem":          405,
 			"/connect/apk":             405,
+			"/connect/apk/manifest":    405,
 			"/connect/cli":             405,
 			"/connect/cli/linux-amd64": 405,
 		}
@@ -89,11 +90,11 @@ func TestThePublicSideAnswersThePageAndTheRedeemOnly(t *testing.T) {
 		case "GET", "HEAD":
 			want["/connect"], want["/connect/"] = 200, 200
 			// nil downloader -> 503 for allowlisted download paths
-			want["/connect/apk"], want["/connect/cli"], want["/connect/cli/linux-amd64"] = 503, 503, 503
+			want["/connect/apk"], want["/connect/apk/manifest"], want["/connect/cli"], want["/connect/cli/linux-amd64"] = 503, 503, 503, 503
 		case "POST":
 			want["/connect/redeem"] = 201
 		case "OPTIONS":
-			want["/connect/redeem"] = 204
+			want["/connect/redeem"], want["/connect/apk"], want["/connect/apk/manifest"] = 204, 204, 204
 		}
 		for p, status := range want {
 			if w := request(h, method, p, "{}"); w.Code != status {
@@ -319,8 +320,8 @@ func page(t *testing.T, downloads connect.Downloader) (html, script string) {
 
 func TestThePageNeverSendsThePrivateKey(t *testing.T) {
 	html, script := page(t, connect.NewArtifacts("https://registry.example.test", nil, quiet()))
-	if n := strings.Count(html, "fetch("); n != 1 {
-		t.Errorf("the page calls fetch %d times, want once", n)
+	if n := strings.Count(html, "fetch("); n != 3 {
+		t.Errorf("the page calls fetch %d times, want 3 (redeem, apk/manifest, apk)", n)
 	}
 	for _, banned := range []string{"XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "localStorage", "sessionStorage", "indexedDB",
 		"document.cookie", "postMessage", "window.open", "importScripts", "new Image", ".submit(", "action=", "<img", "<iframe", "<link", "src=\"http",
@@ -335,6 +336,14 @@ func TestThePageNeverSendsThePrivateKey(t *testing.T) {
 	}
 	if call[1] != "JSON.stringify({ token: token, publicKey: keys.publicKey, name: name })" || !strings.Contains(call[2], `credentials: "omit"`) {
 		t.Errorf("the request is %s", call[0])
+	}
+	manifestCall := regexp.MustCompile(`(?s)return fetch\(withKey\(base \+ "apk/manifest", key\), \{(.*?)\}\)`).FindStringSubmatch(script)
+	if manifestCall == nil || !strings.Contains(manifestCall[1], `credentials: "omit"`) {
+		t.Errorf("the apk/manifest fetch is missing or sends credentials: %v", manifestCall)
+	}
+	apkCall := regexp.MustCompile(`(?s)return fetch\(withKey\(base \+ "apk", key\), \{(.*?)\}\)`).FindStringSubmatch(script)
+	if apkCall == nil || !strings.Contains(apkCall[1], `credentials: "omit"`) || !strings.Contains(apkCall[1], `Range: rangeHeader`) || !strings.Contains(apkCall[1], `"If-Range": manifest.etag`) {
+		t.Errorf("the apk segment fetch is missing expected headers or sends credentials: %v", apkCall)
 	}
 	allowed := []string{"privateKey", "keys.privateKey", "shown.privateKey", "pair.privateKey"}
 	for _, use := range regexp.MustCompile(`[A-Za-z_.]*privateKey[A-Za-z_]*`).FindAllString(script, -1) {
@@ -427,17 +436,30 @@ func TestTheDownloadsAreRelativeBelowThePage(t *testing.T) {
 	if !strings.Contains(html, `"downloads":true`) || !strings.Contains(html, `"platform":"linux-amd64"`) {
 		t.Errorf("the page config lacks downloads or CLI variant: %s", html)
 	}
-	if strings.Contains(html, "/artifacts/public") || strings.Contains(strings.ToLower(html), "sha-256") || strings.Contains(strings.ToLower(html), "sha256") {
+	if strings.Contains(html, "/artifacts/public") || strings.Contains(html, "cliDownloads") {
 		t.Error("the page must not link to /artifacts/public or show CLI SHA-256")
 	}
+	// Visible HTML markup (outside script) must not display SHA-256 hashes (e.g. CLI SHA-256).
+	markup := html[:strings.Index(html, "<script")]
+	if strings.Contains(strings.ToLower(markup), "sha-256") || strings.Contains(strings.ToLower(markup), "sha256") {
+		t.Error("the page markup must not display SHA-256")
+	}
 	for _, want := range []string{
-		`withKey(base + "apk", key)`,
-		`withKey(base + "cli/" + encodeURIComponent(v.platform), key)`,
+		`withKey(base + "apk", dlKey)`,
+		`withKey(base + "apk/manifest", key)`,
+		`withKey(base + "cli/" + encodeURIComponent(v.platform), dlKey)`,
 		`if (!cfg.downloads) { return; }`,
+		`crypto.subtle.digest("SHA-256"`,
+		`id="apk-save"`,
+		`id="apk-retry"`,
+		`id="apk-cancel"`,
 	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the script lacks %s", want)
+		if !strings.Contains(html, want) {
+			t.Errorf("the page lacks %s", want)
 		}
+	}
+	if !strings.Contains(script, `resetApkDownload(true);`) {
+		t.Error("refused() does not reset/abort active APK downloads")
 	}
 	if html, _ := page(t, nil); !strings.Contains(html, `"downloads":false`) || strings.Contains(html, "{{") {
 		t.Error("the page without downloads")

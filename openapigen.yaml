@@ -7,6 +7,8 @@ exceptions:
     reason: the page that connects a device
   - route: GET /idp/join/apk
     reason: the Android app download on the private connect page
+  - route: GET /idp/join/apk/manifest
+    reason: the Android app segmented download manifest on the private connect page
   - route: GET /idp/join/cli
     reason: the default CLI download on the private connect page
   - route: GET /idp/join/cli/{platform}
