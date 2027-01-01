@@ -17,8 +17,6 @@ const (
 	RoleDesk             = "qits:desk"
 	RoleDeskAdmin        = "qits:desk-admin"
 	RoleCIRun            = "qits:ci-run"
-	RoleTargetRunner     = "qits:target-runner"
-	RoleTargetRunnerReg  = "qits:target-runner-registration"
 	RoleGitExternal      = "qits:git:external"
 	RoleGitRead          = "qits:git:read"
 	SelfRolePrefix       = "clients/"
@@ -185,10 +183,6 @@ func CommissionRoles(contextKind string) []string {
 		return []string{RoleCIRun}
 	case ContextKindRepoRead:
 		return []string{RoleGitRead}
-	case "target-runner":
-		return []string{RoleTargetRunner}
-	case "target-runner-registration":
-		return []string{RoleTargetRunnerReg}
 	default:
 		return nil
 	}

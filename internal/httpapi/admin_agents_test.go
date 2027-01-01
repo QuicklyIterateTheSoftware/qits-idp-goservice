@@ -203,7 +203,7 @@ func adminAgentDoors() []adminAgentDoor {
 func TestTheDeskServicesAndOtherAgentsStayOut(t *testing.T) {
 	e := admStart(t)
 	refused := map[string]admOpt{}
-	for _, kind := range []string{"desk-delivery", "desk-session", "workspace", "named-agent", "agent-container", "refinement", "ci-run", "target-runner"} {
+	for _, kind := range []string{"desk-delivery", "desk-session", "workspace", "named-agent", "agent-container", "refinement", "ci-run"} {
 		tok := e.workspacesToken(`{"contextKind":"` + kind + `","contextId":"c-1"}`).str("token")
 		id, secret := e.workspacesClient(kind, "c-2")
 		refused[kind+" token"] = admBearer(tok)

@@ -174,7 +174,7 @@ func TestNoOtherTokenHasTheRoleToCommissionAdminAgents(t *testing.T) {
 	check("an admin agent's exchanged token", issued.AccessToken, idpcrypto.RoleAgent, idpcrypto.RoleAdminAgent, "clients/"+tok.Subject)
 
 	for _, kind := range []string{"workspace", "agent-container", "refinement", "desk-session", "named-agent", "project-agent", "node-mirror",
-		"workspace-admin", "desk-delivery", "ci-run", "bootstrap-publish", "repo-read", "target-runner", "target-runner-registration", "anything"} {
+		"workspace-admin", "desk-delivery", "ci-run", "bootstrap-publish", "repo-read", "anything"} {
 		if slices.Contains(idpcrypto.CommissionRoles(kind), idpcrypto.RoleAdminAgentCommissioner) {
 			t.Errorf("the kind %s has the role", kind)
 		}

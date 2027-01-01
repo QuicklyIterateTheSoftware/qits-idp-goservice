@@ -11,24 +11,22 @@ func strp(s string) *string { return &s }
 
 func TestCommissionRoles(t *testing.T) {
 	cases := map[string][]string{
-		"workspace":                  {RoleAgent},
-		"agent-container":            {RoleAgent},
-		"refinement":                 {RoleAgent},
-		"desk-session":               {RoleAgent},
-		"named-agent":                {RoleAgent},
-		"project-agent":              {RoleAgent},
-		"node-mirror":                {RoleAgent},
-		"workspace-admin":            {RoleAgent, RoleAdminAgent},
-		"desk-delivery":              {RoleAgent, RoleDesk, RoleDeskAdmin},
-		"ci-run":                     {RoleCIRun},
-		"bootstrap-publish":          {RoleCIRun},
-		ContextKindRepoRead:          {RoleGitRead},
-		"target-runner":              {RoleTargetRunner},
-		"target-runner-registration": {RoleTargetRunnerReg},
-		"some-other-kind":            nil,
-		"":                           nil,
-		"Workspace":                  nil,
-		"Workspace-Admin":            nil,
+		"workspace":         {RoleAgent},
+		"agent-container":   {RoleAgent},
+		"refinement":        {RoleAgent},
+		"desk-session":      {RoleAgent},
+		"named-agent":       {RoleAgent},
+		"project-agent":     {RoleAgent},
+		"node-mirror":       {RoleAgent},
+		"workspace-admin":   {RoleAgent, RoleAdminAgent},
+		"desk-delivery":     {RoleAgent, RoleDesk, RoleDeskAdmin},
+		"ci-run":            {RoleCIRun},
+		"bootstrap-publish": {RoleCIRun},
+		ContextKindRepoRead: {RoleGitRead},
+		"some-other-kind":   nil,
+		"":                  nil,
+		"Workspace":         nil,
+		"Workspace-Admin":   nil,
 	}
 	for kind, want := range cases {
 		if got := CommissionRoles(kind); !reflect.DeepEqual(got, want) {
@@ -40,7 +38,7 @@ func TestCommissionRoles(t *testing.T) {
 func TestCommissionRolesPrivilegeIsolation(t *testing.T) {
 	for kind := range map[string]bool{"workspace": true, "agent-container": true, "refinement": true, "desk-session": true,
 		"named-agent": true, "project-agent": true, "node-mirror": true, "ci-run": true, "desk-delivery": true,
-		"target-runner": true, ContextKindRepoRead: true} {
+		ContextKindRepoRead: true} {
 		for _, r := range CommissionRoles(kind) {
 			if r == RoleAdminAgent || r == RoleAdmin {
 				t.Errorf("%s must not carry %s", kind, r)
