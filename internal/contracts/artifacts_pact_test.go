@@ -31,7 +31,7 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 			OperationID: "getApkLatest",
 			Client:      artifactsClient,
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				dl, err := client(base).OpenAPKArtifact(ctx, http.MethodGet, op.Params["apk"], "qits-landing-kotlinapp.apk")
+				dl, err := client(base).OpenAPKArtifact(ctx, http.MethodGet, op.Params["apk"], "qits-landing-kotlinapp.apk", connect.RangeOptions{})
 				if err != nil {
 					return err
 				}
@@ -46,11 +46,37 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 			OperationID: "headApkLatest",
 			Client:      artifactsClient,
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				dl, err := client(base).OpenAPKArtifact(ctx, http.MethodHead, op.Params["apk"], "qits-landing-kotlinapp.apk")
+				dl, err := client(base).OpenAPKArtifact(ctx, http.MethodHead, op.Params["apk"], "qits-landing-kotlinapp.apk", connect.RangeOptions{})
 				if err != nil {
 					return err
 				}
 				defer dl.Body.Close()
+				return nil
+			},
+		},
+		contracts.GoldenRow{
+			Trigger:     apkTrigger,
+			State:       "an apk with two versions",
+			OperationID: "getApkLatestJson",
+			Client:      artifactsClient,
+			Consumes: []string{
+				"version",
+				"sizeBytes",
+				"sha256",
+				"segmentSize",
+				"segments[*].index",
+				"segments[*].offset",
+				"segments[*].length",
+				"segments[*].sha256",
+			},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				m, err := client(base).APKManifestArtifact(ctx, op.Params["apk"])
+				if err != nil {
+					return err
+				}
+				if m.Version == "" || m.Size <= 0 || m.SHA256 == "" || m.ETag == "" || m.SegmentSize <= 0 || len(m.Segments) == 0 {
+					return fmt.Errorf("expected complete APK manifest, got %+v", m)
+				}
 				return nil
 			},
 		},

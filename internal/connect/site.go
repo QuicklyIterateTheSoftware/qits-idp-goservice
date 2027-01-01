@@ -124,17 +124,43 @@ func (s *Site) Public() http.Handler {
 				notAllowed(w, "POST, OPTIONS")
 			}
 		case PublicPrefix + "/apk":
-			if !read {
-				notAllowed(w, "GET, HEAD")
-				return
+			// The ingress sandboxes the page, so its own fetch comes from the origin "null".
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			switch r.Method {
+			case http.MethodOptions:
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Range, If-Range")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+			case http.MethodGet, http.MethodHead:
+				w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range, ETag")
+				opts := rangeOptionsFromRequest(r)
+				s.serveDownload(w, r, false, func(ctx context.Context, method string) (Download, error) {
+					return s.openAPK(ctx, method, opts)
+				})
+			default:
+				notAllowed(w, "GET, HEAD, OPTIONS")
 			}
-			s.serveDownload(w, r, s.openAPK)
+		case PublicPrefix + "/apk/manifest":
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			switch r.Method {
+			case http.MethodOptions:
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Range, If-Range")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+			case http.MethodGet, http.MethodHead:
+				w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range, ETag")
+				s.serveAPKManifest(w, r)
+			default:
+				notAllowed(w, "GET, HEAD, OPTIONS")
+			}
 		case PublicPrefix + "/cli":
 			if !read {
 				notAllowed(w, "GET, HEAD")
 				return
 			}
-			s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+			s.serveDownload(w, r, false, func(ctx context.Context, method string) (Download, error) {
 				return s.openCLI(ctx, method, CLIVariants[0])
 			})
 		default:
@@ -144,7 +170,7 @@ func (s *Site) Public() http.Handler {
 						notAllowed(w, "GET, HEAD")
 						return
 					}
-					s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+					s.serveDownload(w, r, false, func(ctx context.Context, method string) (Download, error) {
 						return s.openCLI(ctx, method, v)
 					})
 					return
@@ -177,14 +203,24 @@ func (s *Site) Redeem(w http.ResponseWriter, r *http.Request) {
 func (s *Site) APK(w http.ResponseWriter, r *http.Request) {
 	defer s.recovered(w, r)
 	headers(w)
-	s.serveDownload(w, r, s.openAPK)
+	opts := rangeOptionsFromRequest(r)
+	s.serveDownload(w, r, true, func(ctx context.Context, method string) (Download, error) {
+		return s.openAPK(ctx, method, opts)
+	})
+}
+
+// APKManifest serves the segmented APK download manifest on the private side (/idp/join/apk/manifest).
+func (s *Site) APKManifest(w http.ResponseWriter, r *http.Request) {
+	defer s.recovered(w, r)
+	headers(w)
+	s.serveAPKManifest(w, r)
 }
 
 // CLI serves the default allowlisted CLI binary on the private side (/idp/join/cli).
 func (s *Site) CLI(w http.ResponseWriter, r *http.Request) {
 	defer s.recovered(w, r)
 	headers(w)
-	s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+	s.serveDownload(w, r, false, func(ctx context.Context, method string) (Download, error) {
 		return s.openCLI(ctx, method, CLIVariants[0])
 	})
 }
@@ -198,16 +234,23 @@ func (s *Site) CLIVariant(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	s.serveDownload(w, r, func(ctx context.Context, method string) (Download, error) {
+	s.serveDownload(w, r, false, func(ctx context.Context, method string) (Download, error) {
 		return s.openCLI(ctx, method, v)
 	})
 }
 
-func (s *Site) openAPK(ctx context.Context, method string) (Download, error) {
+func rangeOptionsFromRequest(r *http.Request) RangeOptions {
+	return RangeOptions{
+		Range:   strings.TrimSpace(r.Header.Get("Range")),
+		IfRange: strings.TrimSpace(r.Header.Get("If-Range")),
+	}
+}
+
+func (s *Site) openAPK(ctx context.Context, method string, opts RangeOptions) (Download, error) {
 	if s.downloads == nil {
 		return Download{}, ErrArtifactsUnavailable
 	}
-	return s.downloads.OpenAPK(ctx, method)
+	return s.downloads.OpenAPK(ctx, method, opts)
 }
 
 func (s *Site) openCLI(ctx context.Context, method string, v CLIVariant) (Download, error) {
@@ -217,8 +260,37 @@ func (s *Site) openCLI(ctx context.Context, method string, v CLIVariant) (Downlo
 	return s.downloads.OpenCLI(ctx, method, v)
 }
 
+func (s *Site) serveAPKManifest(w http.ResponseWriter, r *http.Request) {
+	if s.downloads == nil {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "Downloads are currently unavailable. You can still connect your device and try the download again later.", http.StatusServiceUnavailable)
+		return
+	}
+	manifest, err := s.downloads.APKManifest(r.Context())
+	if err != nil {
+		if errors.Is(err, ErrArtifactNotFound) {
+			http.Error(w, "The requested download is not published yet.", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "The download service is temporarily unavailable. You can still connect your device and try the download again later.", http.StatusServiceUnavailable)
+		return
+	}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(raw)
+	}
+}
+
 // serveDownload streams an allowlisted file directly from qits-artifacts without buffering in memory.
-func (s *Site) serveDownload(w http.ResponseWriter, r *http.Request, open func(context.Context, string) (Download, error)) {
+func (s *Site) serveDownload(w http.ResponseWriter, r *http.Request, emitChecksum bool, open func(context.Context, string) (Download, error)) {
 	if s.downloads == nil {
 		w.Header().Set("Retry-After", "5")
 		http.Error(w, "Downloads are currently unavailable. You can still connect your device and try the download again later.", http.StatusServiceUnavailable)
@@ -245,16 +317,48 @@ func (s *Site) serveDownload(w http.ResponseWriter, r *http.Request, open func(c
 	if dl.Body != nil {
 		defer dl.Body.Close()
 	}
+	status := dl.StatusCode
+	if status == 0 {
+		status = http.StatusOK
+	}
+	if status == http.StatusRequestedRangeNotSatisfiable {
+		acceptRanges := dl.AcceptRanges
+		if acceptRanges == "" {
+			acceptRanges = "bytes"
+		}
+		w.Header().Set("Accept-Ranges", acceptRanges)
+		if dl.ContentRange != "" {
+			w.Header().Set("Content-Range", dl.ContentRange)
+		}
+		if dl.ETag != "" {
+			w.Header().Set("ETag", dl.ETag)
+		}
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 	// Clear the server write deadline so streaming a 30–60 MB APK over mobile data is not cut short.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Disposition", `attachment; filename="`+dl.Filename+`"`)
 	if dl.ContentType != "" {
 		w.Header().Set("Content-Type", dl.ContentType)
 	}
+	if dl.AcceptRanges != "" {
+		w.Header().Set("Accept-Ranges", dl.AcceptRanges)
+	}
+	if dl.ContentRange != "" {
+		w.Header().Set("Content-Range", dl.ContentRange)
+	}
+	if dl.ETag != "" {
+		w.Header().Set("ETag", dl.ETag)
+	}
+	if emitChecksum && dl.SHA256 != "" {
+		w.Header().Set("X-Checksum-Sha256", dl.SHA256)
+	}
 	if dl.ContentLength >= 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(dl.ContentLength, 10))
 	}
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	if r.Method != http.MethodHead && dl.Body != nil {
 		_, _ = io.Copy(w, dl.Body)
 	}

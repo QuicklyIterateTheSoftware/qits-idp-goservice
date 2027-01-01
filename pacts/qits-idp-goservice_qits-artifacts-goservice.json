@@ -60,6 +60,170 @@
         "references": {
           "qits-call": {
             "app": "qits-artifacts-goservice",
+            "operationId": "getApkLatestJson"
+          },
+          "qits-trigger": {
+            "app": "qits-idp-goservice",
+            "call": "connect page APK download",
+            "kind": "call"
+          }
+        }
+      },
+      "description": "connect page APK download: getApkLatestJson",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an apk with two versions",
+          "params": {
+            "apk": "contract-apk",
+            "repository": "apk",
+            "version": "2026.2.0"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/artifacts/apk/${apk}/latest.json",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "GET",
+        "path": "/artifacts/apk/contract-apk/latest.json"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "segmentSize": 10485760,
+            "segments": [
+              {
+                "index": 0,
+                "length": 21,
+                "offset": 0,
+                "sha256": "d476d05882193503605be40bd50d5fda9add4046e618f807e6449506180c618f"
+              }
+            ],
+            "sha256": "d476d05882193503605be40bd50d5fda9add4046e618f807e6449506180c618f",
+            "sizeBytes": 21,
+            "version": "2026.2.0"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.segmentSize": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.segments": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 1,
+                  "min": 1
+                }
+              ]
+            },
+            "$.segments[*].index": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.segments[*].length": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.segments[*].offset": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.segments[*].sha256": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.sha256": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.sizeBytes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.version": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-artifacts-goservice",
             "operationId": "headApkLatest"
           },
           "qits-trigger": {

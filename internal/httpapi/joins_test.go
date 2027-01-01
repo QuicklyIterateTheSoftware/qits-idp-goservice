@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -308,22 +309,59 @@ func TestSignInWhileNetworkAccessHangs(t *testing.T) {
 }
 
 type stubDownloads struct {
-	apkBytes []byte
-	cliBytes []byte
-	cliInfo  []connect.CLIDownloadInfo
-	err      error
+	apkBytes    []byte
+	apkManifest connect.APKManifest
+	cliBytes    []byte
+	cliInfo     []connect.CLIDownloadInfo
+	err         error
 }
 
-func (s stubDownloads) OpenAPK(_ context.Context, _ string) (connect.Download, error) {
+func (s stubDownloads) OpenAPK(_ context.Context, _ string, opts connect.RangeOptions) (connect.Download, error) {
 	if s.err != nil {
 		return connect.Download{}, s.err
 	}
+	etag := s.apkManifest.ETag
+	sha := s.apkManifest.SHA256
+	if opts.Range == "bytes=999999-" {
+		return connect.Download{
+			StatusCode:   http.StatusRequestedRangeNotSatisfiable,
+			ContentRange: "bytes */" + strconv.Itoa(len(s.apkBytes)),
+			AcceptRanges: "bytes",
+			ETag:         etag,
+			SHA256:       sha,
+			Filename:     "qits-landing-kotlinapp.apk",
+		}, nil
+	}
+	if opts.Range == "bytes=0-3" && (opts.IfRange == "" || opts.IfRange == etag) && len(s.apkBytes) >= 4 {
+		return connect.Download{
+			Body:          io.NopCloser(bytes.NewReader(s.apkBytes[:4])),
+			StatusCode:    http.StatusPartialContent,
+			ContentType:   "application/vnd.android.package-archive",
+			ContentLength: 4,
+			ContentRange:  "bytes 0-3/" + strconv.Itoa(len(s.apkBytes)),
+			AcceptRanges:  "bytes",
+			ETag:          etag,
+			SHA256:        sha,
+			Filename:      "qits-landing-kotlinapp.apk",
+		}, nil
+	}
 	return connect.Download{
 		Body:          io.NopCloser(bytes.NewReader(s.apkBytes)),
+		StatusCode:    http.StatusOK,
 		ContentType:   "application/vnd.android.package-archive",
 		ContentLength: int64(len(s.apkBytes)),
+		AcceptRanges:  "bytes",
+		ETag:          etag,
+		SHA256:        sha,
 		Filename:      "qits-landing-kotlinapp.apk",
 	}, nil
+}
+
+func (s stubDownloads) APKManifest(_ context.Context) (connect.APKManifest, error) {
+	if s.err != nil {
+		return connect.APKManifest{}, s.err
+	}
+	return s.apkManifest, nil
 }
 
 func (s stubDownloads) OpenCLI(_ context.Context, _ string, v connect.CLIVariant) (connect.Download, error) {
@@ -347,6 +385,14 @@ func TestPrivateDownloadsAndCLISha256OnMint(t *testing.T) {
 	const sha = "a5d7dd70867a55a0ff5a50214d5688e5598b07268b2597a651dc7b1de1ba371e"
 	dl := stubDownloads{
 		apkBytes: []byte("apk-content"),
+		apkManifest: connect.APKManifest{
+			Version:     "2027.101.175136",
+			Size:        11,
+			SHA256:      sha,
+			ETag:        `"` + sha + `"`,
+			SegmentSize: 10485760,
+			Segments:    []connect.APKSegment{{Index: 0, Offset: 0, Length: 11, SHA256: sha}},
+		},
 		cliBytes: []byte("cli-content"),
 		cliInfo:  []connect.CLIDownloadInfo{{Platform: "linux-amd64", Version: "2026.1230.1", SHA256: sha}},
 	}
@@ -367,6 +413,30 @@ func TestPrivateDownloadsAndCLISha256OnMint(t *testing.T) {
 		if res.header.Get("Cache-Control") != "no-store" || res.header.Get("Referrer-Policy") != "no-referrer" || res.header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("GET %s headers: %v", path, res.header)
 		}
+	}
+	// Private /idp/join/apk/manifest and ranged /idp/join/apk
+	manifestRes := e.do(http.MethodGet, "/idp/join/apk/manifest", "")
+	if manifestRes.status != http.StatusOK || manifestRes.header.Get("Content-Type") != "application/json" {
+		t.Fatalf("GET /idp/join/apk/manifest: %d %s", manifestRes.status, string(manifestRes.raw))
+	}
+	var gotManifest connect.APKManifest
+	if err := json.Unmarshal(manifestRes.raw, &gotManifest); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	if gotManifest.Version != "2027.101.175136" || gotManifest.Size != 11 || gotManifest.ETag != `"`+sha+`"` || len(gotManifest.Segments) != 1 {
+		t.Errorf("private manifest = %+v", gotManifest)
+	}
+	ranged := e.do(http.MethodGet, "/idp/join/apk", "", admHeader("Range", "bytes=0-3"), admHeader("If-Range", `"`+sha+`"`))
+	if ranged.status != http.StatusPartialContent || string(ranged.raw) != "apk-" ||
+		ranged.header.Get("Content-Range") != "bytes 0-3/11" ||
+		ranged.header.Get("Accept-Ranges") != "bytes" ||
+		ranged.header.Get("ETag") != `"`+sha+`"` ||
+		ranged.header.Get("X-Checksum-Sha256") != sha {
+		t.Errorf("ranged /idp/join/apk: %d body=%q headers=%v", ranged.status, string(ranged.raw), ranged.header)
+	}
+	ranged416 := e.do(http.MethodGet, "/idp/join/apk", "", admHeader("Range", "bytes=999999-"))
+	if ranged416.status != http.StatusRequestedRangeNotSatisfiable || ranged416.header.Get("Content-Range") != "bytes */11" || len(ranged416.raw) != 0 {
+		t.Errorf("416 /idp/join/apk: %d body=%q headers=%v", ranged416.status, string(ranged416.raw), ranged416.header)
 	}
 	if res := e.do(http.MethodGet, "/idp/join/cli/unknown", ""); res.status != http.StatusNotFound {
 		t.Errorf("GET /idp/join/cli/unknown: %d, want 404", res.status)

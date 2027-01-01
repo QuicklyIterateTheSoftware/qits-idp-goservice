@@ -59,12 +59,41 @@ func CLIVariantByPlatform(platform string) (CLIVariant, bool) {
 	return CLIVariant{}, false
 }
 
+// RangeOptions carries optional HTTP Range and If-Range headers forwarded to qits-artifacts.
+type RangeOptions struct {
+	Range   string
+	IfRange string
+}
+
+// APKSegment describes one fixed-size byte segment of the newest APK and its SHA-256 hex digest.
+type APKSegment struct {
+	Index  int    `json:"index"`
+	Offset int64  `json:"offset"`
+	Length int64  `json:"length"`
+	SHA256 string `json:"sha256"`
+}
+
+// APKManifest is the segmented download metadata served on /connect/apk/manifest and /idp/join/apk/manifest.
+type APKManifest struct {
+	Version     string       `json:"version"`
+	Size        int64        `json:"size"`
+	SHA256      string       `json:"sha256"`
+	ETag        string       `json:"etag"`
+	SegmentSize int64        `json:"segmentSize"`
+	Segments    []APKSegment `json:"segments"`
+}
+
 // Download is an open stream of one allowlisted file from qits-artifacts.
 // The caller must close Body when it is non-nil.
 type Download struct {
 	Body          io.ReadCloser
+	StatusCode    int // 0 is treated as 200 OK
 	ContentType   string
 	ContentLength int64 // -1 when unknown
+	ContentRange  string
+	AcceptRanges  string
+	ETag          string
+	SHA256        string
 	Filename      string
 }
 
@@ -77,7 +106,8 @@ type CLIDownloadInfo struct {
 
 // Downloader fetches allowlisted onboarding files from qits-artifacts.
 type Downloader interface {
-	OpenAPK(ctx context.Context, method string) (Download, error)
+	OpenAPK(ctx context.Context, method string, opts RangeOptions) (Download, error)
+	APKManifest(ctx context.Context) (APKManifest, error)
 	OpenCLI(ctx context.Context, method string, v CLIVariant) (Download, error)
 	CLIInfo(ctx context.Context) []CLIDownloadInfo
 }
@@ -118,7 +148,7 @@ func (a *Artifacts) Enabled() bool {
 }
 
 // send is the single outbound HTTP call site in this client (tracked by contracts.Guard).
-func (a *Artifacts) send(ctx context.Context, method, path, accept string) (*http.Response, error) {
+func (a *Artifacts) send(ctx context.Context, method, path, accept string, opts RangeOptions) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, a.base+path, nil)
 	if err != nil {
 		return nil, err
@@ -126,23 +156,55 @@ func (a *Artifacts) send(ctx context.Context, method, path, accept string) (*htt
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
+	if opts.Range != "" {
+		req.Header.Set("Range", opts.Range)
+	}
+	if opts.IfRange != "" {
+		req.Header.Set("If-Range", opts.IfRange)
+	}
 	return a.http.Do(req)
 }
 
+func isHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func sha256FromStrongETag(etag string) string {
+	etag = strings.TrimSpace(etag)
+	if len(etag) != 66 || etag[0] != '"' || etag[65] != '"' {
+		return ""
+	}
+	inner := etag[1:65]
+	if !isHexSHA256(inner) {
+		return ""
+	}
+	return strings.ToLower(inner)
+}
+
 // OpenAPK opens the newest allowlisted Android APK (qits-landing-kotlinapp) for streaming.
-func (a *Artifacts) OpenAPK(ctx context.Context, method string) (Download, error) {
-	return a.OpenAPKArtifact(ctx, method, apkArtifact, apkFilename)
+func (a *Artifacts) OpenAPK(ctx context.Context, method string, opts RangeOptions) (Download, error) {
+	return a.OpenAPKArtifact(ctx, method, apkArtifact, apkFilename, opts)
 }
 
 // OpenAPKArtifact opens GET or HEAD /artifacts/apk/<artifact>/latest without buffering the body.
-func (a *Artifacts) OpenAPKArtifact(ctx context.Context, method, artifact, filename string) (Download, error) {
+// Supports optional HTTP Range / If-Range and handles 200, 206 Partial Content, and 416 Range Not Satisfiable.
+func (a *Artifacts) OpenAPKArtifact(ctx context.Context, method, artifact, filename string, opts RangeOptions) (Download, error) {
 	if !a.Enabled() {
 		return Download{}, ErrArtifactsUnavailable
 	}
 	if method != http.MethodGet && method != http.MethodHead {
 		return Download{}, fmt.Errorf("unsupported method %q", method)
 	}
-	res, err := a.send(ctx, method, "/artifacts/apk/"+url.PathEscape(artifact)+"/latest", "")
+	res, err := a.send(ctx, method, "/artifacts/apk/"+url.PathEscape(artifact)+"/latest", "", opts)
 	if err != nil {
 		a.log.Warn("qits-artifacts APK request failed", "artifact", artifact, "method", method, "error", err)
 		return Download{}, fmt.Errorf("%w: %w", ErrArtifactsUnavailable, err)
@@ -151,7 +213,21 @@ func (a *Artifacts) OpenAPKArtifact(ctx context.Context, method, artifact, filen
 		res.Body.Close()
 		return Download{}, ErrArtifactNotFound
 	}
-	if res.StatusCode != http.StatusOK {
+	etag := strings.TrimSpace(res.Header.Get("ETag"))
+	acceptRanges := strings.TrimSpace(res.Header.Get("Accept-Ranges"))
+	contentRange := strings.TrimSpace(res.Header.Get("Content-Range"))
+	if res.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		res.Body.Close()
+		return Download{
+			StatusCode:   http.StatusRequestedRangeNotSatisfiable,
+			ContentRange: contentRange,
+			AcceptRanges: acceptRanges,
+			ETag:         etag,
+			SHA256:       sha256FromStrongETag(etag),
+			Filename:     filename,
+		}, nil
+	}
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		res.Body.Close()
 		a.log.Warn("qits-artifacts APK request returned unexpected status", "artifact", artifact, "method", method, "status", res.StatusCode)
 		return Download{}, fmt.Errorf("%w: status %d", ErrArtifactsUnavailable, res.StatusCode)
@@ -162,9 +238,86 @@ func (a *Artifacts) OpenAPKArtifact(ctx context.Context, method, artifact, filen
 	}
 	return Download{
 		Body:          res.Body,
+		StatusCode:    res.StatusCode,
 		ContentType:   ct,
 		ContentLength: res.ContentLength,
+		ContentRange:  contentRange,
+		AcceptRanges:  acceptRanges,
+		ETag:          etag,
+		SHA256:        sha256FromStrongETag(etag),
 		Filename:      filename,
+	}, nil
+}
+
+// APKManifest fetches segmented download metadata for the newest allowlisted Android APK.
+func (a *Artifacts) APKManifest(ctx context.Context) (APKManifest, error) {
+	return a.APKManifestArtifact(ctx, apkArtifact)
+}
+
+// APKManifestArtifact fetches GET /artifacts/apk/<artifact>/latest.json and validates segment metadata.
+func (a *Artifacts) APKManifestArtifact(ctx context.Context, artifact string) (APKManifest, error) {
+	if !a.Enabled() {
+		return APKManifest{}, ErrArtifactsUnavailable
+	}
+	metaCtx, cancel := context.WithTimeout(ctx, artifactsMetaTimeout)
+	defer cancel()
+	res, err := a.send(metaCtx, http.MethodGet, "/artifacts/apk/"+url.PathEscape(artifact)+"/latest.json", "application/json", RangeOptions{})
+	if err != nil {
+		a.log.Warn("qits-artifacts APK manifest request failed", "artifact", artifact, "error", err)
+		return APKManifest{}, fmt.Errorf("%w: %w", ErrArtifactsUnavailable, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return APKManifest{}, ErrArtifactNotFound
+	}
+	if res.StatusCode != http.StatusOK {
+		a.log.Warn("qits-artifacts APK manifest returned unexpected status", "artifact", artifact, "status", res.StatusCode)
+		return APKManifest{}, fmt.Errorf("%w: status %d", ErrArtifactsUnavailable, res.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxArtifactsMetaBytes))
+	if err != nil {
+		return APKManifest{}, fmt.Errorf("%w: %w", ErrArtifactsUnavailable, err)
+	}
+	var payload struct {
+		Version     string       `json:"version"`
+		SizeBytes   int64        `json:"sizeBytes"`
+		SHA256      string       `json:"sha256"`
+		SegmentSize int64        `json:"segmentSize"`
+		Segments    []APKSegment `json:"segments"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return APKManifest{}, fmt.Errorf("%w: parse APK manifest: %w", ErrArtifactsUnavailable, err)
+	}
+	version := strings.TrimSpace(payload.Version)
+	sha := strings.ToLower(strings.TrimSpace(payload.SHA256))
+	if version == "" || payload.SizeBytes <= 0 || !isHexSHA256(sha) || payload.SegmentSize <= 0 || len(payload.Segments) == 0 {
+		return APKManifest{}, fmt.Errorf("%w: APK manifest missing required segment metadata", ErrArtifactsUnavailable)
+	}
+	segments := make([]APKSegment, len(payload.Segments))
+	var expectedOffset int64
+	for i, seg := range payload.Segments {
+		segSHA := strings.ToLower(strings.TrimSpace(seg.SHA256))
+		if seg.Index != i || seg.Offset != expectedOffset || seg.Length <= 0 || !isHexSHA256(segSHA) {
+			return APKManifest{}, fmt.Errorf("%w: APK manifest has invalid segment %d", ErrArtifactsUnavailable, i)
+		}
+		segments[i] = APKSegment{
+			Index:  seg.Index,
+			Offset: seg.Offset,
+			Length: seg.Length,
+			SHA256: segSHA,
+		}
+		expectedOffset += seg.Length
+	}
+	if expectedOffset != payload.SizeBytes {
+		return APKManifest{}, fmt.Errorf("%w: APK manifest segments cover %d of %d bytes", ErrArtifactsUnavailable, expectedOffset, payload.SizeBytes)
+	}
+	return APKManifest{
+		Version:     version,
+		Size:        payload.SizeBytes,
+		SHA256:      sha,
+		ETag:        `"` + sha + `"`,
+		SegmentSize: payload.SegmentSize,
+		Segments:    segments,
 	}, nil
 }
 
@@ -174,7 +327,7 @@ func (a *Artifacts) LatestDaemonVersion(ctx context.Context, artifact string) (v
 		return "", "", ErrArtifactsUnavailable
 	}
 	res, err := a.send(ctx, http.MethodGet,
-		"/artifacts/api/repositories/daemons/daemons/"+url.PathEscape(artifact)+"/versions", "application/json")
+		"/artifacts/api/repositories/daemons/daemons/"+url.PathEscape(artifact)+"/versions", "application/json", RangeOptions{})
 	if err != nil {
 		return "", "", fmt.Errorf("%w: %w", ErrArtifactsUnavailable, err)
 	}
@@ -214,7 +367,7 @@ func (a *Artifacts) OpenDaemonArtifact(ctx context.Context, method, artifact, ve
 		return Download{}, fmt.Errorf("unsupported method %q", method)
 	}
 	res, err := a.send(ctx, method,
-		"/artifacts/daemons/"+url.PathEscape(artifact)+"/"+url.PathEscape(version), "")
+		"/artifacts/daemons/"+url.PathEscape(artifact)+"/"+url.PathEscape(version), "", RangeOptions{})
 	if err != nil {
 		a.log.Warn("qits-artifacts daemon request failed", "artifact", artifact, "version", version, "method", method, "error", err)
 		return Download{}, fmt.Errorf("%w: %w", ErrArtifactsUnavailable, err)
